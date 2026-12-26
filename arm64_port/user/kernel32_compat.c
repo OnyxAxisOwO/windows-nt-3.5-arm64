@@ -2420,8 +2420,8 @@ LPVOID WINAPI VirtualAllocEx(HANDLE hProcess, LPVOID lpAddress, SIZE_T dwSize, D
         return VirtualAlloc(lpAddress, dwSize, flAllocationType, flProtect);
     }
     PVOID base = lpAddress;
-    ULONG sz = (ULONG)dwSize;
-    NTSTATUS st = NtAllocateVirtualMemory(hProcess, &base, 0, &sz, flAllocationType, flProtect);
+    SIZE_T sz = dwSize;
+    NTSTATUS st = NtAllocateVirtualMemoryEx(hProcess, &base, &sz, flAllocationType, flProtect, 0);
     if (!NT_SUCCESS(st)) { BaseSetLastNTError(st); return NULL; }
     return base;
 }
@@ -2429,6 +2429,20 @@ LPVOID WINAPI VirtualAllocEx(HANDLE hProcess, LPVOID lpAddress, SIZE_T dwSize, D
 BOOL WINAPI VirtualFreeEx(HANDLE hProcess, LPVOID lpAddress, SIZE_T dwSize, DWORD dwFreeType) {
     if (hProcess == GetCurrentProcess() || hProcess == NtCurrentProcess()) {
         return VirtualFree(lpAddress, dwSize, dwFreeType);
+    }
+    if ((dwFreeType & MEM_DECOMMIT) && dwSize > 0xFFFF0000ULL) {
+        ULONG_PTR cur = (ULONG_PTR)lpAddress;
+        SIZE_T rem = dwSize;
+        while (rem > 0) {
+            PVOID base = (PVOID)cur;
+            ULONG chunk = (rem > 0x80000000ULL) ? 0x80000000UL : (ULONG)rem;
+            ULONG reg = chunk;
+            NTSTATUS st = NtFreeVirtualMemory(hProcess, &base, &reg, dwFreeType);
+            if (!NT_SUCCESS(st)) { BaseSetLastNTError(st); return FALSE; }
+            cur += chunk;
+            rem -= chunk;
+        }
+        return TRUE;
     }
     PVOID base = lpAddress;
     ULONG sz = (ULONG)dwSize;
@@ -2439,6 +2453,23 @@ BOOL WINAPI VirtualFreeEx(HANDLE hProcess, LPVOID lpAddress, SIZE_T dwSize, DWOR
 
 /* VirtualProtectEx is already provided by NT-782 GMEM.C */
 
+typedef struct _K32_MEM_ADDRESS_REQUIREMENTS {
+    PVOID LowestStartingAddress;
+    PVOID HighestEndingAddress;
+    SIZE_T Alignment;
+} K32_MEM_ADDRESS_REQUIREMENTS;
+
+typedef struct _K32_MEM_EXTENDED_PARAMETER {
+    ULONGLONG Type_Reserved;
+    union {
+        ULONGLONG ULong64;
+        PVOID     Pointer;
+        SIZE_T    Size;
+        HANDLE    Handle;
+        ULONG     ULong;
+    } u;
+} K32_MEM_EXTENDED_PARAMETER;
+
 LPVOID WINAPI VirtualAlloc2(
     HANDLE Process,
     PVOID BaseAddress,
@@ -2448,11 +2479,26 @@ LPVOID WINAPI VirtualAlloc2(
     PVOID ExtendedParameters,
     ULONG ParameterCount)
 {
-    (void)ExtendedParameters; (void)ParameterCount;
+    ULONG_PTR align = 0;
+    if (ExtendedParameters && ParameterCount > 0) {
+        const K32_MEM_EXTENDED_PARAMETER *params = (const K32_MEM_EXTENDED_PARAMETER *)ExtendedParameters;
+        for (ULONG i = 0; i < ParameterCount; i++) {
+            if ((params[i].Type_Reserved & 0xFFULL) == 1ULL /* MemExtendedParameterAddressRequirements */ &&
+                params[i].u.Pointer != NULL) {
+                const K32_MEM_ADDRESS_REQUIREMENTS *req = (const K32_MEM_ADDRESS_REQUIREMENTS *)params[i].u.Pointer;
+                align = (ULONG_PTR)req->Alignment;
+            }
+        }
+    }
     /* Strip MEM_RESERVE_PLACEHOLDER (0x40000) / MEM_REPLACE_PLACEHOLDER (0x4000) if passed */
     ULONG flags = AllocationType & ~(0x00040000UL | 0x00004000UL);
     if (flags == 0) flags = MEM_RESERVE | MEM_COMMIT;
-    return VirtualAllocEx(Process ? Process : GetCurrentProcess(), BaseAddress, Size, flags, PageProtection);
+    PVOID base = BaseAddress;
+    SIZE_T sz = Size;
+    NTSTATUS st = NtAllocateVirtualMemoryEx(
+        Process ? Process : NtCurrentProcess(), &base, &sz, flags, PageProtection, align);
+    if (!NT_SUCCESS(st)) { BaseSetLastNTError(st); return NULL; }
+    return base;
 }
 
 DWORD WINAPI DiscardVirtualMemory(PVOID VirtualAddress, SIZE_T Size) {

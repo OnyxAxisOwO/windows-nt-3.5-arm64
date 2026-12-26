@@ -1033,6 +1033,11 @@ VOID RtlpUnwindExC(
         }
 
         if (Handler != NULL) {
+            ULONGLONG nonvol[19];
+            for (int r = 0; r < 10; r++) nonvol[r] = FrameCtx.X[19 + r];
+            nonvol[10] = FrameCtx.Fp;
+            for (int r = 0; r < 8; r++) nonvol[11 + r] = FrameCtx.V[8 + r].DUMMYSTRUCTNAME.Low;
+
             DISPATCHER_CONTEXT dc;
             RtlZeroMemory(&dc, sizeof(dc));
             dc.ControlPc = ControlPc;
@@ -1046,6 +1051,7 @@ VOID RtlpUnwindExC(
             dc.HistoryTable = HistoryTable;
             dc.ScopeIndex = 0;
             dc.ControlPcIsUnwound = IsUnwoundPc;
+            dc.NonVolatileRegisters = (PUCHAR)nonvol;
 
             Handler(ExceptionRecord, (PVOID)EstablisherFrame, &FrameCtx, &dc);
         }
@@ -1165,6 +1171,11 @@ static BOOLEAN RtlpDispatchUserException(PEXCEPTION_RECORD ExceptionRecord, PCON
         );
 
         if (Handler != NULL) {
+            ULONGLONG nonvol[19];
+            for (int r = 0; r < 10; r++) nonvol[r] = FrameCtx.X[19 + r];
+            nonvol[10] = FrameCtx.Fp;
+            for (int r = 0; r < 8; r++) nonvol[11 + r] = FrameCtx.V[8 + r].DUMMYSTRUCTNAME.Low;
+
             DISPATCHER_CONTEXT dc;
             RtlZeroMemory(&dc, sizeof(dc));
             dc.ControlPc = ControlPc;
@@ -1178,6 +1189,7 @@ static BOOLEAN RtlpDispatchUserException(PEXCEPTION_RECORD ExceptionRecord, PCON
             dc.HistoryTable = NULL;
             dc.ScopeIndex = 0;
             dc.ControlPcIsUnwound = (BOOLEAN)(depth > 0);
+            dc.NonVolatileRegisters = (PUCHAR)nonvol;
 
             EXCEPTION_DISPOSITION disp = Handler(ExceptionRecord, (PVOID)EstablisherFrame, ContextRecord, &dc);
             if (disp == ExceptionContinueExecution) {

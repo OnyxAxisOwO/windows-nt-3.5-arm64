@@ -1682,33 +1682,31 @@ static NTSTATUS resolve_process_handle(
     return st;
 }
 
-NTSTATUS
-NtAllocateVirtualMemory (
+static NTSTATUS
+mm_allocate_virtual_memory_internal (
     IN HANDLE ProcessHandle,
     IN OUT PVOID *BaseAddress,
     IN ULONG ZeroBits,
-    IN OUT PULONG RegionSize,
+    IN OUT PSIZE_T RegionSize64,
     IN ULONG AllocationType,
-    IN ULONG Protect
+    IN ULONG Protect,
+    IN ULONG_PTR Alignment
     )
 {
-    if (!BaseAddress || !RegionSize) return STATUS_INVALID_PARAMETER;
-    if (KeGetPreviousMode() == UserMode) {
-        if (!MmArm64ValidateUserBuffer(BaseAddress, sizeof(PVOID), TRUE) ||
-            !MmArm64ValidateUserBuffer(RegionSize, sizeof(ULONG), TRUE)) {
-            return STATUS_ACCESS_VIOLATION;
-        }
-    }
-
     PEPROCESS Proc = NULL;
     BOOLEAN Deref = FALSE;
     NTSTATUS st = resolve_process_handle(ProcessHandle, PROCESS_VM_OPERATION, &Proc, &Deref);
     if (!NT_SUCCESS(st)) return st;
 
-    ULONG req_size = *RegionSize;
-    if (req_size == 0 || req_size > 0xFFFFF000UL) {
+    SIZE_T req_size = *RegionSize64;
+    if (req_size == 0 || req_size > 0x4000000000ULL /* 256 GB */) {
         if (Deref) ObDereferenceObject(Proc);
         return STATUS_INVALID_PARAMETER_4;
+    }
+
+    if (Alignment != 0 && ((Alignment & (Alignment - 1ULL)) != 0 || Alignment > 0x400000000ULL)) {
+        if (Deref) ObDereferenceObject(Proc);
+        return STATUS_INVALID_PARAMETER;
     }
 
     /* Default to MEM_COMMIT if caller passed neither flag */
@@ -1718,8 +1716,15 @@ NtAllocateVirtualMemory (
 
     ULONG_PTR orig_va = (ULONG_PTR)(*BaseAddress);
     ULONG_PTR va = orig_va & ~(ULONG_PTR)(PAGE_SIZE - 1);
-    SIZE_T byte_span = ((orig_va - va) + (SIZE_T)req_size + (PAGE_SIZE - 1ULL)) & ~(SIZE_T)(PAGE_SIZE - 1ULL);
+    SIZE_T byte_span = ((orig_va - va) + req_size + (PAGE_SIZE - 1ULL)) & ~(SIZE_T)(PAGE_SIZE - 1ULL);
     if (byte_span == 0) byte_span = PAGE_SIZE;
+
+    ULONG_PTR align = Alignment;
+    if (align == 0) {
+        align = (byte_span >= 0x100000000ULL) ? 0x100000000ULL : 0x10000ULL;
+    } else if (align < 0x10000ULL) {
+        align = 0x10000ULL;
+    }
 
     ULONGLONG l1 = get_process_l1_phys(Proc);
     BOOLEAN want_reserve = (BOOLEAN)((AllocationType & MEM_RESERVE) != 0);
@@ -1730,8 +1735,8 @@ NtAllocateVirtualMemory (
      * for VDM/DOS compatibility without committing it; leave low pages unmapped so NULL faults! */
     if (orig_va != 0 && want_reserve && !want_commit &&
         va < 0x00100000ULL && (va + byte_span) >= va && (va + byte_span) <= 0x00200000ULL) {
-        *BaseAddress = (PVOID)va;
-        *RegionSize  = (ULONG)byte_span;
+        *BaseAddress  = (PVOID)va;
+        *RegionSize64 = byte_span;
         if (Deref) ObDereferenceObject(Proc);
         return STATUS_SUCCESS;
     }
@@ -1746,30 +1751,30 @@ NtAllocateVirtualMemory (
     }
 
     if (orig_va == 0) {
-        /* Pick VA: small legacy allocations <= 16 MB prefer low < 2 GB space first (unless MEM_TOP_DOWN);
-         * large allocations (> 16 MB, e.g. V8/PartitionAlloc) or low-space overflow use 508 GB high user space! */
+        /* Pick VA: small legacy allocations <= 16 MB prefer low < 2 GB space first (unless MEM_TOP_DOWN or >64KB align);
+         * large allocations (> 16 MB, e.g. V8 4 GB cage / PartitionAlloc) or low-space overflow use 508 GB high user space! */
         ULONG_PTR low_limit = MM_ARM64_TEB_BOTTOM;
         if (ZeroBits != 0) {
             ULONG_PTR zmax = (ZeroBits < 64) ? (1ULL << (64 - ZeroBits)) : MM_ARM64_TEB_BOTTOM;
             if (zmax > MM_ARM64_LOW_USER_END && zmax <= MM_ARM64_HIGH_USER_START) zmax = MM_ARM64_TEB_BOTTOM;
             if (zmax < low_limit) low_limit = zmax;
-            va = vad_find_free_va(pmm, 0x10000000ULL, low_limit, byte_span, 0x10000ULL, top_down);
+            va = vad_find_free_va(pmm, 0x10000000ULL, low_limit, byte_span, align, top_down);
             if (va == 0) {
-                va = vad_find_free_va(pmm, 0x00020000ULL, low_limit, byte_span, 0x10000ULL, top_down);
+                va = vad_find_free_va(pmm, 0x00020000ULL, low_limit, byte_span, align, top_down);
             }
         } else {
             va = 0;
-            if (!top_down && byte_span <= (16ULL * 1024 * 1024)) {
-                va = vad_find_free_va(pmm, 0x10000000ULL, 0x4E000000ULL, byte_span, 0x10000ULL, FALSE);
+            if (!top_down && byte_span <= (16ULL * 1024 * 1024) && align <= 0x10000ULL) {
+                va = vad_find_free_va(pmm, 0x10000000ULL, 0x4E000000ULL, byte_span, align, FALSE);
             }
             if (va == 0) {
                 /* 508 GB High 64-bit User Space (keep 0x1_0000_0000..0x1_FFFF_FFFF clear for 64-bit PE bases) */
                 va = vad_find_free_va(pmm, 0x0000000200000000ULL, MM_ARM64_HIGH_USER_END,
-                                      byte_span, 0x10000ULL, top_down);
+                                      byte_span, align, top_down);
             }
             if (va == 0 && byte_span < (MM_ARM64_TEB_BOTTOM - 0x00020000ULL)) {
                 va = vad_find_free_va(pmm, 0x00020000ULL, MM_ARM64_TEB_BOTTOM,
-                                      byte_span, 0x10000ULL, top_down);
+                                      byte_span, align, top_down);
             }
         }
         if (va == 0) {
@@ -1794,15 +1799,15 @@ NtAllocateVirtualMemory (
         }
 
         KeReleaseSpinLock(&gMmPtLock, OldIrql);
-        *BaseAddress = (PVOID)va;
-        *RegionSize  = (ULONG)byte_span;
+        *BaseAddress  = (PVOID)va;
+        *RegionSize64 = byte_span;
         if (Deref) ObDereferenceObject(Proc);
         return STATUS_SUCCESS;
     }
 
     /* Fixed BaseAddress != NULL */
     ULONG_PTR end_va = va + byte_span;
-    if (!is_valid_user_va_range(va, end_va, FALSE)) {
+    if (end_va < va || !is_valid_user_va_range(va, end_va, FALSE)) {
         KeReleaseSpinLock(&gMmPtLock, OldIrql);
         if (Deref) ObDereferenceObject(Proc);
         return STATUS_CONFLICTING_ADDRESSES;
@@ -1829,8 +1834,8 @@ NtAllocateVirtualMemory (
             return STATUS_NO_MEMORY;
         }
         KeReleaseSpinLock(&gMmPtLock, OldIrql);
-        *BaseAddress = (PVOID)va;
-        *RegionSize  = (ULONG)byte_span;
+        *BaseAddress  = (PVOID)va;
+        *RegionSize64 = byte_span;
         if (Deref) ObDereferenceObject(Proc);
         return STATUS_SUCCESS;
     }
@@ -1852,8 +1857,8 @@ NtAllocateVirtualMemory (
             return STATUS_NO_MEMORY;
         }
         KeReleaseSpinLock(&gMmPtLock, OldIrql);
-        *BaseAddress = (PVOID)va;
-        *RegionSize  = (ULONG)byte_span;
+        *BaseAddress  = (PVOID)va;
+        *RegionSize64 = byte_span;
         if (Deref) ObDereferenceObject(Proc);
         return STATUS_SUCCESS;
     }
@@ -1910,10 +1915,70 @@ NtAllocateVirtualMemory (
     KeReleaseSpinLock(&gMmPtLock, OldIrql);
     if (need_tlb) KeFlushCurrentTb();
 
-    *BaseAddress = (PVOID)va;
-    *RegionSize  = (ULONG)byte_span;
+    *BaseAddress  = (PVOID)va;
+    *RegionSize64 = byte_span;
     if (Deref) ObDereferenceObject(Proc);
     return STATUS_SUCCESS;
+}
+
+NTSTATUS
+NtAllocateVirtualMemory (
+    IN HANDLE ProcessHandle,
+    IN OUT PVOID *BaseAddress,
+    IN ULONG ZeroBits,
+    IN OUT PULONG RegionSize,
+    IN ULONG AllocationType,
+    IN ULONG Protect
+    )
+{
+    if (!BaseAddress || !RegionSize) return STATUS_INVALID_PARAMETER;
+    if (KeGetPreviousMode() == UserMode) {
+        if (!MmArm64ValidateUserBuffer(BaseAddress, sizeof(PVOID), TRUE) ||
+            !MmArm64ValidateUserBuffer(RegionSize, sizeof(ULONG), TRUE)) {
+            return STATUS_ACCESS_VIOLATION;
+        }
+    }
+    ULONG req32 = *RegionSize;
+    if (req32 == 0 || req32 > 0xFFFFF000UL) {
+        return STATUS_INVALID_PARAMETER_4;
+    }
+    PVOID base = *BaseAddress;
+    SIZE_T sz64 = (SIZE_T)req32;
+    NTSTATUS st = mm_allocate_virtual_memory_internal(
+        ProcessHandle, &base, ZeroBits, &sz64, AllocationType, Protect, 0x10000ULL);
+    if (NT_SUCCESS(st)) {
+        *BaseAddress = base;
+        *RegionSize  = (sz64 > 0xFFFFF000ULL) ? 0xFFFFF000UL : (ULONG)sz64;
+    }
+    return st;
+}
+
+NTSTATUS
+NtAllocateVirtualMemoryEx (
+    IN HANDLE ProcessHandle,
+    IN OUT PVOID *BaseAddress,
+    IN OUT PSIZE_T RegionSize,
+    IN ULONG AllocationType,
+    IN ULONG Protect,
+    IN ULONG_PTR Alignment
+    )
+{
+    if (!BaseAddress || !RegionSize) return STATUS_INVALID_PARAMETER;
+    if (KeGetPreviousMode() == UserMode) {
+        if (!MmArm64ValidateUserBuffer(BaseAddress, sizeof(PVOID), TRUE) ||
+            !MmArm64ValidateUserBuffer(RegionSize, sizeof(SIZE_T), TRUE)) {
+            return STATUS_ACCESS_VIOLATION;
+        }
+    }
+    PVOID base = *BaseAddress;
+    SIZE_T sz64 = *RegionSize;
+    NTSTATUS st = mm_allocate_virtual_memory_internal(
+        ProcessHandle, &base, 0, &sz64, AllocationType, Protect, Alignment);
+    if (NT_SUCCESS(st)) {
+        *BaseAddress = base;
+        *RegionSize  = sz64;
+    }
+    return st;
 }
 
 static VOID unmap_and_free_private_range(ULONGLONG l1, ULONG_PTR start, ULONG_PTR end, PBOOLEAN OutTlbDirty) {

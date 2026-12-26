@@ -829,17 +829,13 @@ VirtualAlloc(
 {
     NTSTATUS Status;
 #ifdef _ARM64_
-    ULONG RegionSize;
+    SIZE_T RegionSize;
 
     if (lpAddress != NULL && (ULONG_PTR)lpAddress < BaseStaticServerData->SysInfo.AllocationGranularity) {
         SetLastError( ERROR_INVALID_PARAMETER );
         return( NULL );
         }
-    if (dwSize > 0xFFFFFFFFULL) {
-        SetLastError( ERROR_NOT_ENOUGH_MEMORY );
-        return( NULL );
-        }
-    RegionSize = (ULONG)dwSize;
+    RegionSize = dwSize;
 #else
     if (lpAddress != NULL && (ULONG)lpAddress < BaseStaticServerData->SysInfo.AllocationGranularity) {
         SetLastError( ERROR_INVALID_PARAMETER );
@@ -848,17 +844,23 @@ VirtualAlloc(
 #endif
 
     try {
+#ifdef _ARM64_
+        Status = NtAllocateVirtualMemoryEx( NtCurrentProcess(),
+                                            &lpAddress,
+                                            &RegionSize,
+                                            flAllocationType,
+                                            flProtect,
+                                            0
+                                          );
+#else
         Status = NtAllocateVirtualMemory( NtCurrentProcess(),
                                           &lpAddress,
                                           0,
-#ifdef _ARM64_
-                                          &RegionSize,
-#else
                                           &dwSize,
-#endif
                                           flAllocationType,
                                           flProtect
                                         );
+#endif
         }
     except( EXCEPTION_EXECUTE_HANDLER ) {
         Status = GetExceptionCode();
@@ -887,9 +889,32 @@ VirtualFree(
 {
     NTSTATUS Status;
 #ifdef _ARM64_
-    ULONG RegionSize = (ULONG)dwSize;
-#endif
-
+    if ( (dwFreeType & MEM_RELEASE ) && dwSize != 0 ) {
+        BaseSetLastNTError( STATUS_INVALID_PARAMETER );
+        return FALSE;
+        }
+    if ( (dwFreeType & MEM_DECOMMIT) && dwSize > 0xFFFF0000ULL ) {
+        ULONG_PTR cur = (ULONG_PTR)lpAddress;
+        SIZE_T rem = dwSize;
+        Status = STATUS_SUCCESS;
+        while (rem > 0) {
+            PVOID base = (PVOID)cur;
+            ULONG chunk = (rem > 0x80000000ULL) ? 0x80000000UL : (ULONG)rem;
+            ULONG reg = chunk;
+            Status = NtFreeVirtualMemory( NtCurrentProcess(), &base, &reg, dwFreeType );
+            if (!NT_SUCCESS( Status )) break;
+            cur += chunk;
+            rem -= chunk;
+        }
+    } else {
+        ULONG RegionSize = (ULONG)dwSize;
+        Status = NtFreeVirtualMemory( NtCurrentProcess(),
+                                      &lpAddress,
+                                      &RegionSize,
+                                      dwFreeType
+                                    );
+    }
+#else
     if ( (dwFreeType & MEM_RELEASE ) && dwSize != 0 ) {
         BaseSetLastNTError( STATUS_INVALID_PARAMETER );
         return FALSE;
@@ -897,13 +922,10 @@ VirtualFree(
 
     Status = NtFreeVirtualMemory( NtCurrentProcess(),
                                   &lpAddress,
-#ifdef _ARM64_
-                                  &RegionSize,
-#else
                                   &dwSize,
-#endif
                                   dwFreeType
                                 );
+#endif
 
     if (NT_SUCCESS( Status )) {
         return( TRUE );
@@ -953,19 +975,43 @@ VirtualProtectEx(
 {
     NTSTATUS Status;
 #ifdef _ARM64_
-    ULONG RegionSize = (ULONG)dwSize;
-#endif
-
+    if (dwSize > 0xFFFF0000ULL) {
+        ULONG_PTR cur = (ULONG_PTR)lpAddress;
+        SIZE_T rem = dwSize;
+        DWORD firstOld = 0, dummyOld = 0;
+        BOOLEAN first = TRUE;
+        Status = STATUS_SUCCESS;
+        while (rem > 0) {
+            PVOID base = (PVOID)cur;
+            ULONG chunk = (rem > 0x80000000ULL) ? 0x80000000UL : (ULONG)rem;
+            ULONG reg = chunk;
+            Status = NtProtectVirtualMemory( hProcess, &base, &reg, flNewProtect,
+                                             first ? &firstOld : &dummyOld );
+            if (!NT_SUCCESS( Status )) break;
+            first = FALSE;
+            cur += chunk;
+            rem -= chunk;
+        }
+        if (NT_SUCCESS( Status ) && lpflOldProtect) {
+            *lpflOldProtect = firstOld;
+        }
+    } else {
+        ULONG RegionSize = (ULONG)dwSize;
+        Status = NtProtectVirtualMemory( hProcess,
+                                         &lpAddress,
+                                         &RegionSize,
+                                         flNewProtect,
+                                         lpflOldProtect
+                                       );
+    }
+#else
     Status = NtProtectVirtualMemory( hProcess,
                                      &lpAddress,
-#ifdef _ARM64_
-                                     &RegionSize,
-#else
                                      &dwSize,
-#endif
                                      flNewProtect,
                                      lpflOldProtect
                                    );
+#endif
 
     if (NT_SUCCESS( Status )) {
         return( TRUE );

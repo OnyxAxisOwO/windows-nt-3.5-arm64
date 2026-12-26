@@ -199,6 +199,7 @@ extern NTSTATUS NtYieldExecution(void);
 extern NTSTATUS NtCreateKeyedEvent(ULONG_PTR a0, ULONG_PTR a1, ULONG_PTR a2, ULONG_PTR a3);
 extern NTSTATUS NtWaitForKeyedEvent(ULONG_PTR a0, ULONG_PTR a1, ULONG_PTR a2, ULONG_PTR a3);
 extern NTSTATUS NtReleaseKeyedEvent(ULONG_PTR a0, ULONG_PTR a1, ULONG_PTR a2, ULONG_PTR a3);
+extern NTSTATUS NtAllocateVirtualMemoryEx(ULONG_PTR a0, ULONG_PTR a1, ULONG_PTR a2, ULONG_PTR a3, ULONG_PTR a4, ULONG_PTR a5);
 
 ULONG_PTR KiServiceTable[] = {
     (ULONG_PTR)NtAcceptConnectPort, /* 0x000 */
@@ -393,6 +394,7 @@ ULONG_PTR KiServiceTable[] = {
     (ULONG_PTR)NtCreateKeyedEvent, /* 0x0BD */
     (ULONG_PTR)NtWaitForKeyedEvent, /* 0x0BE */
     (ULONG_PTR)NtReleaseKeyedEvent, /* 0x0BF */
+    (ULONG_PTR)NtAllocateVirtualMemoryEx, /* 0x0C0 */
 };
 
 UCHAR KiArgumentTable[] = {
@@ -588,9 +590,10 @@ UCHAR KiArgumentTable[] = {
     4, /* NtCreateKeyedEvent (4 args) */
     4, /* NtWaitForKeyedEvent (4 args) */
     4, /* NtReleaseKeyedEvent (4 args) */
+    6, /* NtAllocateVirtualMemoryEx (6 args) */
 };
 
-ULONG KiServiceLimit = 192;
+ULONG KiServiceLimit = 193;
 
 NTSTATUS ZwAcceptConnectPort(ULONG_PTR a0, ULONG_PTR a1, ULONG_PTR a2, ULONG_PTR a3, ULONG_PTR a4, ULONG_PTR a5) {
     CCHAR *Pm = KiArm64GetPreviousModePtr();
@@ -2317,6 +2320,15 @@ NTSTATUS ZwReleaseKeyedEvent(ULONG_PTR a0, ULONG_PTR a1, ULONG_PTR a2, ULONG_PTR
     NTSTATUS Status;
     if (Pm) { Prev = *Pm; *Pm = KernelMode; }
     Status = NtReleaseKeyedEvent(a0, a1, a2, a3);
+    if (Pm) { *Pm = Prev; }
+    return Status;
+}
+NTSTATUS ZwAllocateVirtualMemoryEx(ULONG_PTR a0, ULONG_PTR a1, ULONG_PTR a2, ULONG_PTR a3, ULONG_PTR a4, ULONG_PTR a5) {
+    CCHAR *Pm = KiArm64GetPreviousModePtr();
+    CCHAR Prev = KernelMode;
+    NTSTATUS Status;
+    if (Pm) { Prev = *Pm; *Pm = KernelMode; }
+    Status = NtAllocateVirtualMemoryEx(a0, a1, a2, a3, a4, a5);
     if (Pm) { *Pm = Prev; }
     return Status;
 }

@@ -1536,3 +1536,11 @@ ZwReleaseKeyedEvent:
     mov x8, #191
     svc #0
     ret
+    .align 2
+    .global NtAllocateVirtualMemoryEx
+    .global ZwAllocateVirtualMemoryEx
+NtAllocateVirtualMemoryEx:
+ZwAllocateVirtualMemoryEx:
+    mov x8, #192
+    svc #0
+    ret

@@ -354,4 +354,18 @@ NtFlushWriteBuffer (
     VOID
     );
 
+#ifdef _ARM64_
+NTSYSAPI
+NTSTATUS
+NTAPI
+NtAllocateVirtualMemoryEx (
+    IN HANDLE ProcessHandle,
+    IN OUT PVOID *BaseAddress,
+    IN OUT PSIZE_T RegionSize,
+    IN ULONG AllocationType,
+    IN ULONG Protect,
+    IN ULONG_PTR Alignment
+    );
+#endif
+
 #endif  // _NTMMAPI_

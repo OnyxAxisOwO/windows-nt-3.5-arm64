@@ -382,3 +382,5 @@
     ZwWaitForKeyedEvent
     NtReleaseKeyedEvent
     ZwReleaseKeyedEvent
+    NtAllocateVirtualMemoryEx
+    ZwAllocateVirtualMemoryEx

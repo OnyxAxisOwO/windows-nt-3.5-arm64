@@ -816,7 +816,7 @@ void CALLBACK DrawIconCallBack(
     HWND hwnd,
     UINT uMsg,
     DWORD dwData,
-    LONG lResult)
+    LRESULT lResult)
 {
     HDC     hdcSwitch;
     struct tagCURSOR *pIcon = NULL;

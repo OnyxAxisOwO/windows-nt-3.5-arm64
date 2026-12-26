@@ -473,8 +473,13 @@ Return Value:
         CapturedTimeout = NULL;
         PreviousMode = KeGetPreviousMode();
         if (PreviousMode != KernelMode) {
+#ifdef _ARM64_
+            ProbeForWrite(ApcContext, sizeof(PVOID), sizeof(ULONG));
+            ProbeForWrite(KeyContext, sizeof(PVOID), sizeof(ULONG));
+#else
             ProbeForWriteLong((PLONG)ApcContext);
             ProbeForWriteLong((PLONG)KeyContext);
+#endif
             ProbeForWriteIoStatus(IoStatusBlock);
             if (ARGUMENT_PRESENT(Timeout)) {
                 CapturedTimeout = &TimeoutValue;
@@ -619,3 +624,44 @@ Return Value:
 
     return;
 }
+
+#ifdef _ARM64_
+NTSTATUS
+NtSetIoCompletion (
+    IN HANDLE IoCompletionHandle,
+    IN PVOID KeyContext,
+    IN PVOID ApcContext,
+    IN NTSTATUS IoStatus,
+    IN ULONG_PTR IoStatusInformation
+    )
+{
+    PVOID IoCompletion;
+    PIRP Irp;
+    KPROCESSOR_MODE PreviousMode;
+    NTSTATUS Status;
+
+    PreviousMode = KeGetPreviousMode();
+    Status = ObReferenceObjectByHandle(IoCompletionHandle,
+                                       IO_COMPLETION_MODIFY_STATE,
+                                       IoCompletionObjectType,
+                                       PreviousMode,
+                                       &IoCompletion,
+                                       NULL);
+    if (NT_SUCCESS(Status)) {
+        Irp = IoAllocateIrp(1, FALSE);
+        if (Irp != NULL) {
+            Irp->Overlay.AsynchronousParameters.UserApcContext = ApcContext;
+            Irp->Tail.CompletionKey = KeyContext;
+            Irp->IoStatus.Status = IoStatus;
+            Irp->IoStatus.Information = IoStatusInformation;
+            KeInsertQueue((PKQUEUE)IoCompletion, &Irp->Tail.Overlay.ListEntry);
+            Status = STATUS_SUCCESS;
+        } else {
+            Status = STATUS_INSUFFICIENT_RESOURCES;
+        }
+        ObDereferenceObject(IoCompletion);
+    }
+
+    return Status;
+}
+#endif

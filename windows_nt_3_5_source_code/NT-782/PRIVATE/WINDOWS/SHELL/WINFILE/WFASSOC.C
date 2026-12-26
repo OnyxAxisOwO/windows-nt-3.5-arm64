@@ -1014,7 +1014,7 @@ DoHelp:
 
 
 INT
-AssociateFileDlgProc(register HWND hDlg, UINT wMsg, WPARAM wParam, LONG lParam)
+AssociateFileDlgProc(register HWND hDlg, UINT wMsg, WPARAM wParam, LPARAM lParam)
 {
    INT i;
    DWORD dwError;

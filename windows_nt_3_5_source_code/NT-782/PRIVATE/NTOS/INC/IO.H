@@ -859,7 +859,11 @@ typedef SECTION_OBJECT_POINTERS *PSECTION_OBJECT_POINTERS;
 
 typedef struct _IO_COMPLETION_CONTEXT {
     PVOID Port;
+#ifdef _ARM64_
+    PVOID Key;
+#else
     ULONG Key;
+#endif
 } IO_COMPLETION_CONTEXT, *PIO_COMPLETION_CONTEXT;
 
 //
@@ -1148,7 +1152,11 @@ typedef struct _IRP {
         // individual I/O operations initiated on a single file handle.
         //
 
+#ifdef _ARM64_
+        PVOID CompletionKey;
+#else
         ULONG CompletionKey;
+#endif
 
     } Tail;
 

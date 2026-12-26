@@ -171,7 +171,7 @@ BeginSomething:
 }
 
 
-BOOL WINAPI ShowHideMenuCtl(HWND hWnd, WPARAM wParam, LPINT lpInfo)
+BOOL WINAPI ShowHideMenuCtl(HWND hWnd, UINT wParam, LPINT lpInfo)
 {
   HWND hCtl;
   UINT uTool, uShow = MF_UNCHECKED | MF_BYCOMMAND;

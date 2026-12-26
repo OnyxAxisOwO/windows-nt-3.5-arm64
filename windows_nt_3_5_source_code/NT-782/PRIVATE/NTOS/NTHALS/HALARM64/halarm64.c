@@ -392,8 +392,8 @@ HalInitSystem (
             PCR->TimerFrequency = gTimerFreq;
         }
 
-        /* Register system clock increment with NT kernel (10ms = 100000 x 100ns) */
-        KeSetTimeIncrement(gTimeIncrement, gTimeIncrement);
+        /* Register system clock increment range with NT kernel: max 10ms, min 1ms */
+        KeSetTimeIncrement(100000, 10000);
 
         /* Initialize GICv2/GICv3 */
         gic_init();
@@ -796,7 +796,31 @@ VOID HalCalibratePerformanceCounter(IN volatile PLONG Number) { if (Number) *Num
 VOID HalStartProfileInterrupt(IN ULONG Reserved) { (VOID)Reserved; }
 VOID HalStopProfileInterrupt(IN ULONG Reserved) { (VOID)Reserved; }
 ULONG HalSetProfileInterval(IN ULONG Interval) { return Interval; }
-ULONG HalSetTimeIncrement(IN ULONG DesiredIncrement) { (VOID)DesiredIncrement; return gTimeIncrement; }
+ULONG HalSetTimeIncrement(IN ULONG DesiredIncrement) {
+    ULONG Clamped = DesiredIncrement;
+    if (Clamped < 10000) Clamped = 10000;   /* min 1 ms (10,000 x 100ns) */
+    if (Clamped > 100000) Clamped = 100000; /* max 10 ms (100,000 x 100ns) */
+
+    ULONGLONG daif = 0;
+    __asm__ volatile("mrs %0, daif\n\tmsr daifset, #2" : "=r"(daif) :: "memory");
+    gTimeIncrement = Clamped;
+    ULONGLONG new_reload = (gTimerFreq * (ULONGLONG)Clamped) / 10000000ULL;
+    if (new_reload < 1000ULL) new_reload = 1000ULL;
+    gTimerReload = new_reload;
+
+    /* If the timer is already enabled and remaining countdown exceeds the new period, shorten it now */
+    ULONGLONG ctl = 0;
+    __asm__ volatile("mrs %0, cntv_ctl_el0" : "=r"(ctl));
+    if (ctl & 1ULL) {
+        LONGLONG cur_tval = 0;
+        __asm__ volatile("mrs %0, cntv_tval_el0" : "=r"(cur_tval));
+        if (cur_tval > (LONGLONG)new_reload) {
+            __asm__ volatile("msr cntv_tval_el0, %0\n\tisb" :: "r"(new_reload));
+        }
+    }
+    __asm__ volatile("msr daif, %0" :: "r"(daif) : "memory");
+    return gTimeIncrement;
+}
 BOOLEAN HalStartNextProcessor(IN PLOADER_PARAMETER_BLOCK LoaderBlock, IN PKPROCESSOR_STATE ProcessorState) {
     (VOID)LoaderBlock; (VOID)ProcessorState; return FALSE;
 }

@@ -923,7 +923,7 @@ int WINAPI DialogBoxIndirectParamA(
     LPCDLGTEMPLATEA lpDlgTemplate,
     HWND hwndOwner,
     DLGPROC lpDialogFunc,
-    LONG dwInitParam
+    LPARAM dwInitParam
     )
 {
     return DialogBoxIndirectParamAorW(hmod, (LPCDLGTEMPLATEW)lpDlgTemplate,
@@ -935,7 +935,7 @@ int WINAPI DialogBoxIndirectParamW(
     LPCDLGTEMPLATEW lpDlgTemplate,
     HWND hwndOwner,
     DLGPROC lpDialogFunc,
-    LONG dwInitParam
+    LPARAM dwInitParam
     )
 {
     return (DialogBoxIndirectParamAorW(hmod, lpDlgTemplate, hwndOwner,
@@ -984,7 +984,7 @@ HWND WINAPI CreateDialogIndirectParamA(
     LPCDLGTEMPLATEA lpDlgTemplate,
     HWND hwndOwner,
     DLGPROC lpDialogFunc,
-    LONG dwInitParam)
+    LPARAM dwInitParam)
 {
 
     return CreateDialogIndirectParamAorW(hmod, (LPCDLGTEMPLATE)lpDlgTemplate,
@@ -996,7 +996,7 @@ HWND WINAPI CreateDialogIndirectParamW(
     LPCDLGTEMPLATEW lpDlgTemplate,
     HWND hwndOwner,
     DLGPROC lpDialogFunc,
-    LONG dwInitParam)
+    LPARAM dwInitParam)
 {
     return (CreateDialogIndirectParamAorW(hmod, (LPCDLGTEMPLATE)lpDlgTemplate,
             hwndOwner, lpDialogFunc, dwInitParam, 0));
@@ -1043,7 +1043,7 @@ int WINAPI DialogBoxParamW(
     LPCWSTR lpName,
     HWND hwndOwner,
     DLGPROC lpDialogFunc,
-    LONG dwInitParam)
+    LPARAM dwInitParam)
 {
     HANDLE h;
     PVOID p;
@@ -1105,7 +1105,7 @@ HWND WINAPI CreateDialogParamW(
     LPCWSTR lpName,
     HWND hwndOwner,
     DLGPROC lpDialogFunc,
-    LONG dwInitParam)
+    LPARAM dwInitParam)
 {
     HANDLE h;
     PVOID p;

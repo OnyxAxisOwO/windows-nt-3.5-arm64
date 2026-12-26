@@ -15,10 +15,17 @@
 #pragma hdrstop
 
 
+#ifdef _ARM64_
+ULONG_PTR MapClientToServerPfn(ULONG_PTR dw);
+
+ULONG_PTR MapServerToClientPfn(ULONG_PTR dw, BOOL bAnsi);
+PCALLPROCDATA FindPCPD(PCALLPROCDATA pCPD, ULONG_PTR dwProc32, WORD wType);
+#else
 DWORD MapClientToServerPfn(DWORD dw);
 
 DWORD MapServerToClientPfn(DWORD dw, BOOL bAnsi);
 PCALLPROCDATA FindPCPD(PCALLPROCDATA pCPD, DWORD dwProc32, WORD wType);
+#endif
 
 
 /****************************************************************************\
@@ -277,6 +284,17 @@ DoSetWord:
 * 11-26-90 darrinm      Wrote.
 \***************************************************************************/
 
+#ifdef _ARM64_
+ULONG_PTR _ServerSetWindowLong(
+    PWND pwnd,
+    int index,
+    ULONG_PTR dwData,
+    BOOL bAnsi)
+{
+    ULONG_PTR dwOld;
+    ULONG_PTR dwT;
+    DWORD dwCPDType = 0;
+#else
 DWORD _ServerSetWindowLong(
     PWND pwnd,
     int index,
@@ -286,6 +304,7 @@ DWORD _ServerSetWindowLong(
     DWORD dwOld;
     DWORD dwT;
     DWORD dwCPDType = 0;
+#endif
 
     /*
      * Don't allow setting of words belonging to a system thread if the caller
@@ -318,7 +337,7 @@ DWORD _ServerSetWindowLong(
                  * set the appropriate flags
                  */
                 if (((PDIALOG)pwnd)->flags & DLGF_CLIENT) {
-                    dwOld = (DWORD)((PDIALOG)(pwnd))->lpfnDlg;
+                    dwOld = (ULONG_PTR)((PDIALOG)(pwnd))->lpfnDlg;
 
                     /*
                      * We always store the actual address in the wndproc; We only
@@ -351,7 +370,7 @@ DWORD _ServerSetWindowLong(
                         }
                     }
                 } else {
-                    dwOld = MapServerToClientPfn((DWORD)((PDIALOG)(pwnd))->lpfnDlg, bAnsi);
+                    dwOld = MapServerToClientPfn((ULONG_PTR)((PDIALOG)(pwnd))->lpfnDlg, bAnsi);
                     UserAssert( (((PDIALOG)pwnd)->lpfnDlg == NULL) || dwOld);
 
                     ((PDIALOG)pwnd)->flags |= DLGF_CLIENT;
@@ -464,6 +483,16 @@ SetData:
 * 11-26-90 darrinm      Wrote.
 \***************************************************************************/
 
+#ifdef _ARM64_
+ULONG_PTR SetWindowData(
+    PWND pwnd,
+    int index,
+    ULONG_PTR dwData,
+    BOOL bAnsi)
+{
+    ULONG_PTR dwT;
+    ULONG_PTR dwOld, dwNew;
+#else
 DWORD SetWindowData(
     PWND pwnd,
     int index,
@@ -472,6 +501,7 @@ DWORD SetWindowData(
 {
     DWORD dwT;
     DWORD dwOld, dwNew;
+#endif
     PMENU pmenu;
     PWND *ppwnd;
     BOOL fWasChild, fIsChild, fTopOwner;
@@ -588,12 +618,12 @@ DWORD SetWindowData(
             /*
              * pwnd->spmenu is an id in this case.
              */
-            dwOld = (DWORD)pwnd->spmenu;
+            dwOld = (ULONG_PTR)pwnd->spmenu;
             pwnd->spmenu = (struct tagMENU *)dwData;
         } else {
             dwOld = 0;
             if (pwnd->spmenu != NULL)
-                dwOld = (DWORD)PtoH(pwnd->spmenu);
+                dwOld = (ULONG_PTR)PtoH(pwnd->spmenu);
 
             if (dwData == 0) {
                 Unlock(&pwnd->spmenu);
@@ -613,7 +643,7 @@ DWORD SetWindowData(
         break;
 
     case GWL_HINSTANCE:
-        dwOld = (DWORD)pwnd->hModule;
+        dwOld = (ULONG_PTR)pwnd->hModule;
         pwnd->hModule = (HANDLE)dwData;
         break;
 
@@ -650,7 +680,7 @@ DWORD SetWindowData(
          */
 
         if (TestWF(pwnd, WFSERVERSIDEPROC)) {
-            dwOld = MapServerToClientPfn((DWORD)pwnd->lpfnWndProc, bAnsi);
+            dwOld = MapServerToClientPfn((ULONG_PTR)pwnd->lpfnWndProc, bAnsi);
 
             /*
              * If we don't have a client side address (like for the DDEMLMon
@@ -662,10 +692,10 @@ DWORD SetWindowData(
             }
 
             ClrWF(pwnd, WFSERVERSIDEPROC);
-        } else if (dwOld = MapClientNeuterToClientPfn((DWORD)pwnd->lpfnWndProc, bAnsi)) {
+        } else if (dwOld = MapClientNeuterToClientPfn((ULONG_PTR)pwnd->lpfnWndProc, bAnsi)) {
             ; // Do Nothing
         } else {
-            dwOld = (DWORD)pwnd->lpfnWndProc;
+            dwOld = (ULONG_PTR)pwnd->lpfnWndProc;
 
             /*
              * May need to return a CallProc handle if there is an Ansi/Unicode mismatch
@@ -723,8 +753,8 @@ DWORD SetWindowData(
              * original window proc and set the proc type according to the
              * the original type.
              */
-            if (dwData == (DWORD)gpsi->apfnClientA.pfnEditWndProc ||
-                    dwData == (DWORD)gpsi->apfnClientW.pfnEditWndProc) {
+            if (dwData == (ULONG_PTR)gpsi->apfnClientA.pfnEditWndProc ||
+                    dwData == (ULONG_PTR)gpsi->apfnClientW.pfnEditWndProc) {
                 pwnd->lpfnWndProc = (WNDPROC_PWND)MapClientNeuterToClientPfn(dwData, bAnsi);
 
                 if (TestWF(pwnd,WFANSICREATOR)) {
@@ -835,7 +865,11 @@ DWORD SetWindowData(
 DWORD GetCPD(
     PVOID pWndOrCls,
     DWORD CPDOption,
+#ifdef _ARM64_
+    ULONG_PTR dwProc32)
+#else
     DWORD dwProc32)
+#endif
 {
     PCALLPROCDATA pCPD;
     PCLS pcls;
@@ -920,7 +954,11 @@ DWORD GetCPD(
 
 PCALLPROCDATA FindPCPD(
     PCALLPROCDATA pCPD,
+#ifdef _ARM64_
+    ULONG_PTR dwClientPrevious,
+#else
     DWORD dwClientPrevious,
+#endif
     WORD wCPDType)
 {
     while (pCPD) {
@@ -943,6 +981,28 @@ PCALLPROCDATA FindPCPD(
 * 01-13-92 ScottLu      Created.
 \***************************************************************************/
 
+#ifdef _ARM64_
+ULONG_PTR MapClientToServerPfn(
+    ULONG_PTR dw)
+{
+    PROC *ppfn;
+    int i;
+
+    ppfn = (PROC *)&gpsi->apfnClientW;
+    for (i = FNID_WNDPROCSTART; i <= FNID_WNDPROCEND; i++, ppfn++) {
+        if ((ULONG_PTR)*ppfn == dw)
+       return (ULONG_PTR)STOCID(i);
+    }
+
+    ppfn = (PROC *)&gpsi->apfnClientA;
+    for (i = FNID_WNDPROCSTART; i <= FNID_WNDPROCEND; i++, ppfn++) {
+        if ((ULONG_PTR)*ppfn == dw)
+       return (ULONG_PTR)STOCID(i);
+    }
+
+    return 0;
+}
+#else
 DWORD MapClientToServerPfn(
     DWORD dw)
 {
@@ -963,3 +1023,4 @@ DWORD MapClientToServerPfn(
 
     return 0;
 }
+#endif

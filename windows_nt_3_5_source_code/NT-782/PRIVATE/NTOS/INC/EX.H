@@ -321,6 +321,20 @@ ExUnlockUserBuffer(
 //
 //--
 
+#ifdef _ARM64_
+#define _ARM64_INVALID_USER_VA(addr) \
+    (((ULONG_PTR)(addr) >= (ULONG_PTR)MM_USER_PROBE_ADDRESS && \
+      (ULONG_PTR)(addr) < 0x100000000ULL) || \
+     ((ULONG_PTR)(addr) >= 0x7FFFFF0000ULL))
+
+NTKERNELAPI
+VOID
+ProbeForRead (
+    IN PVOID Address,
+    IN ULONG Length,
+    IN ULONG Alignment
+    );
+#else
 #define ProbeForRead(Address, Length, Alignment)                             \
     ASSERT(((Alignment) == 1) || ((Alignment) == 2) ||                       \
            ((Alignment) == 4) || ((Alignment) == 8));                        \
@@ -334,9 +348,63 @@ ExUnlockUserBuffer(
             ExRaiseStatus(STATUS_ACCESS_VIOLATION);                          \
         }                                                                    \
     }
+#endif
 
 // end_ntifs
 
+#ifdef _ARM64_
+#define ProbeAndReadBoolean(Address) \
+    (_ARM64_INVALID_USER_VA(Address) ? \
+        (*(volatile BOOLEAN * const)MM_USER_PROBE_ADDRESS) : (*(volatile BOOLEAN *)(Address)))
+
+#define ProbeAndReadChar(Address) \
+    (_ARM64_INVALID_USER_VA(Address) ? \
+        (*(volatile CHAR * const)MM_USER_PROBE_ADDRESS) : (*(volatile CHAR *)(Address)))
+
+#define ProbeAndReadUchar(Address) \
+    (_ARM64_INVALID_USER_VA(Address) ? \
+        (*(volatile UCHAR * const)MM_USER_PROBE_ADDRESS) : (*(volatile UCHAR *)(Address)))
+
+#define ProbeAndReadShort(Address) \
+    (_ARM64_INVALID_USER_VA(Address) ? \
+        (*(volatile SHORT * const)MM_USER_PROBE_ADDRESS) : (*(volatile SHORT *)(Address)))
+
+#define ProbeAndReadUshort(Address) \
+    (_ARM64_INVALID_USER_VA(Address) ? \
+        (*(volatile USHORT * const)MM_USER_PROBE_ADDRESS) : (*(volatile USHORT *)(Address)))
+
+#define ProbeAndReadHandle(Address) \
+    (_ARM64_INVALID_USER_VA(Address) ? \
+        (*(volatile HANDLE * const)MM_USER_PROBE_ADDRESS) : (*(volatile HANDLE *)(Address)))
+
+#define ProbeAndReadLong(Address) \
+    (_ARM64_INVALID_USER_VA(Address) ? \
+        (*(volatile LONG * const)MM_USER_PROBE_ADDRESS) : (*(volatile LONG *)(Address)))
+
+#define ProbeAndReadUlong(Address) \
+    (_ARM64_INVALID_USER_VA(Address) ? \
+        (*(volatile ULONG * const)MM_USER_PROBE_ADDRESS) : (*(volatile ULONG *)(Address)))
+
+#define ProbeAndReadQuad(Address) \
+    (_ARM64_INVALID_USER_VA(Address) ? \
+        (*(volatile QUAD * const)MM_USER_PROBE_ADDRESS) : (*(volatile QUAD *)(Address)))
+
+#define ProbeAndReadUquad(Address) \
+    (_ARM64_INVALID_USER_VA(Address) ? \
+        (*(volatile UQUAD * const)MM_USER_PROBE_ADDRESS) : (*(volatile UQUAD *)(Address)))
+
+#define ProbeAndReadLargeInteger(Source) \
+    (_ARM64_INVALID_USER_VA(Source) ? \
+        (*(volatile LARGE_INTEGER * const)MM_USER_PROBE_ADDRESS) : (*(volatile LARGE_INTEGER *)(Source)))
+
+#define ProbeAndReadUlargeInteger(Source) \
+    (_ARM64_INVALID_USER_VA(Source) ? \
+        (*(volatile ULARGE_INTEGER * const)MM_USER_PROBE_ADDRESS) : (*(volatile ULARGE_INTEGER *)(Source)))
+
+#define ProbeAndReadUnicodeString(Source) \
+    (_ARM64_INVALID_USER_VA(Source) ? \
+        (*(volatile UNICODE_STRING * const)MM_USER_PROBE_ADDRESS) : (*(volatile UNICODE_STRING *)(Source)))
+#else
 //++
 //
 // BOOLEAN
@@ -505,6 +573,7 @@ ExUnlockUserBuffer(
 #define ProbeAndReadUnicodeString(Source)  \
     (((Source) >= (UNICODE_STRING * const)MM_USER_PROBE_ADDRESS) ? \
         (*(volatile UNICODE_STRING * const)MM_USER_PROBE_ADDRESS) : (*(volatile UNICODE_STRING *)(Source)))
+#endif
 
 
 // begin_ntifs

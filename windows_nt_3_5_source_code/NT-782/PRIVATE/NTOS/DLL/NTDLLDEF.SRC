@@ -455,6 +455,17 @@ EXPORTS
     isprint
     _fltused
 
+#ifdef _ARM64_
+    RtlAddVectoredExceptionHandler
+    RtlRemoveVectoredExceptionHandler
+    RtlAddFunctionTable
+    RtlDeleteFunctionTable
+    RtlUnwindEx
+    RtlRestoreContext
+    RtlGetVersion
+    RtlVerifyVersionInfo
+#endif
+
 #ifdef _CAIRO_
     GetDeletionLogServices
     RegisterDeletionLogService

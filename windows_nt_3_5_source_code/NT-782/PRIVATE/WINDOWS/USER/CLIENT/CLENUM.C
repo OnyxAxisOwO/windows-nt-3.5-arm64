@@ -32,7 +32,7 @@ INT InternalEnumProps(HWND hwnd, PROPENUMPROC lpfn, LONG lParam, UINT flags);
 
 BOOL WINAPI EnumWindows(
     WNDENUMPROC lpfn,
-    LONG lParam)
+    LPARAM lParam)
 {
     return InternalEnumWindows(NULL, lpfn, lParam, 0L, FALSE);
 }
@@ -50,7 +50,7 @@ BOOL WINAPI EnumWindows(
 BOOL WINAPI EnumChildWindows(
     HWND hwnd,
     WNDENUMPROC lpfn,
-    LONG lParam)
+    LPARAM lParam)
 {
     return InternalEnumWindows(hwnd, lpfn, lParam, 0L, TRUE);
 }
@@ -68,7 +68,7 @@ BOOL WINAPI EnumChildWindows(
 BOOL EnumThreadWindows(
     DWORD idThread,
     WNDENUMPROC lpfn,
-    LONG lParam)
+    LPARAM lParam)
 {
     return InternalEnumWindows(NULL, lpfn, lParam, idThread, FALSE);
 }

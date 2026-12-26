@@ -1692,6 +1692,24 @@ LdrpAllocateTls(
 
     Teb = NtCurrentTeb();
 
+#ifdef _ARM64_
+    if (LdrpNumberOfTlsEntries == 0) {
+        Teb->ThreadLocalStoragePointer = NULL;
+        return STATUS_SUCCESS;
+    }
+
+    {
+        /* Store slot count in header slot [-1] so LdrpFreeTls is always bounds-safe even
+         * after dynamic LoadLibrary adds new TLS modules later in another thread. */
+        PVOID *Raw = RtlAllocateHeap(RtlProcessHeap(), HEAP_ZERO_MEMORY,
+                                     sizeof(PVOID) * (LdrpNumberOfTlsEntries + 1));
+        if (!Raw) {
+            return STATUS_NO_MEMORY;
+        }
+        Raw[0] = (PVOID)(ULONG_PTR)LdrpNumberOfTlsEntries;
+        TlsVector = &Raw[1];
+    }
+#else
     //
     // Allocate the array of thread local storage pointers
     //
@@ -1700,6 +1718,7 @@ LdrpAllocateTls(
     if ( !TlsVector ) {
         return STATUS_NO_MEMORY;
         }
+#endif
 
     Teb->ThreadLocalStoragePointer = TlsVector;
 
@@ -1709,6 +1728,24 @@ LdrpAllocateTls(
     while ( Next != Head ) {
         TlsEntry = CONTAINING_RECORD(Next, LDRP_TLS_ENTRY, Links);
         Next = Next->Flink;
+#ifdef _ARM64_
+        {
+            ULONG RawSize = (ULONG)(TlsEntry->Tls.EndAddressOfRawData - TlsEntry->Tls.StartAddressOfRawData);
+            ULONG ZeroSize = TlsEntry->Tls.SizeOfZeroFill;
+            ULONG TotalSize = RawSize + ZeroSize;
+            PVOID Block = RtlAllocateHeap(RtlProcessHeap(), 0, TotalSize ? TotalSize : sizeof(PVOID));
+            if (!Block) {
+                return STATUS_NO_MEMORY;
+            }
+            if (RawSize > 0) {
+                RtlCopyMemory(Block, (PVOID)(ULONG_PTR)TlsEntry->Tls.StartAddressOfRawData, RawSize);
+            }
+            if (ZeroSize > 0) {
+                RtlZeroMemory((PUCHAR)Block + RawSize, ZeroSize);
+            }
+            TlsVector[*TlsEntry->Tls.AddressOfIndex] = Block;
+        }
+#else
         TlsVector[*TlsEntry->Tls.AddressOfIndex] = RtlAllocateHeap(
                                                     RtlProcessHeap(),
                                                     0,
@@ -1733,15 +1770,99 @@ LdrpAllocateTls(
             (PVOID)TlsEntry->Tls.StartAddressOfRawData,
             TlsEntry->Tls.EndAddressOfRawData - TlsEntry->Tls.StartAddressOfRawData
             );
-
-        //
-        // Do the TLS Callouts
-        //
-
+#endif
         }
 
     return STATUS_SUCCESS;
 }
+
+#ifdef _ARM64_
+NTSTATUS
+LdrpHandleTlsData(
+    IN PLDR_DATA_TABLE_ENTRY Entry
+    )
+{
+    PIMAGE_TLS_DIRECTORY TlsImage;
+    ULONG TlsSize = 0;
+    PLDRP_TLS_ENTRY TlsEntry;
+    PTEB Teb;
+    PVOID *OldVector;
+    PVOID *NewRaw;
+    PVOID *NewVector;
+    ULONG OldCount = 0;
+    ULONG NewIndex;
+    ULONG RawSize, ZeroSize, TotalSize;
+    PVOID Block;
+
+    if (!Entry || Entry->TlsIndex != 0) {
+        return STATUS_SUCCESS;
+    }
+
+    TlsImage = (PIMAGE_TLS_DIRECTORY)RtlImageDirectoryEntryToData(
+                       Entry->DllBase,
+                       TRUE,
+                       IMAGE_DIRECTORY_ENTRY_TLS,
+                       &TlsSize
+                       );
+    if (!TlsImage) {
+        return STATUS_SUCCESS;
+    }
+
+    TlsEntry = RtlAllocateHeap(RtlProcessHeap(), 0, sizeof(*TlsEntry));
+    if (!TlsEntry) {
+        return STATUS_NO_MEMORY;
+    }
+
+    Entry->LoadCount = (USHORT)0xffff;
+    Entry->TlsIndex = (USHORT)0xffff;
+    TlsEntry->Tls = *TlsImage;
+    NewIndex = LdrpNumberOfTlsEntries++;
+    if (TlsEntry->Tls.AddressOfIndex) {
+        *TlsEntry->Tls.AddressOfIndex = NewIndex;
+    }
+    InsertTailList(&LdrpTlsList, &TlsEntry->Links);
+
+    /* Allocate and initialize TLS block for the current thread */
+    RawSize = (ULONG)(TlsEntry->Tls.EndAddressOfRawData - TlsEntry->Tls.StartAddressOfRawData);
+    ZeroSize = TlsEntry->Tls.SizeOfZeroFill;
+    TotalSize = RawSize + ZeroSize;
+    Block = RtlAllocateHeap(RtlProcessHeap(), 0, TotalSize ? TotalSize : sizeof(PVOID));
+    if (!Block) {
+        return STATUS_NO_MEMORY;
+    }
+    if (RawSize > 0) {
+        RtlCopyMemory(Block, (PVOID)(ULONG_PTR)TlsEntry->Tls.StartAddressOfRawData, RawSize);
+    }
+    if (ZeroSize > 0) {
+        RtlZeroMemory((PUCHAR)Block + RawSize, ZeroSize);
+    }
+
+    Teb = NtCurrentTeb();
+    OldVector = (PVOID *)Teb->ThreadLocalStoragePointer;
+    if (OldVector) {
+        OldCount = (ULONG)(ULONG_PTR)OldVector[-1];
+    }
+
+    NewRaw = RtlAllocateHeap(RtlProcessHeap(), HEAP_ZERO_MEMORY,
+                             sizeof(PVOID) * (LdrpNumberOfTlsEntries + 1));
+    if (!NewRaw) {
+        RtlFreeHeap(RtlProcessHeap(), 0, Block);
+        return STATUS_NO_MEMORY;
+    }
+    NewRaw[0] = (PVOID)(ULONG_PTR)LdrpNumberOfTlsEntries;
+    NewVector = &NewRaw[1];
+    if (OldVector && OldCount > 0) {
+        RtlCopyMemory(NewVector, OldVector, OldCount * sizeof(PVOID));
+    }
+    NewVector[NewIndex] = Block;
+    Teb->ThreadLocalStoragePointer = NewVector;
+
+    if (OldVector) {
+        RtlFreeHeap(RtlProcessHeap(), 0, OldVector - 1);
+    }
+    return STATUS_SUCCESS;
+}
+#endif
 
 VOID
 LdrpFreeTls(
@@ -1756,7 +1877,28 @@ LdrpFreeTls(
     Teb = NtCurrentTeb();
 
     TlsVector = Teb->ThreadLocalStoragePointer;
-
+#ifdef _ARM64_
+    if (!TlsVector) {
+        return;
+    }
+    {
+        ULONG Count = (ULONG)(ULONG_PTR)TlsVector[-1];
+        Head = &LdrpTlsList;
+        Next = Head->Flink;
+        while ( Next != Head ) {
+            TlsEntry = CONTAINING_RECORD(Next, LDRP_TLS_ENTRY, Links);
+            Next = Next->Flink;
+            if (TlsEntry->Tls.AddressOfIndex) {
+                ULONG idx = *TlsEntry->Tls.AddressOfIndex;
+                if (idx < Count && TlsVector[idx]) {
+                    RtlFreeHeap(RtlProcessHeap(), 0, TlsVector[idx]);
+                }
+            }
+        }
+        RtlFreeHeap(RtlProcessHeap(), 0, TlsVector - 1);
+        Teb->ThreadLocalStoragePointer = NULL;
+    }
+#else
     Head = &LdrpTlsList;
     Next = Head->Flink;
 
@@ -1783,7 +1925,7 @@ LdrpFreeTls(
         0,
         TlsVector
         );
-
+#endif
 }
 
 VOID

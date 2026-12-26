@@ -372,3 +372,13 @@
     ZwWriteRequestData
     NtWriteVirtualMemory
     ZwWriteVirtualMemory
+    NtSetIoCompletion
+    ZwSetIoCompletion
+    NtYieldExecution
+    ZwYieldExecution
+    NtCreateKeyedEvent
+    ZwCreateKeyedEvent
+    NtWaitForKeyedEvent
+    ZwWaitForKeyedEvent
+    NtReleaseKeyedEvent
+    ZwReleaseKeyedEvent

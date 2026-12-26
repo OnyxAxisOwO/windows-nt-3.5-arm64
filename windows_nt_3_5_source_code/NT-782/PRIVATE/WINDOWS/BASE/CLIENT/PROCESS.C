@@ -65,6 +65,10 @@ BasepIsImageVersionOk(
     if ( ( ImageMajorVersion > BaseWindowsMajorVersion ) ||
          ( ImageMajorVersion == BaseWindowsMajorVersion && ImageMinorVersion > BaseWindowsMinorVersion ) ) {
 
+#ifdef _ARM64_
+        /* Allow modern Windows PE32+ binaries (Vista 6.0 through Windows 10/11 10.0+) */
+        return TRUE;
+#else
         //
         // even though 4.0 is greater than our format, allow 4.0 since this is what
         // the chicago linker does
@@ -76,6 +80,7 @@ BasepIsImageVersionOk(
         else {
             return FALSE;
             }
+#endif
         }
 
     return TRUE;
@@ -3537,15 +3542,25 @@ Return Value:
         return;
         }
 
+#ifdef _ARM64_
+    lpSystemInfo->wProcessorArchitecture = 12; /* PROCESSOR_ARCHITECTURE_ARM64 */
+    lpSystemInfo->wReserved = 0;
+#else
     lpSystemInfo->dwOemId = BasicInfo.OemMachineId;
+#endif
     lpSystemInfo->dwPageSize = BasicInfo.PageSize;
     lpSystemInfo->lpMinimumApplicationAddress = (LPVOID)BasicInfo.MinimumUserModeAddress;
     lpSystemInfo->lpMaximumApplicationAddress = (LPVOID)BasicInfo.MaximumUserModeAddress;
-    lpSystemInfo->dwActiveProcessorMask = (DWORD)BasicInfo.ActiveProcessorsAffinityMask;
+    lpSystemInfo->dwActiveProcessorMask = BasicInfo.ActiveProcessorsAffinityMask;
     lpSystemInfo->dwNumberOfProcessors = BasicInfo.NumberOfProcessors;
     lpSystemInfo->dwProcessorType = ProcessorInfo.ProcessorType;
     lpSystemInfo->dwAllocationGranularity = BasicInfo.AllocationGranularity;
+#ifdef _ARM64_
+    lpSystemInfo->wProcessorLevel = 8; /* ARMv8 */
+    lpSystemInfo->wProcessorRevision = 0;
+#else
     lpSystemInfo->dwReserved = 0;
+#endif
 
     return;
 }

@@ -533,13 +533,13 @@ VOID GetDriveRect(DRIVEIND driveInd, PRECT prc);
 
 LONG  FrameWndProc(HWND hWnd, UINT wMsg, WPARAM wParam, LONG lParam);
 BOOL  AppCommandProc(DWORD id);
-LONG  TreeWndProc(HWND hWnd, UINT wMsg, WPARAM wParam, LONG lParam);
+LONG  TreeWndProc(HWND hWnd, UINT wMsg, WPARAM wParam, LPARAM lParam);
 LONG  DriveWndProc(HWND hWnd, UINT wMsg, WPARAM wParam, LONG lParam);
 LONG  DrivesWndProc(HWND hWnd, UINT wMsg, WPARAM wParam, LONG lParam);
 LONG  VolumeWndProc(HWND hWnd, UINT wMsg, WPARAM wParam, LONG lParam);
 LONG  TreeChildWndProc(HWND hWnd, UINT wMsg, WPARAM wParam, LONG lParam);
 LONG  TreeControlWndProc(HWND hWnd, UINT wMsg, WPARAM wParam, LONG lParam);
-LONG  DirWndProc(HWND hWnd, UINT wMsg, WPARAM wParam, LONG lParam);
+LONG  DirWndProc(HWND hWnd, UINT wMsg, WPARAM wParam, LPARAM lParam);
 
 LONG  SearchWndProc(HWND hWnd, UINT wMsg, WPARAM wParam, LONG lParam);
 VOID (*lpfnFormat)(PWSTR,FMIFS_MEDIA_TYPE,PWSTR,PWSTR,BOOLEAN,FMIFS_CALLBACK);
@@ -550,7 +550,7 @@ BOOL Callback_Function(FMIFS_PACKET_TYPE PacketType,
    DWORD             PacketLength,
    PVOID             PacketData);
 
-BOOL    CancelDlgProc  (HWND, UINT, WPARAM, LONG);
+BOOL    CancelDlgProc  (HWND, UINT, WPARAM, LPARAM);
 INT  DrivesDlgProc(HWND hDlg, UINT wMsg, WPARAM wParam, LONG lParam);
 INT  AssociateDlgProc(HWND hDlg, UINT wMsg, WPARAM wParam, LONG lParam);
 INT  SearchDlgProc(HWND hDlg, UINT wMsg, WPARAM wParam, LONG lParam);

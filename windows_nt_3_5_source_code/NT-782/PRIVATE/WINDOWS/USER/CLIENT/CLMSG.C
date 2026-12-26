@@ -1004,7 +1004,7 @@ lbServerSendMessage:
 * 04-11-91 ScottLu Created.
 \***************************************************************************/
 
-LONG WINAPI DefDlgProcW(
+LRESULT WINAPI DefDlgProcW(
     HWND hwnd,
     UINT message,
     WPARAM wParam,
@@ -1013,7 +1013,7 @@ LONG WINAPI DefDlgProcW(
     return CsSendMessage(hwnd, message, wParam, lParam, 0L, FNID_DIALOG, FALSE);
 }
 
-LONG WINAPI DefDlgProcA(
+LRESULT WINAPI DefDlgProcA(
     HWND hwnd,
     UINT message,
     WPARAM wParam,
@@ -1262,7 +1262,7 @@ LONG DefWindowProcWorker(
 * 04-11-91 ScottLu Created.
 \***************************************************************************/
 
-LONG WINAPI DefMDIChildProcW(
+LRESULT WINAPI DefMDIChildProcW(
     HWND hwnd,
     UINT message,
     WPARAM wParam,
@@ -1271,7 +1271,7 @@ LONG WINAPI DefMDIChildProcW(
     return CsSendMessage(hwnd, message, wParam, lParam, 0L, FNID_DEFMDICHILDPROC, FALSE);
 }
 
-LONG WINAPI DefMDIChildProcA(
+LRESULT WINAPI DefMDIChildProcA(
     HWND hwnd,
     UINT message,
     WPARAM wParam,
@@ -1327,7 +1327,7 @@ LONG WINAPI CallWindowProcAorW(
     return CALLPROC_WOWCHECK(pfn, hwnd, message, wParam, lParam);
 }
 
-LONG WINAPI CallWindowProcA(
+LRESULT WINAPI CallWindowProcA(
     WNDPROC pfn,
     HWND hwnd,
     UINT message,
@@ -1336,7 +1336,7 @@ LONG WINAPI CallWindowProcA(
 {
     return CallWindowProcAorW(pfn, hwnd, message, wParam, lParam, TRUE);
 }
-LONG WINAPI CallWindowProcW(
+LRESULT WINAPI CallWindowProcW(
     WNDPROC pfn,
     HWND hwnd,
     UINT message,
@@ -1357,7 +1357,7 @@ LONG WINAPI CallWindowProcW(
 * 04-17-91 DarrinM Created.
 \***************************************************************************/
 
-LONG WINAPI DefFrameProcW(
+LRESULT WINAPI DefFrameProcW(
     HWND hwnd,
     HWND hwndMDIClient,
     UINT message,
@@ -1368,7 +1368,7 @@ LONG WINAPI DefFrameProcW(
         (DWORD)hwndMDIClient, FNID_DEFFRAMEPROC, FALSE);
 }
 
-LONG WINAPI DefFrameProcA(
+LRESULT WINAPI DefFrameProcA(
     HWND hwnd,
     HWND hwndMDIClient,
     UINT message,

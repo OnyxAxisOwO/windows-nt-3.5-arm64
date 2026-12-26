@@ -679,7 +679,11 @@ LONG APIENTRY EditWndProcW(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
  * Server Stubs
  */
 
+#ifdef _ARM64_
+LONG_PTR ServerSetWindowLong(HWND hWnd, int nIndex, LONG_PTR dwNewLong, BOOL bAnsi);
+#else
 LONG   ServerSetWindowLong(HWND hWnd, int nIndex, LONG dwNewLong, BOOL bAnsi);
+#endif
 LONG   ServerGetClassLong(HWND hWnd, int nIndex, BOOL bAnsi);
 LONG   ServerSetClassLong(HWND hWnd, int nIndex, LONG dwNewLong, BOOL bAnsi);
 BOOL   ServerChangeMenu(HMENU hmenu, UINT cmd, LPCTSTR pNewItem, UINT cmdInsert, UINT dwFlags, BOOL bAnsi);
@@ -688,7 +692,11 @@ BOOL   ServerEnableMenuItem(HMENU hMenu, UINT wIDEnableItem, UINT wEnable);
 BOOL   ServerGetMessage(LPMSG pmsg, HWND hwnd , UINT wMsgFilterMin, UINT wMsgFilterMax, BOOL bAnsi);
 BOOL   ServerPeekMessage(LPMSG pmsg, HWND hwnd , UINT wMsgFilterMin, UINT wMsgFilterMax, UINT wRemoveMsg, BOOL bAnsi);
 LONG   ServerDispatchMessage(CONST MSG *pmsg, BOOL bAnsi);
+#ifdef _ARM64_
+BOOL   ServerPostMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, BOOL bAnsi);
+#else
 BOOL   ServerPostMessage(HWND hwnd, UINT msg, DWORD wParam, LONG lParam, BOOL bAnsi);
+#endif
 BOOL   ServerSendNotifyMessage(HWND hWnd, UINT wMsg, DWORD wParam, LONG lParam, BOOL bAnsi);
 BOOL   ServerSendMessageCallback(HWND hWnd, UINT wMsg, DWORD wParam, LONG lParam, SENDASYNCPROC lpResultCallBack, DWORD dwData, BOOL bAnsi);
 BOOL   ServerPostThreadMessage(DWORD id, UINT msg, DWORD wParam, LONG lParam, BOOL bAnsi);

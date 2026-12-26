@@ -889,16 +889,26 @@ typedef struct _SERVERPOSTMESSAGEMSG {
     CSR_QLPC_API_MSG csr;
     HWND hwnd;
     UINT wMsg;
+#ifdef _ARM64_
+    WPARAM wParam;
+    LPARAM lParam;
+#else
     DWORD wParam;
     LONG lParam;
+#endif
 } SERVERPOSTMESSAGEMSG;
 
 #ifdef SENDSIDE
 BOOL ServerPostMessage(
     HWND hwnd,
     UINT wMsg,
+#ifdef _ARM64_
+    WPARAM wParam,
+    LPARAM lParam,
+#else
     DWORD wParam,
     LONG lParam,
+#endif
     BOOL bAnsi)
 {
     BEGINSEND(SERVERPOSTMESSAGE)
@@ -914,8 +924,15 @@ BOOL ServerPostMessage(
         MSGDATA()->wMsg = wMsg;
 
 #ifdef UNICODE
-        if (bAnsi)
+        if (bAnsi) {
+#ifdef _ARM64_
+            DWORD dwTmp = (DWORD)wParam;
+            RtlMBMessageWParamCharToWCS(wMsg, &dwTmp);
+            wParam = (WPARAM)dwTmp;
+#else
             RtlMBMessageWParamCharToWCS(wMsg, &wParam);
+#endif
+        }
 #endif // UNICODE
 
         MSGDATA()->wParam = wParam;
@@ -2049,11 +2066,39 @@ typedef struct _SERVERSETWINDOWLONGMSG {
     CSR_QLPC_API_MSG csr;
     HWND hwnd;
     int nIndex;
+#ifdef _ARM64_
+    LONG_PTR dwNewLong;
+    LONG_PTR dwOldLong;
+#else
     LONG dwNewLong;
+#endif
     BOOL bAnsi;
 } SERVERSETWINDOWLONGMSG;
 
 #ifdef SENDSIDE
+#ifdef _ARM64_
+LONG_PTR ServerSetWindowLong(
+    HWND hwnd,
+    int nIndex,
+    LONG_PTR dwNewLong,
+    BOOL bAnsi)
+{
+    LONG_PTR oldVal = 0;
+    BEGINSEND(SERVERSETWINDOWLONG)
+
+        MSGDATA()->hwnd = hwnd;
+        MSGDATA()->nIndex = nIndex;
+        MSGDATA()->dwNewLong = dwNewLong;
+        MSGDATA()->dwOldLong = 0;
+        MSGDATA()->bAnsi = bAnsi;
+
+        MAKECALL(SERVERSETWINDOWLONG);
+        oldVal = MSGDATA()->dwOldLong;
+        return oldVal;
+
+    ENDSEND(LONG_PTR,0);
+}
+#else
 LONG ServerSetWindowLong(
     HWND hwnd,
     int nIndex,
@@ -2071,6 +2116,7 @@ LONG ServerSetWindowLong(
 
     ENDSEND(LONG,0);
 }
+#endif
 #endif // SENDSIDE
 
 #ifdef RECVSIDE
@@ -2082,11 +2128,21 @@ RECVCALL(ServerSetWindowLong, SERVERSETWINDOWLONGMSG)
     //      operation is performed in the User server API dispatcher.
     //
 
+#ifdef _ARM64_
+    LONG_PTR oldVal = (LONG_PTR)_ServerSetWindowLong(
+            pwnd,
+            CALLDATA(nIndex),
+            (ULONG_PTR)CALLDATA(dwNewLong),
+            CALLDATA(bAnsi));
+    pmsg->dwOldLong = oldVal;
+    return (DWORD)oldVal;
+#else
     return (DWORD)_ServerSetWindowLong(
             pwnd,
             CALLDATA(nIndex),
             CALLDATA(dwNewLong),
             CALLDATA(bAnsi));
+#endif
 }
 #endif // RECVSIDE
 

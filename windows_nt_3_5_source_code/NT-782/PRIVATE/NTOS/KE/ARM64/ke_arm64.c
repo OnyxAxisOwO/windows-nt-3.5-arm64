@@ -46,6 +46,7 @@ extern VOID RtlArm64RestoreContext(IN PCONTEXT ContextRecord);
 extern ULONG_PTR KiServiceTable[];
 extern UCHAR KiArgumentTable[];
 extern ULONG KiServiceLimit;
+extern POBJECT_TYPE ExEventObjectType;
 
 /* Exported globals expected by NTOS */
 ULONG KeNumberProcessIds = 256;
@@ -135,12 +136,17 @@ VOID KeLowerIrql(IN KIRQL NewIrql) {
             }
         }
 
-        /* Deliver pending APC_LEVEL software interrupt if dropping to PASSIVE_LEVEL */
+        /* Deliver pending APC_LEVEL software interrupt if dropping to PASSIVE_LEVEL.
+         * KernelApcDisable only suppresses normal kernel APCs (enforced inside KiDeliverApc),
+         * NOT special kernel APCs (IopCompleteRequest, PspGetSetContextSpecialApc). */
         if (NewIrql < APC_LEVEL && (Pcr->SoftwareInterruptPending & (1UL << APC_LEVEL))) {
             PKTHREAD Thread = Pcr->CurrentThread;
-            if (Thread && Thread->KernelApcDisable == 0) {
+            if (Thread) {
                 KiApcInterrupt();
                 Pcr->CurrentIrql = NewIrql;
+                if (gPhase0Done && Pcr->InterruptNestedCount == 0) {
+                    _enable();
+                }
             }
         }
     }
@@ -238,7 +244,9 @@ static BOOLEAN KiSwapContextInternal(IN PKTHREAD OldThread, IN PKTHREAD NewThrea
     /* We are now executing back inside OldThread after being scheduled again! */
     KiRestoreInterrupts(IrqWasEnabled);
 
-    return (BOOLEAN)(OldThread->ApcState.KernelApcPending && OldThread->KernelApcDisable == 0);
+    /* Return KernelApcPending directly so special kernel APCs (NormalRoutine==NULL)
+     * still fire when KernelApcDisable != 0; KiDeliverApc gates normal kernel APCs. */
+    return (BOOLEAN)(OldThread->ApcState.KernelApcPending != 0);
 }
 
 NTSTATUS FASTCALL KiSwapContext(IN PKTHREAD NewThread, IN BOOLEAN Ready) {
@@ -307,7 +315,9 @@ VOID FASTCALL KiUnlockDispatcherDatabase(IN KIRQL OldIrql) {
                 OldThread->State = Ready;
                 KiReadyThread(OldThread);
             }
-            KiSwapContextInternal(OldThread, NewThread);
+            if (KiSwapContextInternal(OldThread, NewThread) && OldIrql == PASSIVE_LEVEL) {
+                KiRequestSoftwareInterrupt(APC_LEVEL);
+            }
         } else {
             KiRequestSoftwareInterrupt(DISPATCH_LEVEL);
         }
@@ -361,7 +371,9 @@ VOID KiDispatchInterrupt(VOID) {
             OldThread->State = Ready;
             KiReadyThread(OldThread);
         }
-        KiSwapContextInternal(OldThread, NewThread);
+        if (KiSwapContextInternal(OldThread, NewThread)) {
+            KiRequestSoftwareInterrupt(APC_LEVEL);
+        }
     }
 }
 
@@ -395,6 +407,9 @@ KiInitializeContextThread (
         KeContextToKframes(TrapFrame, NULL, ContextFrame, ContextFrame->ContextFlags, UserMode);
         TrapFrame->PreviousMode = UserMode;
         TrapFrame->Spsr = 0x0ULL; /* EL0t, DAIF=0 (IRQs enabled in EL0) */
+        if (Thread->Teb != NULL) {
+            TrapFrame->X[18] = (ULONGLONG)(ULONG_PTR)Thread->Teb;
+        }
         Thread->TrapFrame = TrapFrame;
         Thread->PreviousMode = UserMode;
     } else {
@@ -445,6 +460,7 @@ KiArm64ThreadStartupC (
         }
         Thread->PreviousMode = UserMode;
         if (Thread->Teb) {
+            InitialUserTrapFrame->X[18] = (ULONGLONG)(ULONG_PTR)Thread->Teb;
             __asm__ volatile("msr tpidr_el0, %0" :: "r"((ULONGLONG)(ULONG_PTR)Thread->Teb));
         }
         KiArm64EnterUserMode(InitialUserTrapFrame);
@@ -655,15 +671,26 @@ VOID KeUpdateSystemTime(IN PKTRAP_FRAME TrapFrame, IN ULONG Increment) {
     SharedUserData->SystemTime.LowPart   = SysTime.LowPart;
     SharedUserData->SystemTime.High1Time = SysTime.HighPart;
 
-    /* 3. Advance KeTickCount and SharedUserData->TickCountLow */
+    /* 3. Advance KeTickCount, SharedUserData->TickCountLow/TickCountQuad, and thread quantum
+     *    only on KeMaximumIncrement boundaries so sub-10ms timer resolution (1..10ms via
+     *    HalSetTimeIncrement) keeps GetTickCount() and thread quantums accurate! */
     KiQueryTickCount(&Tick);
-    Tick.QuadPart += 1;
-    KeTickCount.High2Time = Tick.HighPart;
-    KeTickCount.LowPart   = Tick.LowPart;
-    KeTickCount.High1Time = Tick.HighPart;
-    SharedUserData->TickCountLow = Tick.LowPart;
+    KiTickOffset -= (LONG)Increment;
+    BOOLEAN TickRolled = FALSE;
+    while (KiTickOffset <= 0) {
+        KiTickOffset += (LONG)(KeMaximumIncrement ? KeMaximumIncrement : 100000);
+        Tick.QuadPart += 1;
+        TickRolled = TRUE;
+    }
+    if (TickRolled) {
+        KeTickCount.High2Time = Tick.HighPart;
+        KeTickCount.LowPart   = Tick.LowPart;
+        KeTickCount.High1Time = Tick.HighPart;
+        SharedUserData->TickCountLow  = Tick.LowPart;
+        SharedUserData->TickCountQuad = (ULONGLONG)Tick.QuadPart;
+    }
 
-    /* 4. Check timer wheel buckets for expired timers */
+    /* 4. Check timer wheel buckets for expired timers on EVERY interrupt (1..10ms precision!) */
     for (ULONG b = 0; b < TIMER_TABLE_SIZE; b++) {
         PLIST_ENTRY Head = &KiTimerTableListHead[b];
         if (!IsListEmpty(Head)) {
@@ -676,8 +703,10 @@ VOID KeUpdateSystemTime(IN PKTRAP_FRAME TrapFrame, IN ULONG Increment) {
         }
     }
 
-    /* 5. Update thread runtime & quantum */
-    KeUpdateRunTime(TrapFrame);
+    /* 5. Update thread runtime & quantum on tick boundary */
+    if (TickRolled) {
+        KeUpdateRunTime(TrapFrame);
+    }
 }
 
 /* ============================================================================
@@ -694,6 +723,18 @@ typedef NTSTATUS (*PFN_NT_SYSCALL)(
 VOID KiArm64IrqHandler(IN PKTRAP_FRAME TrapFrame) {
     PKPCR Pcr = PCR;
     KIRQL OldIrql = (KIRQL)Pcr->CurrentIrql;
+    PKTHREAD Thread = Pcr->CurrentThread;
+    PKTRAP_FRAME SavedTf = NULL;
+    BOOLEAN ExposedUserTf = FALSE;
+
+    /* Expose live EL0 TrapFrame so SuspendThread / GetThreadContext / SetThreadContext
+     * (PspGetSetContextSpecialApc) operate on the real preempted user context. */
+    if (Thread && TrapFrame->PreviousMode == UserMode) {
+        SavedTf = Thread->TrapFrame;
+        Thread->TrapFrame = TrapFrame;
+        ExposedUserTf = TRUE;
+    }
+
     TrapFrame->OldIrql = OldIrql;
     Pcr->InterruptNestedCount++;
     Pcr->CurrentIrql = CLOCK_LEVEL;
@@ -716,6 +757,106 @@ VOID KiArm64IrqHandler(IN PKTRAP_FRAME TrapFrame) {
             _disable();
             Pcr->CurrentIrql = OldIrql;
         }
+    }
+
+    /* If returning to PASSIVE_LEVEL, deliver pending Kernel APCs (e.g. SuspendApc,
+     * PspGetSetContextSpecialApc) and, for EL0 returns, pending User APCs while
+     * Thread->TrapFrame still exposes the live preempted EL0 TrapFrame. */
+    if (OldIrql < APC_LEVEL && Pcr->InterruptNestedCount == 0) {
+        Thread = Pcr->CurrentThread;
+        if (Thread) {
+            if ((Pcr->SoftwareInterruptPending & (1UL << APC_LEVEL)) ||
+                Thread->ApcState.KernelApcPending) {
+                KiApcInterrupt();
+                Pcr->CurrentIrql = OldIrql;
+            }
+            if (TrapFrame->PreviousMode == UserMode && Thread->ApcState.UserApcPending) {
+                Pcr->CurrentIrql = APC_LEVEL;
+                _enable();
+                KiDeliverApc(UserMode, NULL, TrapFrame);
+                _disable();
+                Pcr->CurrentIrql = OldIrql;
+            }
+        }
+    }
+
+    if (ExposedUserTf && Thread) {
+        Thread->TrapFrame = SavedTf;
+    }
+}
+
+static BOOLEAN KiArm64DispatchUserException(
+    IN PKTRAP_FRAME TrapFrame,
+    IN PEXCEPTION_RECORD ExceptionRecord,
+    IN PCONTEXT ContextRecord
+    )
+{
+    PKTHREAD Thread = KeGetCurrentThread();
+    if (!TrapFrame || !ExceptionRecord || !ContextRecord || KeUserExceptionDispatcher == 0) {
+        return FALSE;
+    }
+
+    ULONG_PTR ErSize  = (sizeof(EXCEPTION_RECORD) + 15ULL) & ~15ULL;
+    ULONG_PTR CtxSize = (sizeof(CONTEXT) + 15ULL) & ~15ULL;
+    ULONG_PTR Total   = ErSize + CtxSize;
+    ULONG_PTR UserSp  = (TrapFrame->Sp & ~15ULL) - Total;
+
+    if (!MmArm64ValidateUserBuffer((PVOID)UserSp, (ULONG)Total, TRUE)) {
+        return FALSE;
+    }
+
+    PEXCEPTION_RECORD UserEr  = (PEXCEPTION_RECORD)UserSp;
+    PCONTEXT          UserCtx = (PCONTEXT)(UserSp + ErSize);
+
+    RtlMoveMemory(UserEr, ExceptionRecord, sizeof(EXCEPTION_RECORD));
+    RtlMoveMemory(UserCtx, ContextRecord, sizeof(CONTEXT));
+
+    TrapFrame->Sp   = UserSp;
+    TrapFrame->X[0] = (ULONGLONG)(ULONG_PTR)UserEr;
+    TrapFrame->X[1] = (ULONGLONG)(ULONG_PTR)UserCtx;
+    if (Thread && Thread->Teb) {
+        TrapFrame->X[18] = (ULONGLONG)(ULONG_PTR)Thread->Teb;
+    }
+    TrapFrame->Pc   = (ULONGLONG)(ULONG_PTR)KeUserExceptionDispatcher;
+    TrapFrame->Spsr = 0ULL;
+    return TRUE;
+}
+
+static VOID KiArm64LogUnhandledUserException(
+    IN PKTHREAD Thread,
+    IN PEXCEPTION_RECORD Er,
+    IN PCONTEXT Ctx
+    )
+{
+    CHAR buf[256];
+    PETHREAD eth = (PETHREAD)Thread;
+    ULONG pid = eth ? (ULONG)(ULONG_PTR)eth->Cid.UniqueProcess : 0;
+    ULONG tid = eth ? (ULONG)(ULONG_PTR)eth->Cid.UniqueThread : 0;
+    ULONG_PTR far_val = (Er && Er->NumberParameters >= 2) ? Er->ExceptionInformation[1] : 0;
+    sprintf(buf, "\n[ARM64 Unhandled EL0 Exception] Code=0x%08lx PC=%016llx FAR=%016llx LR=%016llx SP=%016llx FP=%016llx PID=%lu TID=%lu\n",
+            Er ? (ULONG)Er->ExceptionCode : 0UL,
+            Ctx ? (unsigned long long)Ctx->Pc : 0ULL,
+            (unsigned long long)far_val,
+            Ctx ? (unsigned long long)Ctx->Lr : 0ULL,
+            Ctx ? (unsigned long long)Ctx->Sp : 0ULL,
+            Ctx ? (unsigned long long)Ctx->Fp : 0ULL,
+            pid, tid);
+    HalDisplayString((PUCHAR)buf);
+
+    if (Ctx) {
+        ULONG_PTR fp = (ULONG_PTR)Ctx->Fp;
+        CHAR bt[224];
+        ULONG pos = (ULONG)sprintf(bt, "  [EL0 BT]");
+        for (ULONG d = 0; d < 8 && fp >= 0x10000ULL && (fp & 7ULL) == 0 &&
+                          MmArm64ValidateUserBuffer((PVOID)fp, 16, FALSE); d++) {
+            ULONG_PTR next_fp = ((ULONG_PTR *)fp)[0];
+            ULONG_PTR ret_lr  = ((ULONG_PTR *)fp)[1];
+            pos += (ULONG)sprintf(bt + pos, " %08llx", (unsigned long long)ret_lr);
+            if (next_fp <= fp || next_fp - fp > 0x100000ULL) break;
+            fp = next_fp;
+        }
+        sprintf(bt + pos, "\n");
+        HalDisplayString((PUCHAR)bt);
     }
 }
 
@@ -764,7 +905,8 @@ VOID KiArm64SyncHandler(IN PKTRAP_FRAME TrapFrame) {
                 if (fn) {
                     Status = fn(a[0], a[1], a[2], a[3], a[4], a[5], a[6],
                                 a[7], a[8], a[9], a[10], a[11], a[12], a[13]);
-                    if (fn == (PFN_NT_SYSCALL)NtContinue && NT_SUCCESS(Status)) {
+                    if ((fn == (PFN_NT_SYSCALL)NtContinue || fn == (PFN_NT_SYSCALL)NtRaiseException) &&
+                        NT_SUCCESS(Status)) {
                         IsContinueSuccess = TRUE;
                     }
                 }
@@ -801,52 +943,51 @@ VOID KiArm64SyncHandler(IN PKTRAP_FRAME TrapFrame) {
             return;
         }
         if (TrapFrame->PreviousMode == UserMode) {
-            CHAR buf[256];
-            PETHREAD eth = (PETHREAD)Thread;
-            ULONG pid = eth ? (ULONG)(ULONG_PTR)eth->Cid.UniqueProcess : 0;
-            ULONG tid = eth ? (ULONG)(ULONG_PTR)eth->Cid.UniqueThread : 0;
-            sprintf(buf, "\n[ARM64 EL0 Access Violation] PC=%08lx FAR=%08lx ESR=%08lx LR=%08lx SP=%08lx FP=%08lx X0=%08lx X1=%08lx PID=%lu TID=%lu\n",
-                    (ULONG)TrapFrame->Pc, (ULONG)TrapFrame->Far, (ULONG)TrapFrame->Esr,
-                    (ULONG)TrapFrame->X[30], (ULONG)TrapFrame->Sp, (ULONG)TrapFrame->X[29],
-                    (ULONG)TrapFrame->X[0], (ULONG)TrapFrame->X[1], pid, tid);
-            HalDisplayString((PUCHAR)buf);
-            if (Thread && Thread->Teb && MmArm64ValidateUserBuffer(Thread->Teb, PAGE_SIZE, TRUE)) {
-                /* Check if EL0 self-test registered an expected fault recovery PC at TEB->ArbitraryUserPointer */
+            /* Legacy smss_arm64 kernel-protection probe recovery (only when FaultVa is in kernel
+             * space and ArbitraryUserPointer points within 64 bytes ahead of Pc so LDRSNAP.C's
+             * FullDllName string pointer is never mistaken for a recovery PC). */
+            if ((ULONG_PTR)FaultVa >= 0x80000000ULL && (ULONG_PTR)FaultVa < 0x100000000ULL &&
+                Thread && Thread->Teb && MmArm64ValidateUserBuffer(Thread->Teb, PAGE_SIZE, TRUE)) {
                 ULONG_PTR *teb_u = (ULONG_PTR *)Thread->Teb;
-                if (teb_u[5] != 0) { /* TEB->ArbitraryUserPointer (offset 0x28 on 64-bit) */
+                if (teb_u[5] > TrapFrame->Pc && (teb_u[5] - TrapFrame->Pc) <= 64ULL) {
                     TrapFrame->Pc = teb_u[5];
                     TrapFrame->X[0] = (ULONGLONG)(ULONG)STATUS_ACCESS_VIOLATION;
                     teb_u[5] = 0;
                     return;
                 }
             }
-            /* Print up to 8-frame EL0 FP backtrace for instant symbolication */
-            {
-                ULONG_PTR fp = (ULONG_PTR)TrapFrame->X[29];
-                CHAR bt[192];
-                ULONG pos = (ULONG)sprintf(bt, "  [EL0 BT]");
-                for (ULONG d = 0; d < 8 && fp >= 0x10000ULL && (fp & 7ULL) == 0 &&
-                                  MmArm64ValidateUserBuffer((PVOID)fp, 16, FALSE); d++) {
-                    ULONG_PTR next_fp = ((ULONG_PTR *)fp)[0];
-                    ULONG_PTR ret_lr  = ((ULONG_PTR *)fp)[1];
-                    pos += (ULONG)sprintf(bt + pos, " %08lx", (ULONG)ret_lr);
-                    if (next_fp <= fp || next_fp - fp > 0x100000ULL) break;
-                    fp = next_fp;
-                }
-                sprintf(bt + pos, "\n");
-                HalDisplayString((PUCHAR)bt);
+
+            /* Dispatch first-chance exception to user-mode NTDLL!KiUserExceptionDispatcher (VEH + SEH) */
+            EXCEPTION_RECORD er;
+            CONTEXT ctx;
+            RtlZeroMemory(&er, sizeof(er));
+            er.ExceptionCode = STATUS_ACCESS_VIOLATION;
+            er.ExceptionFlags = 0;
+            er.ExceptionAddress = (PVOID)(ULONG_PTR)TrapFrame->Pc;
+            er.NumberParameters = 2;
+            er.ExceptionInformation[0] = IsWrite ? 1 : 0;
+            er.ExceptionInformation[1] = (ULONG_PTR)FaultVa;
+            RtlZeroMemory(&ctx, sizeof(ctx));
+            ctx.ContextFlags = CONTEXT_FULL;
+            KeContextFromKframes(TrapFrame, NULL, &ctx);
+
+            if (KiArm64DispatchUserException(TrapFrame, &er, &ctx)) {
+                return;
             }
-            /* Unhandled EL0 fault: terminate ONLY the faulting user thread cleanly — NEVER BSOD the kernel! */
+
+            /* Fallback if user stack is invalid or NTDLL not yet loaded: terminate ONLY this thread */
+            KiArm64LogUnhandledUserException(Thread, &er, &ctx);
             _enable();
             if (Thread) {
                 Thread->PreviousMode = KernelMode;
             }
             ZwTerminateThread(NtCurrentThread(), STATUS_ACCESS_VIOLATION);
             KeBugCheckEx(UNEXPECTED_KERNEL_MODE_TRAP, Ec, (ULONG)TrapFrame->Pc, (ULONG)TrapFrame->Far, (ULONG)TrapFrame->Esr);
-        } else if ((ULONG_PTR)FaultVa < (ULONG_PTR)MM_USER_PROBE_ADDRESS + 0x10000ULL) {
-            /* EL1 Data Abort while probing/copying a user-mode VA (or deliberate probe at
-             * MM_USER_PROBE_ADDRESS 0x7FFF0000..0x7FFFFFFF via ProbeAndRead/Write macros)
-             * inside a kernel try/except block: unwind cleanly via real ARM64 kernel SEH! */
+        } else if ((ULONG_PTR)FaultVa < (ULONG_PTR)MM_USER_PROBE_ADDRESS + 0x10000ULL ||
+                   ((ULONG_PTR)FaultVa >= 0x100000000ULL && (ULONG_PTR)FaultVa < 0x7FFFFF0000ULL)) {
+            /* EL1 Data Abort while probing/copying a user-mode VA (low <2GB, guard probe page
+             * 0x7FFF0000..0x7FFFFFFF, or high 64-bit User VA [4GB, 512GB-64KB)) inside a kernel
+             * try/except block: unwind cleanly via real ARM64 kernel SEH! */
             EXCEPTION_RECORD er;
             CONTEXT ctx, target_ctx;
             RtlZeroMemory(&er, sizeof(er));
@@ -854,7 +995,7 @@ VOID KiArm64SyncHandler(IN PKTRAP_FRAME TrapFrame) {
             er.ExceptionAddress = (PVOID)(ULONG_PTR)TrapFrame->Pc;
             er.NumberParameters = 2;
             er.ExceptionInformation[0] = IsWrite ? 1 : 0;
-            er.ExceptionInformation[1] = (ULONG)(ULONG_PTR)FaultVa;
+            er.ExceptionInformation[1] = (ULONG_PTR)FaultVa;
             RtlZeroMemory(&ctx, sizeof(ctx));
             ctx.ContextFlags = CONTEXT_FULL;
             KeContextFromKframes(TrapFrame, NULL, &ctx);
@@ -869,23 +1010,39 @@ VOID KiArm64SyncHandler(IN PKTRAP_FRAME TrapFrame) {
         }
     }
 
-    /* 2b. Any other unhandled EL0 synchronous exception (illegal instruction, alignment, BRK, etc.):
-     * terminate ONLY the offending user thread instead of bugchecking the kernel! */
+    /* 2b. Any other EL0 synchronous exception (BRK, misalignment, illegal instruction, etc.):
+     * dispatch to user-mode VEH/SEH first; fall back to terminating ONLY the offending thread! */
     if (TrapFrame->PreviousMode == UserMode) {
-        CHAR buf[256];
-        PETHREAD eth = (PETHREAD)Thread;
-        ULONG pid = eth ? (ULONG)(ULONG_PTR)eth->Cid.UniqueProcess : 0;
-        ULONG tid = eth ? (ULONG)(ULONG_PTR)eth->Cid.UniqueThread : 0;
-        sprintf(buf, "\n[ARM64 EL0 Exception] EC=0x%02lx PC=%08lx ESR=%08lx LR=%08lx SP=%08lx FP=%08lx X0=%08lx PID=%lu TID=%lu\n",
-                Ec, (ULONG)TrapFrame->Pc, (ULONG)TrapFrame->Esr,
-                (ULONG)TrapFrame->X[30], (ULONG)TrapFrame->Sp, (ULONG)TrapFrame->X[29],
-                (ULONG)TrapFrame->X[0], pid, tid);
-        HalDisplayString((PUCHAR)buf);
+        NTSTATUS excCode = STATUS_ILLEGAL_INSTRUCTION;
+        if (Ec == 0x3C) {
+            excCode = STATUS_BREAKPOINT;
+        } else if (Ec == 0x22 || Ec == 0x26) {
+            excCode = STATUS_DATATYPE_MISALIGNMENT;
+        } else if (Ec == 0x2C) {
+            excCode = STATUS_FLOAT_INVALID_OPERATION;
+        }
+
+        EXCEPTION_RECORD er;
+        CONTEXT ctx;
+        RtlZeroMemory(&er, sizeof(er));
+        er.ExceptionCode = excCode;
+        er.ExceptionFlags = 0;
+        er.ExceptionAddress = (PVOID)(ULONG_PTR)TrapFrame->Pc;
+        er.NumberParameters = 0;
+        RtlZeroMemory(&ctx, sizeof(ctx));
+        ctx.ContextFlags = CONTEXT_FULL;
+        KeContextFromKframes(TrapFrame, NULL, &ctx);
+
+        if (KiArm64DispatchUserException(TrapFrame, &er, &ctx)) {
+            return;
+        }
+
+        KiArm64LogUnhandledUserException(Thread, &er, &ctx);
         _enable();
         if (Thread) {
             Thread->PreviousMode = KernelMode;
         }
-        ZwTerminateThread(NtCurrentThread(), STATUS_ILLEGAL_INSTRUCTION);
+        ZwTerminateThread(NtCurrentThread(), excCode);
     }
 
     /* 3. Fatal Kernel Synchronous Exception */
@@ -936,14 +1093,14 @@ VOID KeContextFromKframes(IN PKTRAP_FRAME TrapFrame, IN PKEXCEPTION_FRAME Except
 VOID KeContextToKframes(IN OUT PKTRAP_FRAME TrapFrame, IN OUT PKEXCEPTION_FRAME ExceptionFrame, IN PCONTEXT ContextFrame, IN ULONG ContextFlags, IN KPROCESSOR_MODE PreviousMode) {
     if (!ContextFrame || !TrapFrame) return;
     if (ContextFlags & CONTEXT_INTEGER) {
-        for (int i = 0; i < 31; i++) TrapFrame->X[i] = ContextFrame->X[i];
+        for (int i = 0; i < 29; i++) TrapFrame->X[i] = ContextFrame->X[i];
     }
     if (ContextFlags & CONTEXT_CONTROL) {
         TrapFrame->Sp   = ContextFrame->Sp;
         TrapFrame->Pc   = ContextFrame->Pc;
         TrapFrame->X[29]= ContextFrame->Fp;
         TrapFrame->X[30]= ContextFrame->Lr;
-        TrapFrame->Spsr = (PreviousMode == UserMode) ? 0ULL : (ContextFrame->Cpsr & 0xFFFFFFFFULL);
+        TrapFrame->Spsr = (PreviousMode == UserMode) ? (ContextFrame->Cpsr & 0xF0000000ULL) : (ContextFrame->Cpsr & 0xFFFFFFFFULL);
     }
     if (ContextFlags & CONTEXT_FLOATING_POINT) {
         TrapFrame->Fpcr = ContextFrame->Fpcr;
@@ -1123,12 +1280,16 @@ VOID KiDispatchException(IN PEXCEPTION_RECORD ExceptionRecord, IN PKEXCEPTION_FR
                  ExceptionRecord ? (ULONG)(ULONG_PTR)ExceptionRecord->ExceptionAddress : 0, 0, 0);
 }
 VOID KiInitializeUserApc(IN PKEXCEPTION_FRAME ExceptionFrame, IN PKTRAP_FRAME TrapFrame, IN PKNORMAL_ROUTINE NormalRoutine, IN PVOID NormalContext, IN PVOID SystemArgument1, IN PVOID SystemArgument2) {
+    PKTHREAD Thread = KeGetCurrentThread();
     if (!TrapFrame || KeUserApcDispatcher == 0) return;
 
     CONTEXT ContextRecord;
     RtlZeroMemory(&ContextRecord, sizeof(ContextRecord));
     ContextRecord.ContextFlags = CONTEXT_FULL;
     KeContextFromKframes(TrapFrame, ExceptionFrame, &ContextRecord);
+    if (Thread && Thread->Teb != NULL) {
+        ContextRecord.X18 = (ULONGLONG)(ULONG_PTR)Thread->Teb;
+    }
 
     ULONG_PTR Length = (sizeof(CONTEXT) + 15ULL) & ~15ULL;
     ULONG_PTR UserSp = (TrapFrame->Sp & ~15ULL) - Length;
@@ -1143,6 +1304,9 @@ VOID KiInitializeUserApc(IN PKEXCEPTION_FRAME ExceptionFrame, IN PKTRAP_FRAME Tr
     TrapFrame->X[2] = (ULONGLONG)(ULONG_PTR)SystemArgument2;
     TrapFrame->X[3] = (ULONGLONG)(ULONG_PTR)NormalRoutine;
     TrapFrame->X[4] = UserSp;
+    if (Thread && Thread->Teb != NULL) {
+        TrapFrame->X[18] = (ULONGLONG)(ULONG_PTR)Thread->Teb;
+    }
     TrapFrame->Pc   = (ULONGLONG)KeUserApcDispatcher;
     TrapFrame->Spsr = 0ULL;
 }
@@ -1160,13 +1324,238 @@ NTSTATUS NtContinue(IN PCONTEXT ContextRecord, IN BOOLEAN TestAlert) {
     CONTEXT LocalCtx;
     RtlMoveMemory(&LocalCtx, ContextRecord, sizeof(CONTEXT));
     KeContextToKframes(Thread->TrapFrame, NULL, &LocalCtx, LocalCtx.ContextFlags, UserMode);
+    if (Thread->Teb != NULL) {
+        Thread->TrapFrame->X[18] = (ULONGLONG)(ULONG_PTR)Thread->Teb;
+    }
     Thread->TrapFrame->Spsr = 0ULL;
     if (TestAlert) {
         KeTestAlertThread(UserMode);
     }
     return STATUS_SUCCESS;
 }
-NTSTATUS NtRaiseException(IN PEXCEPTION_RECORD ExceptionRecord, IN PCONTEXT ContextRecord, IN BOOLEAN FirstChance) { (VOID)ExceptionRecord; (VOID)ContextRecord; (VOID)FirstChance; return STATUS_NOT_IMPLEMENTED; }
+
+NTSTATUS NtRaiseException(IN PEXCEPTION_RECORD ExceptionRecord, IN PCONTEXT ContextRecord, IN BOOLEAN FirstChance) {
+    PKTHREAD Thread = KeGetCurrentThread();
+    EXCEPTION_RECORD LocalEr;
+    CONTEXT LocalCtx;
+
+    if (!Thread || !ExceptionRecord || !ContextRecord) {
+        return STATUS_INVALID_PARAMETER;
+    }
+    if (KeGetPreviousMode() == UserMode) {
+        if (!MmArm64ValidateUserBuffer(ExceptionRecord, sizeof(EXCEPTION_RECORD), FALSE) ||
+            !MmArm64ValidateUserBuffer(ContextRecord, sizeof(CONTEXT), FALSE)) {
+            return STATUS_ACCESS_VIOLATION;
+        }
+    }
+
+    RtlMoveMemory(&LocalEr, ExceptionRecord, sizeof(EXCEPTION_RECORD));
+    RtlMoveMemory(&LocalCtx, ContextRecord, sizeof(CONTEXT));
+    if (LocalEr.NumberParameters > EXCEPTION_MAXIMUM_PARAMETERS) {
+        LocalEr.NumberParameters = EXCEPTION_MAXIMUM_PARAMETERS;
+    }
+
+    if (FirstChance && Thread->TrapFrame != NULL && KeUserExceptionDispatcher != 0) {
+        /* Update trap frame with caller-supplied context before dispatching to KiUserExceptionDispatcher */
+        KeContextToKframes(Thread->TrapFrame, NULL, &LocalCtx, LocalCtx.ContextFlags, UserMode);
+        if (KiArm64DispatchUserException(Thread->TrapFrame, &LocalEr, &LocalCtx)) {
+            return STATUS_SUCCESS;
+        }
+    }
+
+    /* Second-chance / unhandled user exception: log concisely and terminate ONLY this thread */
+    KiArm64LogUnhandledUserException(Thread, &LocalEr, &LocalCtx);
+    Thread->PreviousMode = KernelMode;
+    ZwTerminateThread(NtCurrentThread(), LocalEr.ExceptionCode);
+    return LocalEr.ExceptionCode;
+}
+
+NTSTATUS NtYieldExecution(VOID) {
+    KIRQL OldIrql;
+    PKPRCB Prcb = KeGetCurrentPrcb();
+    PKTHREAD OldThread = Prcb->CurrentThread;
+    PKTHREAD Next;
+
+    KeRaiseIrql(DISPATCH_LEVEL, &OldIrql);
+    Next = Prcb->NextThread;
+    if (Next != NULL) {
+        Prcb->NextThread = NULL;
+    } else if (KiReadySummary != 0) {
+        Next = KiFindReadyThread(0, HIGH_PRIORITY, 0);
+    }
+
+    if (Next == NULL || Next == OldThread || Next == Prcb->IdleThread) {
+        KeLowerIrql(OldIrql);
+        return STATUS_NO_YIELD_PERFORMED;
+    }
+
+    if (OldThread != Prcb->IdleThread) {
+        OldThread->State = Ready;
+        OldThread->Quantum = OldThread->ApcState.Process->ThreadQuantum;
+        KiReadyThread(OldThread);
+    }
+    KiSwapContextInternal(OldThread, Next);
+    KeLowerIrql(OldIrql);
+    return STATUS_SUCCESS;
+}
+
+/* ============================================================================
+ * Keyed Event Synchronization Primitives (WinXP+ / Chromium SRWLock/CV support)
+ * ============================================================================ */
+
+#define KEYED_EVENT_BUCKETS 64
+
+typedef struct _ARM64_KEYED_WAIT_ENTRY {
+    LIST_ENTRY Link;
+    PVOID EventObj;
+    PVOID KeyValue;
+    KEVENT Event;
+    BOOLEAN Paired;
+} ARM64_KEYED_WAIT_ENTRY, *PARM64_KEYED_WAIT_ENTRY;
+
+static KSPIN_LOCK KiKeyedEventLock = 0;
+static BOOLEAN KiKeyedEventInit = FALSE;
+static LIST_ENTRY KiKeyedWaiters[KEYED_EVENT_BUCKETS];
+static LIST_ENTRY KiKeyedReleasers[KEYED_EVENT_BUCKETS];
+
+static VOID KiEnsureKeyedEventInit(VOID) {
+    if (!KiKeyedEventInit) {
+        for (ULONG i = 0; i < KEYED_EVENT_BUCKETS; i++) {
+            InitializeListHead(&KiKeyedWaiters[i]);
+            InitializeListHead(&KiKeyedReleasers[i]);
+        }
+        KiKeyedEventInit = TRUE;
+    }
+}
+
+static ULONG KiKeyedHash(PVOID EventObj, PVOID KeyValue) {
+    ULONG_PTR h = ((ULONG_PTR)EventObj >> 4) ^ ((ULONG_PTR)KeyValue >> 2);
+    h ^= (h >> 11);
+    return (ULONG)(h & (KEYED_EVENT_BUCKETS - 1));
+}
+
+NTSTATUS NtCreateKeyedEvent(
+    OUT PHANDLE KeyedEventHandle,
+    IN ACCESS_MASK DesiredAccess,
+    IN POBJECT_ATTRIBUTES ObjectAttributes OPTIONAL,
+    IN ULONG Flags
+    )
+{
+    (VOID)DesiredAccess;
+    (VOID)Flags;
+    /* Back keyed event handles with a standard NT Event object so Ob handle management,
+     * duplication, naming, security, and NtClose all work identically to native objects. */
+    return NtCreateEvent(KeyedEventHandle, EVENT_ALL_ACCESS, ObjectAttributes, NotificationEvent, FALSE);
+}
+
+static NTSTATUS KiKeyedEventRendezvous(
+    IN HANDLE KeyedEventHandle OPTIONAL,
+    IN PVOID KeyValue,
+    IN BOOLEAN Alertable,
+    IN PLARGE_INTEGER Timeout OPTIONAL,
+    IN BOOLEAN IsWait
+    )
+{
+    KPROCESSOR_MODE PreviousMode = KeGetPreviousMode();
+    LARGE_INTEGER TimeoutVal;
+    PLARGE_INTEGER CapturedTimeout = NULL;
+    PVOID EventObj = NULL;
+    BOOLEAN RefObj = FALSE;
+    NTSTATUS Status;
+
+    if (((ULONG_PTR)KeyValue & 1ULL) != 0) {
+        return STATUS_INVALID_PARAMETER_1;
+    }
+
+    if (ARGUMENT_PRESENT(Timeout)) {
+        if (PreviousMode != KernelMode) {
+            try {
+                TimeoutVal = ProbeAndReadLargeInteger(Timeout);
+                CapturedTimeout = &TimeoutVal;
+            } except(ExSystemExceptionFilter()) {
+                return GetExceptionCode();
+            }
+        } else {
+            CapturedTimeout = Timeout;
+        }
+    }
+
+    if (KeyedEventHandle != NULL) {
+        Status = ObReferenceObjectByHandle(KeyedEventHandle, 0, ExEventObjectType,
+                                           PreviousMode, &EventObj, NULL);
+        if (!NT_SUCCESS(Status)) {
+            return Status;
+        }
+        RefObj = TRUE;
+    } else {
+        EventObj = (PVOID)PsGetCurrentProcess();
+    }
+
+    ULONG Bucket = KiKeyedHash(EventObj, KeyValue);
+    ARM64_KEYED_WAIT_ENTRY LocalEntry;
+    KIRQL OldIrql;
+
+    ExAcquireSpinLock(&KiKeyedEventLock, &OldIrql);
+    (VOID)KiKeyedEventLock;
+    KiEnsureKeyedEventInit();
+
+    PLIST_ENTRY MatchList = IsWait ? &KiKeyedReleasers[Bucket] : &KiKeyedWaiters[Bucket];
+    PLIST_ENTRY MyList    = IsWait ? &KiKeyedWaiters[Bucket]   : &KiKeyedReleasers[Bucket];
+
+    /* Check if a counterpart is already waiting on (EventObj, KeyValue) */
+    for (PLIST_ENTRY cur = MatchList->Flink; cur != MatchList; cur = cur->Flink) {
+        PARM64_KEYED_WAIT_ENTRY peer = CONTAINING_RECORD(cur, ARM64_KEYED_WAIT_ENTRY, Link);
+        if (peer->EventObj == EventObj && peer->KeyValue == KeyValue) {
+            RemoveEntryList(&peer->Link);
+            peer->Paired = TRUE;
+            KeSetEvent(&peer->Event, 0, FALSE);
+            ExReleaseSpinLock(&KiKeyedEventLock, OldIrql);
+            if (RefObj) ObDereferenceObject(EventObj);
+            return STATUS_SUCCESS;
+        }
+    }
+
+    /* No counterpart yet: enqueue our stack-local waiter and block */
+    LocalEntry.EventObj = EventObj;
+    LocalEntry.KeyValue = KeyValue;
+    LocalEntry.Paired   = FALSE;
+    KeInitializeEvent(&LocalEntry.Event, NotificationEvent, FALSE);
+    InsertTailList(MyList, &LocalEntry.Link);
+    ExReleaseSpinLock(&KiKeyedEventLock, OldIrql);
+
+    Status = KeWaitForSingleObject(&LocalEntry.Event, Executive, PreviousMode, Alertable, CapturedTimeout);
+
+    ExAcquireSpinLock(&KiKeyedEventLock, &OldIrql);
+    if (!LocalEntry.Paired) {
+        RemoveEntryList(&LocalEntry.Link);
+    } else {
+        Status = STATUS_SUCCESS;
+    }
+    ExReleaseSpinLock(&KiKeyedEventLock, OldIrql);
+
+    if (RefObj) ObDereferenceObject(EventObj);
+    return Status;
+}
+
+NTSTATUS NtWaitForKeyedEvent(
+    IN HANDLE KeyedEventHandle OPTIONAL,
+    IN PVOID KeyValue,
+    IN BOOLEAN Alertable,
+    IN PLARGE_INTEGER Timeout OPTIONAL
+    )
+{
+    return KiKeyedEventRendezvous(KeyedEventHandle, KeyValue, Alertable, Timeout, TRUE);
+}
+
+NTSTATUS NtReleaseKeyedEvent(
+    IN HANDLE KeyedEventHandle OPTIONAL,
+    IN PVOID KeyValue,
+    IN BOOLEAN Alertable,
+    IN PLARGE_INTEGER Timeout OPTIONAL
+    )
+{
+    return KiKeyedEventRendezvous(KeyedEventHandle, KeyValue, Alertable, Timeout, FALSE);
+}
 NTSTATUS NtFlushWriteBuffer(VOID) { KeFlushWriteBuffer(); return STATUS_SUCCESS; }
 NTSTATUS NtFlushInstructionCache(IN HANDLE ProcessHandle, IN PVOID BaseAddress OPTIONAL, IN ULONG Length) {
     (VOID)ProcessHandle;

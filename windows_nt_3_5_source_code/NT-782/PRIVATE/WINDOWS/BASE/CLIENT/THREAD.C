@@ -25,7 +25,11 @@ HANDLE
 APIENTRY
 CreateThread(
     LPSECURITY_ATTRIBUTES lpThreadAttributes,
+#ifdef _ARM64_
+    SIZE_T dwStackSize,
+#else
     DWORD dwStackSize,
+#endif
     LPTHREAD_START_ROUTINE lpStartAddress,
     LPVOID lpParameter,
     DWORD dwCreationFlags,
@@ -58,7 +62,11 @@ APIENTRY
 CreateRemoteThread(
     HANDLE hProcess,
     LPSECURITY_ATTRIBUTES lpThreadAttributes,
+#ifdef _ARM64_
+    SIZE_T dwStackSize,
+#else
     DWORD dwStackSize,
+#endif
     LPTHREAD_START_ROUTINE lpStartAddress,
     LPVOID lpParameter,
     DWORD dwCreationFlags,
@@ -292,7 +300,9 @@ Return Value:
                 Status = NtResumeThread(Handle,&i);
                 }
 
-            *lpThreadId = (DWORD)ClientId.UniqueThread;
+            if (ARGUMENT_PRESENT(lpThreadId)) {
+                *lpThreadId = (DWORD)ClientId.UniqueThread;
+                }
             return Handle;
             }
         }

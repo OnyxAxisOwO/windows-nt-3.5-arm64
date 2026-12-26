@@ -1513,6 +1513,26 @@ NTSTATUS NTAPI RtlGetLastNtStatus(VOID) {
     return Teb ? Teb->LastStatusValue : STATUS_SUCCESS;
 }
 
+NTSTATUS NTAPI NtOpenKeyEx(
+    OUT PHANDLE KeyHandle,
+    IN ACCESS_MASK DesiredAccess,
+    IN POBJECT_ATTRIBUTES ObjectAttributes,
+    IN ULONG OpenOptions)
+{
+    (VOID)OpenOptions;
+    return NtOpenKey(KeyHandle, DesiredAccess, ObjectAttributes);
+}
+
+NTSTATUS NTAPI ZwOpenKeyEx(
+    OUT PHANDLE KeyHandle,
+    IN ACCESS_MASK DesiredAccess,
+    IN POBJECT_ATTRIBUTES ObjectAttributes,
+    IN ULONG OpenOptions)
+{
+    (VOID)OpenOptions;
+    return NtOpenKey(KeyHandle, DesiredAccess, ObjectAttributes);
+}
+
 VOID RtlpGetStackLimits(OUT PULONG_PTR LowLimit, OUT PULONG_PTR HighLimit) {
     PTEB Teb = NtCurrentTeb();
     if (LowLimit)  *LowLimit  = Teb ? (ULONG_PTR)Teb->NtTib.StackLimit : 0;

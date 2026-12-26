@@ -11,6 +11,112 @@ index 9338184b87..97b6fee0c3 100644
    if (result) {
      memset(result, 0, size);
    }
+diff --git a/base/memory/discardable_memory_allocator.cc b/base/memory/discardable_memory_allocator.cc
+index d27eafd63e..03458480d4 100644
+--- a/base/memory/discardable_memory_allocator.cc
++++ b/base/memory/discardable_memory_allocator.cc
+@@ -4,28 +4,99 @@
+ 
+ #include "base/memory/discardable_memory_allocator.h"
+ 
++#include <atomic>
++#include <cstdint>
++#include <memory>
+ #include <utility>
+ 
+ #include "base/check.h"
++#include "base/no_destructor.h"
+ #include "base/process/memory.h"
+ 
+ namespace base {
+ namespace {
+ 
+ DiscardableMemoryAllocator* g_discardable_allocator = nullptr;
++std::atomic<size_t> g_fallback_bytes_allocated{0};
++
++// Heap-backed fallback allocator for --single-process browser UI startup
++// before ChildThreadImpl registers a global DiscardableMemoryAllocator.
++class FallbackDiscardableMemory final : public DiscardableMemory {
++ public:
++  explicit FallbackDiscardableMemory(size_t size)
++      : data_(std::make_unique<uint8_t[]>(size)), size_(size) {
++    g_fallback_bytes_allocated.fetch_add(size_, std::memory_order_relaxed);
++  }
++
++  ~FallbackDiscardableMemory() override {
++    g_fallback_bytes_allocated.fetch_sub(size_, std::memory_order_relaxed);
++  }
++
++  bool Lock() override {
++    if (!data_) {
++      return false;
++    }
++    is_locked_ = true;
++    return true;
++  }
++
++  void Unlock() override { is_locked_ = false; }
++
++  void* data() const override {
++    DCHECK(is_locked_);
++    return data_.get();
++  }
++
++  void DiscardForTesting() override {
++    if (!is_locked_ && data_) {
++      data_.reset();
++    }
++  }
++
++  trace_event::MemoryAllocatorDump* CreateMemoryAllocatorDump(
++      const char* name,
++      trace_event::ProcessMemoryDump* pmd) const override {
++    return nullptr;
++  }
++
++ private:
++  std::unique_ptr<uint8_t[]> data_;
++  size_t size_ = 0;
++  bool is_locked_ = true;
++};
++
++class FallbackDiscardableMemoryAllocator final
++    : public DiscardableMemoryAllocator {
++ public:
++  std::unique_ptr<DiscardableMemory> AllocateLockedDiscardableMemory(
++      size_t size) override {
++    return std::make_unique<FallbackDiscardableMemory>(size);
++  }
++
++  size_t GetBytesAllocated() const override {
++    return g_fallback_bytes_allocated.load(std::memory_order_relaxed);
++  }
++
++  void ReleaseFreeMemory() override {}
++};
+ 
+ }  // namespace
+ 
+ // static
+ void DiscardableMemoryAllocator::SetInstance(
+     DiscardableMemoryAllocator* allocator) {
+-  DCHECK(!allocator || !g_discardable_allocator);
++  if (allocator && g_discardable_allocator) {
++    return;
++  }
+   g_discardable_allocator = allocator;
+ }
+ 
+ // static
+ DiscardableMemoryAllocator* DiscardableMemoryAllocator::GetInstance() {
+-  DCHECK(g_discardable_allocator);
++  if (!g_discardable_allocator) {
++    static NoDestructor<FallbackDiscardableMemoryAllocator> fallback;
++    return fallback.get();
++  }
+   return g_discardable_allocator;
+ }
+ 
 diff --git a/base/win/windows_version.cc b/base/win/windows_version.cc
 index 42c07ebc30..2a0cde2cb0 100644
 --- a/base/win/windows_version.cc
@@ -146,6 +252,363 @@ index 61b3229502..0333546d3b 100755
  
    x64_runtime, x86_runtime, arm64_runtime = vs_runtime_dll_dirs
    if target_cpu == 'x64':
+diff --git a/chrome/app/chrome_main_delegate.cc b/chrome/app/chrome_main_delegate.cc
+index 345d2729f1..548e3cdf59 100644
+--- a/chrome/app/chrome_main_delegate.cc
++++ b/chrome/app/chrome_main_delegate.cc
+@@ -528,12 +528,9 @@ std::optional<int> AcquireProcessSingleton(
+       return CHROME_RESULT_CODE_PROFILE_IN_USE;
+ 
+     case ProcessSingleton::LOCK_ERROR:
+-      LOG(ERROR) << "Failed to create a ProcessSingleton for your profile "
+-                    "directory. This means that running multiple instances "
+-                    "would start multiple browser processes rather than "
+-                    "opening a new window in the existing process. Aborting "
+-                    "now to avoid profile corruption.";
+-      return CHROME_RESULT_CODE_PROFILE_IN_USE;
++      LOG(WARNING) << "ProcessSingleton lock/window unavailable on NT 3.5; "
++                      "continuing in single-process mode.";
++      return std::nullopt;
+   }
+ 
+   return std::nullopt;
+@@ -1058,6 +1055,56 @@ std::optional<int> ChromeMainDelegate::BasicStartupComplete() {
+   ash::BootTimesRecorder::Get()->SaveChromeMainStats();
+ #endif
+ 
++#if BUILDFLAG(IS_WIN)
++  // NT 3.5 ARM64: Default to single-process GDI software-composited mode
++  // with persistent profile and Chinese UI when launched directly with 0 flags.
++  {
++    base::CommandLine& mutable_cmd = *base::CommandLine::ForCurrentProcess();
++    if (!mutable_cmd.HasSwitch("multi-process")) {
++      if (!mutable_cmd.HasSwitch(switches::kSingleProcess))
++        mutable_cmd.AppendSwitch(switches::kSingleProcess);
++      if (!mutable_cmd.HasSwitch("no-sandbox"))
++        mutable_cmd.AppendSwitch("no-sandbox");
++      if (!mutable_cmd.HasSwitch("disable-gpu"))
++        mutable_cmd.AppendSwitch("disable-gpu");
++      if (!mutable_cmd.HasSwitch("disable-gpu-compositing"))
++        mutable_cmd.AppendSwitch("disable-gpu-compositing");
++      if (!mutable_cmd.HasSwitch("no-zygote"))
++        mutable_cmd.AppendSwitch("no-zygote");
++      if (!mutable_cmd.HasSwitch("use-gl"))
++        mutable_cmd.AppendSwitchASCII("use-gl", "disabled");
++      if (!mutable_cmd.HasSwitch("disable-software-rasterizer"))
++        mutable_cmd.AppendSwitch("disable-software-rasterizer");
++      if (!mutable_cmd.HasSwitch("disable-accelerated-2d-canvas"))
++        mutable_cmd.AppendSwitch("disable-accelerated-2d-canvas");
++      std::string disable_features =
++          mutable_cmd.GetSwitchValueASCII("disable-features");
++      for (const char* feat :
++           {"RemoveRedirectionBitmap", "CalculateNativeWinOcclusion"}) {
++        if (disable_features.find(feat) == std::string::npos) {
++          if (!disable_features.empty())
++            disable_features += ",";
++          disable_features += feat;
++        }
++      }
++      mutable_cmd.RemoveSwitch("disable-features");
++      mutable_cmd.AppendSwitchASCII("disable-features", disable_features);
++      if (!mutable_cmd.HasSwitch(switches::kNoFirstRun))
++        mutable_cmd.AppendSwitch(switches::kNoFirstRun);
++      if (!mutable_cmd.HasSwitch(switches::kNoDefaultBrowserCheck))
++        mutable_cmd.AppendSwitch(switches::kNoDefaultBrowserCheck);
++      if (!mutable_cmd.HasSwitch(switches::kDisableBackgroundNetworking))
++        mutable_cmd.AppendSwitch(switches::kDisableBackgroundNetworking);
++      if (!mutable_cmd.HasSwitch(switches::kUserDataDir))
++        mutable_cmd.AppendSwitchPath(
++            switches::kUserDataDir,
++            base::FilePath(FILE_PATH_LITERAL("C:\\CHROME\\UserData")));
++      if (!mutable_cmd.HasSwitch(switches::kLang))
++        mutable_cmd.AppendSwitchASCII(switches::kLang, "zh-CN");
++    }
++  }
++#endif
++
+   const base::CommandLine& command_line =
+       *base::CommandLine::ForCurrentProcess();
+ 
+@@ -1120,7 +1167,7 @@ std::optional<int> ChromeMainDelegate::BasicStartupComplete() {
+   SetupTracing();
+ 
+ #if BUILDFLAG(IS_WIN)
+-  v8_crashpad_support::SetUp();
++  // NT 3.5 ARM64: Skip Crashpad V8 exception handler registration.
+ #endif
+ 
+ #if BUILDFLAG(IS_POSIX)
+diff --git a/chrome/app/main_dll_loader_win.cc b/chrome/app/main_dll_loader_win.cc
+index f120efe6ab..cb55db9f0a 100644
+--- a/chrome/app/main_dll_loader_win.cc
++++ b/chrome/app/main_dll_loader_win.cc
+@@ -99,21 +99,10 @@ HMODULE LoadModuleWithDirectory(const base::FilePath& module,
+                                 base::TimeTicks& preread_begin_ticks,
+                                 base::TimeTicks& preread_end_ticks) {
+   ::SetCurrentDirectoryW(module.DirName().value().c_str());
+-  if (is_browser) {
+-    preread_begin_ticks = base::TimeTicks::Now();
+-    // Always call PreReadFile() for the main browser process.
+-    base::PreReadFile(module, /*is_executable=*/true, /*sequential=*/false);
+-    preread_end_ticks = base::TimeTicks::Now();
+-  } else {
+-    // The kNoPreReadMainDll experiment only impacts other processes. Isolate
+-    // the check so the experiment is easier to remove later if we land the
+-    // PrefetchVirtualMemoryPolicy experiment.
+-    if (!cmd_line.HasSwitch(switches::kNoPreReadMainDll)) {
+-      preread_begin_ticks = base::TimeTicks::Now();
+-      base::PreReadFile(module, /*is_executable=*/true, /*sequential=*/false);
+-      preread_end_ticks = base::TimeTicks::Now();
+-    }
+-  }
++  // NT 3.5 ARM64: Skip full-file PreReadFile() before LoadLibraryExW to avoid
++  // extra multi-hundred-MB sequential read latency on startup.
++  preread_begin_ticks = base::TimeTicks::Now();
++  preread_end_ticks = preread_begin_ticks;
+   HMODULE handle = ::LoadLibraryExW(module.value().c_str(), nullptr,
+                                     LOAD_WITH_ALTERED_SEARCH_PATH);
+   return handle;
+diff --git a/chrome/browser/chrome_browser_main_win.cc b/chrome/browser/chrome_browser_main_win.cc
+index 2424460193..702fdb4e1b 100644
+--- a/chrome/browser/chrome_browser_main_win.cc
++++ b/chrome/browser/chrome_browser_main_win.cc
+@@ -609,7 +609,10 @@ void ChromeBrowserMainPartsWin::PreProfileInit() {
+   // Create the module database and hook up the in-process module watcher. This
+   // needs to be done before any child processes are initialized as the
+   // `ModuleDatabase` is an endpoint for IPC from child processes.
+-  SetupModuleDatabase(&module_watcher_);
++  if (!base::CommandLine::ForCurrentProcess()->HasSwitch(
++          switches::kSingleProcess)) {
++    SetupModuleDatabase(&module_watcher_);
++  }
+ 
+   // Start up the platform auth SSO policy observer.
+   PrefService* const local_state = g_browser_process->local_state();
+@@ -651,6 +654,14 @@ void ChromeBrowserMainPartsWin::PostBrowserStart() {
+   // from unit tests, so rely on this failing here.
+   DCHECK(__pfnDliFailureHook2);
+ 
++  if (base::CommandLine::ForCurrentProcess()->HasSwitch(
++          switches::kSingleProcess)) {
++    // NT 3.5 ARM64 single-process mode: skip Win10 background/taskbar/utility
++    // process housekeeping tasks.
++    base::ImportantFileWriterCleaner::GetInstance().Start();
++    return;
++  }
++
+   InitializeChromeElf();
+ 
+ #if BUILDFLAG(USE_GOOGLE_UPDATE_INTEGRATION)
+diff --git a/chrome/browser/process_singleton_win.cc b/chrome/browser/process_singleton_win.cc
+index 68ca956bdd..ed8f8f379a 100644
+--- a/chrome/browser/process_singleton_win.cc
++++ b/chrome/browser/process_singleton_win.cc
+@@ -381,7 +381,8 @@ ProcessSingleton::NotifyOtherProcessOrCreate() {
+ bool ProcessSingleton::Create() {
+   TRACE_EVENT0("startup", "ProcessSingleton::Create");
+ 
+-  static const wchar_t kMutexName[] = L"Local\\ChromeProcessSingletonStartup!";
++  // NT 3.5 does not support the Win2000 "Local\\" named-object prefix.
++  static const wchar_t kMutexName[] = L"ChromeProcessSingletonStartup!";
+ 
+   remote_window_ = FindRunningChromeWindow(user_data_dir_);
+   if (!remote_window_ && !EscapeVirtualization(user_data_dir_)) {
+@@ -392,8 +393,8 @@ bool ProcessSingleton::Create() {
+     // without ownership and explicitly get the ownership afterward.
+     base::win::ScopedHandle only_me(::CreateMutex(NULL, FALSE, kMutexName));
+     if (!only_me.IsValid()) {
+-      DPLOG(FATAL) << "CreateMutex failed";
+-      return false;
++      DPLOG(WARNING) << "CreateMutex failed; continuing as single instance";
++      return true;
+     }
+ 
+     AutoLockMutex auto_lock_only_me(only_me.Get());
+@@ -429,7 +430,11 @@ bool ProcessSingleton::Create() {
+             window_.CreateNamed(base::BindRepeating(&ProcessLaunchNotification,
+                                                     notification_callback_),
+                                 user_data_dir_.value());
+-        CHECK(result && window_.hwnd());
++        if (!result || !window_.hwnd()) {
++          LOG(WARNING) << "ProcessSingleton MessageWindow creation failed; "
++                          "continuing without cross-process rendezvous.";
++          return true;
++        }
+       }
+     }
+   }
+diff --git a/chrome/browser/ui/startup/bad_flags_prompt.cc b/chrome/browser/ui/startup/bad_flags_prompt.cc
+index e1a30389f2..69b5723de2 100644
+--- a/chrome/browser/ui/startup/bad_flags_prompt.cc
++++ b/chrome/browser/ui/startup/bad_flags_prompt.cc
+@@ -66,17 +66,16 @@ const char* const kBadFlags[] = {
+     network::switches::kHostResolverRules,
+     switches::kHostRules,
+ 
+-    // These flags disable sandbox-related security.
++    // NT 3.5 ARM64: Do not show unsupported-flag infobar for --no-sandbox or
++    // --single-process which are required defaults on NT 3.5.
+     sandbox::policy::switches::kDisableGpuSandbox,
+     sandbox::policy::switches::kDisableSeccompFilterSandbox,
+     sandbox::policy::switches::kDisableSetuidSandbox,
+-    sandbox::policy::switches::kNoSandbox,
+ #if BUILDFLAG(IS_WIN)
+     sandbox::policy::switches::kAllowThirdPartyModules,
+ #endif
+     switches::kDisableSiteIsolation,
+     switches::kDisableWebSecurity,
+-    switches::kSingleProcess,
+ 
+     // These flags disable or undermine the Same Origin Policy.
+     translate::switches::kTranslateSecurityOrigin,
+diff --git a/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.cc b/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.cc
+index 7a7f434e99..6050d3b170 100644
+--- a/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.cc
++++ b/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.cc
+@@ -5,6 +5,7 @@
+ #include "chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.h"
+ 
+ #include <windows.h>
++#include <dwmapi.h>
+ 
+ #include <memory>
+ #include <utility>
+@@ -473,7 +474,19 @@ void BrowserDesktopWindowTreeHostWin::PostHandleMSG(UINT message,
+   }
+ }
+ 
++namespace {
++
++bool IsDwmCompositionEnabledForFrame() {
++  BOOL enabled = FALSE;
++  return SUCCEEDED(::DwmIsCompositionEnabled(&enabled)) && enabled;
++}
++
++}  // namespace
++
+ views::FrameMode BrowserDesktopWindowTreeHostWin::GetFrameMode() const {
++  if (!IsDwmCompositionEnabledForFrame()) {
++    return views::FrameMode::CUSTOM_DRAWN;
++  }
+   const views::FrameMode system_frame_mode =
+       ShouldBrowserCustomDrawTitlebar(browser_view_)
+           ? views::FrameMode::SYSTEM_DRAWN_NO_CONTROLS
+@@ -496,6 +509,9 @@ views::FrameMode BrowserDesktopWindowTreeHostWin::GetFrameMode() const {
+ }
+ 
+ bool BrowserDesktopWindowTreeHostWin::ShouldUseNativeFrame() const {
++  if (!IsDwmCompositionEnabledForFrame()) {
++    return false;
++  }
+   if (!views::DesktopWindowTreeHostWin::ShouldUseNativeFrame()) {
+     return false;
+   }
+diff --git a/chrome/chrome_elf/chrome_elf_main.cc b/chrome/chrome_elf/chrome_elf_main.cc
+index 5d82ed31fb..d2ffc53230 100644
+--- a/chrome/chrome_elf/chrome_elf_main.cc
++++ b/chrome/chrome_elf/chrome_elf_main.cc
+@@ -27,15 +27,11 @@
+ // it will be called inside the DLL loader lock so it should do as little as
+ // possible to prevent deadlocks.
+ void SignalInitializeCrashReporting() {
+-  if (!elf_crash::InitializeCrashReporting()) {
+-#ifdef _DEBUG
+-    assert(false);
+-#endif  // _DEBUG
+-  }
++  // NT 3.5 ARM64: Skip Crashpad handler initialization & IAT hooking.
+ }
+ 
+ void SignalChromeElf() {
+-  third_party_dlls::ResetBeacon();
++  // NT 3.5 ARM64: Third-party DLL blocking beacon disabled.
+ }
+ 
+ bool GetUserDataDirectoryThunk(wchar_t* user_data_dir,
+@@ -72,27 +68,8 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
+   if (reason == DLL_PROCESS_ATTACH) {
+     install_static::InitializeProductDetailsForPrimaryModule();
+     install_static::InitializeProcessType();
+-
+-    if (install_static::IsBrowserProcess()) {
+-      __try {
+-        // Disable third party extension points.
+-        elf_security::EarlyBrowserSecurity();
+-
+-        // Initialize the blocking of third-party DLLs if the initialization of
+-        // the safety beacon succeeds.
+-        if (third_party_dlls::LeaveSetupBeacon())
+-          third_party_dlls::Init();
+-      } __except (elf_crash::GenerateCrashDump(GetExceptionInformation())) {
+-      }
+-    } else if (!install_static::IsCrashpadHandlerProcess()) {
+-      SignalInitializeCrashReporting();
+-      // CRT on initialization installs an exception filter which calls
+-      // TerminateProcess. We need to hook CRT's attempt to set an exception.
+-      elf_crash::DisableSetUnhandledExceptionFilter();
+-    }
+-
+-  } else if (reason == DLL_PROCESS_DETACH) {
+-    elf_crash::ShutdownCrashReporting();
++    // NT 3.5 ARM64: Skip EarlyBrowserSecurity, third_party_dlls hooking,
++    // and Crashpad initialization under loader lock.
+   }
+   return TRUE;
+ }
+diff --git a/chrome/install_static/user_data_dir.cc b/chrome/install_static/user_data_dir.cc
+index 170f33f039..9baa0c828c 100644
+--- a/chrome/install_static/user_data_dir.cc
++++ b/chrome/install_static/user_data_dir.cc
+@@ -78,28 +78,10 @@ bool GetUserDataDirectoryUsingProcessCommandLine(
+ // Unify this with the Browser Distribution code.
+ bool GetDefaultUserDataDirectory(const InstallConstants& mode,
+                                  std::wstring* result) {
+-  // This environment variable should be set on Windows Vista and later
+-  // (https://msdn.microsoft.com/library/windows/desktop/dd378457.aspx).
+-  std::wstring user_data_dir = GetEnvironmentString(L"LOCALAPPDATA");
+-
+-  if (user_data_dir.empty()) {
+-    // LOCALAPPDATA was not set; fallback to the temporary files path.
+-    DWORD size = ::GetTempPath(0, nullptr);
+-    if (!size)
+-      return false;
+-    user_data_dir.resize(size + 1);
+-    size = ::GetTempPath(size + 1, &user_data_dir[0]);
+-    if (!size || size >= user_data_dir.size())
+-      return false;
+-    user_data_dir.resize(size);
+-  }
+-
+-  result->swap(user_data_dir);
+-  if ((*result)[result->length() - 1] != L'\\')
+-    result->push_back(L'\\');
+-  AppendChromeInstallSubDirectory(mode, true /* include_suffix */, result);
+-  result->push_back(L'\\');
+-  result->append(L"User Data");
++  // NT 3.5 ARM64: Use C:\CHROME\UserData as persistent default profile directory
++  // when --user-data-dir is not explicitly passed.
++  *result = L"C:\\CHROME\\UserData";
++  RecursiveDirectoryCreate(*result);
+   return true;
+ }
+ 
+diff --git a/components/os_crypt/sync/os_crypt_win.cc b/components/os_crypt/sync/os_crypt_win.cc
+index 6cb720a5e1..3742d73ade 100644
+--- a/components/os_crypt/sync/os_crypt_win.cc
++++ b/components/os_crypt/sync/os_crypt_win.cc
+@@ -264,7 +264,11 @@ bool OSCryptImpl::Init(PrefService* local_state) {
+   crypto::RandBytes(base::as_writable_byte_span(key));
+ 
+   if (!EncryptAndStoreKey(key, local_state)) {
+-    return false;
++    // NT 3.5 ARM64 fallback when DPAPI CryptProtectData is unavailable:
++    // use a deterministic local profile key so cookies/storage work cleanly.
++    encryption_key_ =
++        crypto::HkdfSha256("nt35-chrome-os-crypt", "salt", "info", kKeyLength);
++    return true;
+   }
+ 
+   // This new key is already encrypted with audit flag enabled.
 diff --git a/components/viz/service/display_embedder/software_output_device_win.cc b/components/viz/service/display_embedder/software_output_device_win.cc
 index f0aca972c4..e79c92ac35 100644
 --- a/components/viz/service/display_embedder/software_output_device_win.cc
@@ -429,7 +892,7 @@ index 1ecbf6a85e..0487aa3ef5 100644
      sources += skia_ports_typeface_proxy_sources
      sources += skia_ports_typeface_fontations_sources
 diff --git a/skia/ext/font_utils.cc b/skia/ext/font_utils.cc
-index 782adb3422..fa5417daef 100644
+index 782adb3422..a5c5eae76a 100644
 --- a/skia/ext/font_utils.cc
 +++ b/skia/ext/font_utils.cc
 @@ -35,6 +35,8 @@
@@ -441,7 +904,7 @@ index 782adb3422..fa5417daef 100644
  #include "third_party/skia/include/ports/SkTypeface_win.h"
  #endif
  
-@@ -81,7 +83,31 @@ static sk_sp<SkFontMgr> fontmgr_factory() {
+@@ -81,7 +83,28 @@ static sk_sp<SkFontMgr> fontmgr_factory() {
    base::ComponentContextForProcess()->svc()->Connect(provider.NewRequest());
    return SkFontMgr_New_Fuchsia(std::move(provider));
  #elif BUILDFLAG(IS_WIN)
@@ -458,11 +921,8 @@ index 782adb3422..fa5417daef 100644
 +    fm->getFamilyName(0, &name);
 +    return !name.isEmpty();
 +  };
-+  if (auto fm = SkFontMgr_New_Custom_Directory("C:\\Windows\\Fonts");
-+      has_real_fonts(fm)) {
-+    return fm;
-+  }
-+  if (auto fm = SkFontMgr_New_Custom_Directory("C:\\NT\\SYSTEM32");
++  if (auto fm = SkFontMgr_New_Custom_Directory(
++          "C:\\NT\\SYSTEM32;C:\\Windows\\Fonts;C:\\CHROME\\fonts;C:\\CHROMIUM\\fonts");
 +      has_real_fonts(fm)) {
 +    return fm;
 +  }

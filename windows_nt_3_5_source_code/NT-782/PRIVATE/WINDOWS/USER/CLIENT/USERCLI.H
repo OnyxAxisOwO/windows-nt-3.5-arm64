@@ -137,7 +137,11 @@ typedef LRESULT (WINAPI *GENERICPROC)();
 #define CALLPROC_WOWCHECKPWW(pfn, hwnd, msg, wParam, lParam, pww)       \
     (((WNDPROC)(pfn))(hwnd, msg, wParam, lParam))
 #else
+#ifdef _ARM64_
+#define ISSERVERSIDEPROC(p) (((ULONG_PTR)(p)) >= FNID_START && ((ULONG_PTR)(p)) <= FNID_END)
+#else
 #define ISSERVERSIDEPROC(p) (((DWORD)p) >= FNID_START && ((DWORD)p) <= FNID_END)
+#endif
 
 /*
  * For callbacks to the client - for msg and hook thunks, callback addresses
@@ -148,11 +152,19 @@ typedef int (WINAPI *GENERICPROC)();
 
 #define CALLPROC(p) ((GENERICPROC)p)
 
+#ifdef _ARM64_
+#define CALLPROC_WOWCHECK(pfn, hwnd, msg, wParam, lParam)       \
+    (((WNDPROC)pfn)(hwnd, msg, wParam, lParam))
+
+#define CALLPROC_WOWCHECKPWW(pfn, hwnd, msg, wParam, lParam, pww)       \
+    (((WNDPROC)pfn)(hwnd, msg, wParam, lParam))
+#else
 #define CALLPROC_WOWCHECK(pfn, hwnd, msg, wParam, lParam)       \
     ((WNDPROC_WOW & (DWORD)pfn) ? (*pfnWowWndProcEx)(hwnd, msg, wParam, lParam, (DWORD)pfn, NULL) : ((WNDPROC)pfn)(hwnd, msg, wParam, lParam))
 
 #define CALLPROC_WOWCHECKPWW(pfn, hwnd, msg, wParam, lParam, pww)       \
     ((WNDPROC_WOW & (DWORD)pfn) ? (*pfnWowWndProcEx)(hwnd, msg, wParam, lParam, (DWORD)pfn, pww) : ((WNDPROC)pfn)(hwnd, msg, wParam, lParam))
+#endif
 #endif
 
 #define ValidateHwnd(hwnd)  ((PWND)ClientValidateHandle(hwnd, TYPE_WINDOW))

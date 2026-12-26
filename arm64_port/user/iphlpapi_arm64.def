@@ -22,5 +22,8 @@ EXPORTS
     GetNumberOfInterfaces
     GetInterfaceInfo
     GetIfTable
+    GetIfTable2
     GetIfEntry
     GetIpAddrTable
+    IpReleaseAddress
+    IpRenewAddress

@@ -979,19 +979,19 @@ GetVersionExW(
     return TRUE;
 }
 
-ULONG
+ULONG_PTR
 BaseDllMapResourceIdA(
     LPCSTR lpId
     );
 
-ULONG
+ULONG_PTR
 BaseDllMapResourceIdW(
     LPCWSTR lpId
     );
 
 VOID
 BaseDllFreeResourceId(
-    ULONG Id
+    ULONG_PTR Id
     );
 
 HRSRC
@@ -1085,7 +1085,7 @@ Return Value:
 
 {
     NTSTATUS Status;
-    ULONG IdPath[ 3 ];
+    ULONG_PTR IdPath[ 3 ];
     PVOID p;
 
     IdPath[ 0 ] = 0;
@@ -1226,7 +1226,7 @@ Return Value:
 
 {
     NTSTATUS Status;
-    ULONG IdPath[ 3 ];
+    ULONG_PTR IdPath[ 3 ];
     PVOID p;
 
     IdPath[ 0 ] = 0;
@@ -1724,7 +1724,8 @@ Callback Function:
 {
     BOOL Result;
     NTSTATUS Status;
-    ULONG i, IdPath[ 1 ];
+    ULONG i;
+    ULONG_PTR IdPath[ 1 ];
     HANDLE DllHandle;
     PIMAGE_RESOURCE_DIRECTORY ResourceDirectory, TopResourceDirectory;
     PIMAGE_RESOURCE_DIRECTORY_ENTRY ResourceDirectoryEntry;
@@ -1975,7 +1976,8 @@ Callback Function:
 {
     BOOL Result;
     NTSTATUS Status;
-    ULONG i, IdPath[ 2 ];
+    ULONG i;
+    ULONG_PTR IdPath[ 2 ];
     HANDLE DllHandle;
     PIMAGE_RESOURCE_DIRECTORY ResourceDirectory, TopResourceDirectory;
     PIMAGE_RESOURCE_DIRECTORY_ENTRY ResourceDirectoryEntry;
@@ -2165,7 +2167,7 @@ Return Value:
 
 {
     NTSTATUS Status;
-    ULONG IdPath[ 3 ];
+    ULONG_PTR IdPath[ 3 ];
     PVOID p;
 
     IdPath[ 0 ] = 0;
@@ -2306,7 +2308,7 @@ Return Value:
 
 {
     NTSTATUS Status;
-    ULONG IdPath[ 3 ];
+    ULONG_PTR IdPath[ 3 ];
     PVOID p;
 
     IdPath[ 0 ] = 0;
@@ -2684,7 +2686,8 @@ Callback Function:
 {
     BOOL Result;
     NTSTATUS Status;
-    ULONG i, IdPath[ 1 ];
+    ULONG i;
+    ULONG_PTR IdPath[ 1 ];
     HANDLE DllHandle;
     PIMAGE_RESOURCE_DIRECTORY ResourceDirectory, TopResourceDirectory;
     PIMAGE_RESOURCE_DIRECTORY_ENTRY ResourceDirectoryEntry;
@@ -2928,7 +2931,8 @@ Callback Function:
 {
     BOOL Result;
     NTSTATUS Status;
-    ULONG i, IdPath[ 2 ];
+    ULONG i;
+    ULONG_PTR IdPath[ 2 ];
     HANDLE DllHandle;
     PIMAGE_RESOURCE_DIRECTORY ResourceDirectory, TopResourceDirectory;
     PIMAGE_RESOURCE_DIRECTORY_ENTRY ResourceDirectoryEntry;
@@ -3004,27 +3008,31 @@ Callback Function:
 }
 
 
-ULONG
+ULONG_PTR
 BaseDllMapResourceIdA(
     LPCSTR lpId
     )
 {
     NTSTATUS Status;
-    ULONG Id;
+    ULONG_PTR Id;
+    ULONG IntId;
     UNICODE_STRING UnicodeString;
     ANSI_STRING AnsiString;
     PWSTR s;
 
     try {
-        if ((ULONG)lpId & 0xFFFF0000) {
+        if ((ULONG_PTR)lpId >= 0x10000ULL) {
             if (*lpId == '#') {
-                Status = RtlCharToInteger( lpId+1, 10, &Id );
-                if (!NT_SUCCESS( Status ) || Id > 0xFFFF) {
+                Status = RtlCharToInteger( lpId+1, 10, &IntId );
+                if (!NT_SUCCESS( Status ) || IntId > 0xFFFF) {
                     if (NT_SUCCESS( Status )) {
                         Status = STATUS_INVALID_PARAMETER;
                         }
                     BaseSetLastNTError( Status );
-                    Id = (ULONG)-1;
+                    Id = (ULONG_PTR)-1;
+                    }
+                else {
+                    Id = (ULONG_PTR)IntId;
                     }
                 }
             else {
@@ -3035,7 +3043,7 @@ BaseDllMapResourceIdA(
                                                      );
                 if (!NT_SUCCESS( Status )){
                     BaseSetLastNTError( Status );
-                    Id = (ULONG)-1;
+                    Id = (ULONG_PTR)-1;
                     }
                 else {
                     s = UnicodeString.Buffer;
@@ -3044,52 +3052,56 @@ BaseDllMapResourceIdA(
                         s++;
                         }
 
-                    Id = (ULONG)UnicodeString.Buffer | IMAGE_RESOURCE_NAME_IS_STRING;
+                    Id = (ULONG_PTR)UnicodeString.Buffer;
                     }
                 }
             }
         else {
-            Id = (ULONG)lpId;
+            Id = (ULONG_PTR)lpId;
             }
         }
     except (EXCEPTION_EXECUTE_HANDLER) {
         BaseSetLastNTError( GetExceptionCode() );
-        Id =  (ULONG)-1;
+        Id = (ULONG_PTR)-1;
         }
     return Id;
 }
 
-ULONG
+ULONG_PTR
 BaseDllMapResourceIdW(
     LPCWSTR lpId
     )
 {
     NTSTATUS Status;
     UNICODE_STRING UnicodeString;
-    ULONG Id;
+    ULONG_PTR Id;
+    ULONG IntId;
     PWSTR s;
 
     try {
-        if ((ULONG)lpId & 0xFFFF0000) {
+        if ((ULONG_PTR)lpId >= 0x10000ULL) {
             if (*lpId == '#') {
                 RtlInitUnicodeString( &UnicodeString, lpId+1 );
-                Status = RtlUnicodeStringToInteger( &UnicodeString, 10, &Id );
-                if (!NT_SUCCESS( Status ) || Id > 0xFFFF) {
+                Status = RtlUnicodeStringToInteger( &UnicodeString, 10, &IntId );
+                if (!NT_SUCCESS( Status ) || IntId > 0xFFFF) {
                     if (NT_SUCCESS( Status )) {
                         Status = STATUS_INVALID_PARAMETER;
                         }
                     BaseSetLastNTError( Status );
-                    Id = (ULONG)-1;
+                    Id = (ULONG_PTR)-1;
+                    }
+                else {
+                    Id = (ULONG_PTR)IntId;
                     }
                 }
             else {
                 s = RtlAllocateHeap( RtlProcessHeap(), 0, (wcslen( lpId ) + 1) * sizeof( WCHAR ) );
                 if (s == NULL) {
                     BaseSetLastNTError( STATUS_NO_MEMORY );
-                    Id = (ULONG)-1;
+                    Id = (ULONG_PTR)-1;
                     }
                 else {
-                    Id = (ULONG)s | IMAGE_RESOURCE_NAME_IS_STRING;
+                    Id = (ULONG_PTR)s;
 
                     while (*lpId != UNICODE_NULL) {
                             *s++ = RtlUpcaseUnicodeChar( *lpId++ );
@@ -3100,12 +3112,12 @@ BaseDllMapResourceIdW(
                 }
             }
         else {
-            Id = (ULONG)lpId;
+            Id = (ULONG_PTR)lpId;
             }
         }
     except (EXCEPTION_EXECUTE_HANDLER) {
         BaseSetLastNTError( GetExceptionCode() );
-        Id =  (ULONG)-1;
+        Id = (ULONG_PTR)-1;
         }
 
     return Id;
@@ -3114,15 +3126,10 @@ BaseDllMapResourceIdW(
 
 VOID
 BaseDllFreeResourceId(
-    ULONG Id
+    ULONG_PTR Id
     )
 {
-    UNICODE_STRING UnicodeString;
-
-    if (Id & IMAGE_RESOURCE_NAME_IS_STRING && Id != -1) {
-        UnicodeString.Buffer = (PWSTR)(Id & ~IMAGE_RESOURCE_NAME_IS_STRING);
-        UnicodeString.Length = 0;
-        UnicodeString.MaximumLength = 0;
-        RtlFreeUnicodeString( &UnicodeString );
+    if (Id >= 0x10000ULL && Id != (ULONG_PTR)-1) {
+        RtlFreeHeap( RtlProcessHeap(), 0, (PVOID)Id );
         }
 }

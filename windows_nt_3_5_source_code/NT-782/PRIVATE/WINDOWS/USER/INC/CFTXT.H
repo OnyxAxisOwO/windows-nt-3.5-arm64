@@ -1879,7 +1879,7 @@ ATOM TEXT_FN(RegisterClassWOW)(
      * Translate the brush handle.
      */
     hbrLocal = pwndClass->hbrBackground;
-    if ((ULONG) hbrLocal > COLOR_ENDCOLORS + 1) {
+    if ((ULONG_PTR) hbrLocal > COLOR_ENDCOLORS + 1) {
         hbrRemote = GdiConvertBrush(hbrLocal);
         if (hbrRemote == NULL)
            return(bRet);
@@ -1887,26 +1887,12 @@ ATOM TEXT_FN(RegisterClassWOW)(
         hbrRemote = hbrLocal;
     }
 
-    /*
-     * Validate style to be compatible with Chicago.
-     * If it's a post 3.1 application, we fail if there are any invalid
-     * style bits.
-     */
-    if ((pwndClass->style & ~CS_VALID) &&
-           (GETEXPWINVER(pwndClass->hInstance) > VER31)) {
-
-        /*
-         * New application with bogus style bits - fail.
-         */
-        SRIP0(RIP_WARNING, "RegisterClass invalid class style");
-        return(bRet);
-    }
-
-
     {
     BEGINSEND(REGISTERCLASSWOW)
 
         MSGDATA()->wndClass = *pwndClass;
+        /* Mask out post-NT 3.5 class style bits (e.g. CS_DROPSHADOW) instead of failing. */
+        MSGDATA()->wndClass.style &= CS_VALID;
         MSGDATA()->wndClass.hbrBackground = hbrRemote;
 
         MSGDATA()->pszUnicodeMenuName = ptszUnicodeMenuName;

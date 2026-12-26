@@ -1359,6 +1359,33 @@ UnhandledExceptionFilter(
             AeAutoDebug = FALSE;
             }
         }
+#ifdef _ARM64_
+    if (ExceptionInfo && ExceptionInfo->ExceptionRecord && ExceptionInfo->ContextRecord) {
+        PCONTEXT ctx = ExceptionInfo->ContextRecord;
+        ULONG_PTR fp = ctx->Fp;
+        int i;
+        DbgPrint("[UEF] Code=0x%08lx PC=%llx LR=%llx SP=%llx FP=%llx TID=%lu\n",
+                 (ULONG)ExceptionInfo->ExceptionRecord->ExceptionCode,
+                 (unsigned long long)ctx->Pc, (unsigned long long)ctx->Lr,
+                 (unsigned long long)ctx->Sp, (unsigned long long)fp,
+                 (ULONG)GetCurrentThreadId());
+        DbgPrint("  [UEF BT]");
+        for (i = 0; i < 12 && fp >= 0x10000ULL && (fp & 7ULL) == 0; i++) {
+            ULONG_PTR next_fp = 0, lr = 0;
+            try {
+                next_fp = ((ULONG_PTR *)fp)[0];
+                lr      = ((ULONG_PTR *)fp)[1];
+            } except (EXCEPTION_EXECUTE_HANDLER) {
+                break;
+            }
+            if (!lr) break;
+            DbgPrint(" %llx", (unsigned long long)lr);
+            if (next_fp <= fp) break;
+            fp = next_fp;
+        }
+        DbgPrint("\n");
+    }
+#endif
     if ( !AeAutoDebug ) {
         Status =NtRaiseHardError( STATUS_UNHANDLED_EXCEPTION | 0x10000000,
                                   4,

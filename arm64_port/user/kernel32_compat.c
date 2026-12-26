@@ -1956,7 +1956,30 @@ DWORD WINAPI GetDynamicTimeZoneInformation(K32_DYNAMIC_TIME_ZONE_INFORMATION *pT
     return 0; /* TIME_ZONE_ID_UNKNOWN */
 }
 
-/* SystemTimeToTzSpecificLocalTime is already provided by NT-782 DATETIME.C */
+/* SystemTimeToTzSpecificLocalTime / GetTimeZoneInformation compat overrides (consistent UTC) */
+DWORD WINAPI K32CompatGetTimeZoneInformation(LPTIME_ZONE_INFORMATION lpTimeZoneInformation) {
+    if (!lpTimeZoneInformation) return 0xFFFFFFFFUL;
+    RtlZeroMemory(lpTimeZoneInformation, sizeof(*lpTimeZoneInformation));
+    k32_wmemcpy_z(lpTimeZoneInformation->StandardName, 32, L"UTC");
+    k32_wmemcpy_z(lpTimeZoneInformation->DaylightName, 32, L"UTC");
+    return 0; /* TIME_ZONE_ID_UNKNOWN (valid UTC bias=0) */
+}
+
+BOOL WINAPI K32CompatSystemTimeToTzSpecificLocalTime(
+    const TIME_ZONE_INFORMATION *lpTimeZoneInformation,
+    const SYSTEMTIME *lpUniversalTime,
+    LPSYSTEMTIME lpLocalTime)
+{
+    if (!lpUniversalTime || !lpLocalTime) return FALSE;
+    FILETIME ft;
+    if (!SystemTimeToFileTime(lpUniversalTime, &ft)) return FALSE;
+    LONGLONG biasMin = lpTimeZoneInformation ? (LONGLONG)lpTimeZoneInformation->Bias : 0LL;
+    ULONGLONG t = ((ULONGLONG)ft.dwHighDateTime << 32) | ft.dwLowDateTime;
+    t = (ULONGLONG)((LONGLONG)t - biasMin * 600000000LL);
+    ft.dwLowDateTime  = (DWORD)t;
+    ft.dwHighDateTime = (DWORD)(t >> 32);
+    return FileTimeToSystemTime(&ft, lpLocalTime);
+}
 
 BOOL WINAPI TzSpecificLocalTimeToSystemTime(
     const TIME_ZONE_INFORMATION *lpTimeZoneInformation,
@@ -2822,18 +2845,12 @@ typedef struct _K32_PROCESSENTRY32W {
     WCHAR     szExeFile[MAX_PATH];
 } K32_PROCESSENTRY32W;
 
-typedef struct _K32_TOOLHELP_SNAP {
-    DWORD Flags;
-    DWORD Index;
-} K32_TOOLHELP_SNAP;
-
 HANDLE WINAPI CreateToolhelp32Snapshot(DWORD dwFlags, DWORD th32ProcessID) {
+    (void)dwFlags;
     (void)th32ProcessID;
-    K32_TOOLHELP_SNAP *s = (K32_TOOLHELP_SNAP *)RtlAllocateHeap(RtlProcessHeap(), HEAP_ZERO_MEMORY, sizeof(K32_TOOLHELP_SNAP));
-    if (!s) return INVALID_HANDLE_VALUE;
-    s->Flags = dwFlags;
-    s->Index = 0;
-    return (HANDLE)s;
+    /* Return a real kernel Event handle so CloseHandle() / ScopedHandleVerifier succeeds cleanly. */
+    HANDLE h = CreateEventW(NULL, TRUE, FALSE, NULL);
+    return h ? h : INVALID_HANDLE_VALUE;
 }
 
 BOOL WINAPI Process32FirstW(HANDLE hSnapshot, K32_PROCESSENTRY32W *lppe) {
@@ -2841,8 +2858,6 @@ BOOL WINAPI Process32FirstW(HANDLE hSnapshot, K32_PROCESSENTRY32W *lppe) {
         SetLastError(ERROR_INVALID_PARAMETER);
         return FALSE;
     }
-    K32_TOOLHELP_SNAP *s = (K32_TOOLHELP_SNAP *)hSnapshot;
-    s->Index = 1;
     RtlZeroMemory(lppe, lppe->dwSize);
     lppe->dwSize        = sizeof(K32_PROCESSENTRY32W);
     lppe->th32ProcessID = GetCurrentProcessId();
@@ -3789,3 +3804,91 @@ LONG WINAPI GetPackagesByPackageFamily(PCWSTR packageFamilyName, UINT *count, PW
 /* Console extensions */
 HWND WINAPI GetConsoleWindow(void) { return NULL; }
 BOOL WINAPI AttachConsole(DWORD dwProcessId) { (void)dwProcessId; return TRUE; }
+
+/* Chrome browser runtime extensions (volumes, hardlinks, modules, power, firmware, wow64) */
+BOOL WINAPI CreateHardLinkW(LPCWSTR lpFileName, LPCWSTR lpExistingFileName, LPSECURITY_ATTRIBUTES lpSecurityAttributes) {
+    (void)lpFileName; (void)lpExistingFileName; (void)lpSecurityAttributes;
+    SetLastError(ERROR_NOT_SUPPORTED);
+    return FALSE;
+}
+
+HANDLE WINAPI FindFirstVolumeW(LPWSTR lpszVolumeName, DWORD cchBufferLength) {
+    (void)lpszVolumeName; (void)cchBufferLength;
+    SetLastError(ERROR_NO_MORE_FILES);
+    return INVALID_HANDLE_VALUE;
+}
+
+BOOL WINAPI FindNextVolumeW(HANDLE hFindVolume, LPWSTR lpszVolumeName, DWORD cchBufferLength) {
+    (void)hFindVolume; (void)lpszVolumeName; (void)cchBufferLength;
+    SetLastError(ERROR_NO_MORE_FILES);
+    return FALSE;
+}
+
+BOOL WINAPI FindVolumeClose(HANDLE hFindVolume) {
+    (void)hFindVolume;
+    return TRUE;
+}
+
+BOOL WINAPI GetFirmwareType(PDWORD FirmwareType) {
+    if (!FirmwareType) { SetLastError(ERROR_INVALID_PARAMETER); return FALSE; }
+    *FirmwareType = 2; /* FirmwareTypeUefi */
+    return TRUE;
+}
+
+BOOL WINAPI GetVolumeNameForVolumeMountPointW(LPCWSTR lpszVolumeMountPoint, LPWSTR lpszVolumeName, DWORD cchBufferLength) {
+    (void)lpszVolumeMountPoint;
+    static const WCHAR kVol[] = L"\\\\?\\Volume{35000782-0000-0000-0000-000000000001}\\";
+    DWORD need = (DWORD)(sizeof(kVol) / sizeof(WCHAR));
+    if (!lpszVolumeName || cchBufferLength < need) {
+        SetLastError(ERROR_FILENAME_EXCED_RANGE);
+        return FALSE;
+    }
+    RtlCopyMemory(lpszVolumeName, kVol, sizeof(kVol));
+    return TRUE;
+}
+
+BOOL WINAPI GetVolumePathNamesForVolumeNameW(LPCWSTR lpszVolumeName, LPWSTR lpszVolumePathNames, DWORD cchBufferLength, PDWORD lpcchReturnLength) {
+    (void)lpszVolumeName;
+    static const WCHAR kPaths[5] = { L'C', L':', L'\\', 0, 0 };
+    if (lpcchReturnLength) *lpcchReturnLength = 5;
+    if (!lpszVolumePathNames || cchBufferLength < 5) {
+        SetLastError(ERROR_MORE_DATA);
+        return FALSE;
+    }
+    RtlCopyMemory(lpszVolumePathNames, kPaths, sizeof(kPaths));
+    return TRUE;
+}
+
+DWORD WINAPI K32GetMappedFileNameW(HANDLE hProcess, LPVOID lpv, LPWSTR lpFilename, DWORD nSize) {
+    (void)hProcess; (void)lpv; (void)lpFilename; (void)nSize;
+    SetLastError(ERROR_NOT_SUPPORTED);
+    return 0;
+}
+
+BOOL WINAPI Module32FirstW(HANDLE hSnapshot, PVOID lpme) {
+    (void)hSnapshot; (void)lpme;
+    SetLastError(ERROR_NO_MORE_FILES);
+    return FALSE;
+}
+
+BOOL WINAPI Module32NextW(HANDLE hSnapshot, PVOID lpme) {
+    (void)hSnapshot; (void)lpme;
+    SetLastError(ERROR_NO_MORE_FILES);
+    return FALSE;
+}
+
+BOOL WINAPI SetProcessPriorityBoost(HANDLE hProcess, BOOL bDisablePriorityBoost) {
+    (void)hProcess; (void)bDisablePriorityBoost;
+    return TRUE;
+}
+
+DWORD WINAPI SetThreadExecutionState(DWORD esFlags) {
+    (void)esFlags;
+    return 0x80000000UL; /* ES_CONTINUOUS */
+}
+
+BOOL WINAPI Wow64GetThreadContext(HANDLE hThread, PVOID lpContext) {
+    (void)hThread; (void)lpContext;
+    SetLastError(ERROR_CALL_NOT_IMPLEMENTED);
+    return FALSE;
+}

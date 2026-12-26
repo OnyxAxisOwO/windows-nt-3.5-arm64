@@ -90,7 +90,7 @@ LdrpSearchResourceSection(
 
 LONG
 LdrpCompareResourceNames_U(
-    IN ULONG ResourceName,
+    IN ULONG_PTR ResourceName,
     IN PIMAGE_RESOURCE_DIRECTORY ResourceDirectory,
     IN PIMAGE_RESOURCE_DIRECTORY_ENTRY ResourceDirectoryEntry
     );
@@ -98,7 +98,7 @@ LdrpCompareResourceNames_U(
 NTSTATUS
 LdrpSearchResourceSection_U(
     IN PVOID DllHandle,
-    IN PULONG ResourceIdPath,
+    IN PULONG_PTR ResourceIdPath,
     IN ULONG ResourceIdPathLength,
     IN BOOLEAN FindDirectoryEntry,
     OUT PVOID *ResourceDirectoryOrData

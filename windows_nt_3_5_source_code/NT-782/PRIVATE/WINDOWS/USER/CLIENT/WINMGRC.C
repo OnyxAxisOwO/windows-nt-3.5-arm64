@@ -105,9 +105,9 @@ int WINAPI GetWindowTextA(
      * This process comparison is bogus, but it is what win3.1 does.
      */
     if (GetWindowProcess(pwnd) == PtiCurrent()->idProcess) {
-        return (int)SendMessageA(hwnd, WM_GETTEXT, nMaxCount, (LONG)lpName);
+        return (int)SendMessageA(hwnd, WM_GETTEXT, nMaxCount, (LPARAM)lpName);
     } else {
-        return (int)DefWindowProcA(hwnd, WM_GETTEXT, nMaxCount, (LONG)lpName);
+        return (int)DefWindowProcA(hwnd, WM_GETTEXT, nMaxCount, (LPARAM)lpName);
     }
 }
 
@@ -134,9 +134,9 @@ int WINAPI GetWindowTextW(
      * This process comparison is bogus, but it is what win3.1 does.
      */
     if (GetWindowProcess(pwnd) == PtiCurrent()->idProcess) {
-        return (int)SendMessageW(hwnd, WM_GETTEXT, nMaxCount, (LONG)lpName);
+        return (int)SendMessageW(hwnd, WM_GETTEXT, nMaxCount, (LPARAM)lpName);
     } else {
-        return (int)DefWindowProcW(hwnd, WM_GETTEXT, nMaxCount, (LONG)lpName);
+        return (int)DefWindowProcW(hwnd, WM_GETTEXT, nMaxCount, (LPARAM)lpName);
     }
 }
 

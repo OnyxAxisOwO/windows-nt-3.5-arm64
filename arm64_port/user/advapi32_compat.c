@@ -381,3 +381,168 @@ ULONG WINAPI GetTraceEnableFlags(ULONGLONG TraceHandle) { (void)TraceHandle; ret
 UCHAR WINAPI GetTraceEnableLevel(ULONGLONG TraceHandle) { (void)TraceHandle; return 0; }
 ULONGLONG WINAPI GetTraceLoggerHandle(PVOID Buffer) { (void)Buffer; return 0; }
 ULONG WINAPI TraceEvent(ULONGLONG TraceHandle, PVOID EventTrace) { (void)TraceHandle; (void)EventTrace; return ERROR_SUCCESS; }
+
+/* ============================================================================
+ * 5. CryptoAPI Hash / LSA Compat Shims for Chrome
+ * ============================================================================ */
+
+BOOL WINAPI CryptCreateHash(ULONG_PTR hProv, DWORD Algid, ULONG_PTR hKey, DWORD dwFlags, ULONG_PTR *phHash) {
+    (void)hProv; (void)Algid; (void)hKey; (void)dwFlags;
+    if (phHash) *phHash = 0;
+    SetLastError(ERROR_CALL_NOT_IMPLEMENTED);
+    return FALSE;
+}
+
+BOOL WINAPI CryptDestroyHash(ULONG_PTR hHash) {
+    (void)hHash;
+    return TRUE;
+}
+
+BOOL WINAPI CryptGetHashParam(ULONG_PTR hHash, DWORD dwParam, BYTE *pbData, DWORD *pdwDataLen, DWORD dwFlags) {
+    (void)hHash; (void)dwParam; (void)pbData; (void)pdwDataLen; (void)dwFlags;
+    SetLastError(ERROR_CALL_NOT_IMPLEMENTED);
+    return FALSE;
+}
+
+BOOL WINAPI CryptGetProvParam(ULONG_PTR hProv, DWORD dwParam, BYTE *pbData, DWORD *pdwDataLen, DWORD dwFlags) {
+    (void)hProv; (void)dwParam; (void)pbData; (void)pdwDataLen; (void)dwFlags;
+    SetLastError(ERROR_CALL_NOT_IMPLEMENTED);
+    return FALSE;
+}
+
+BOOL WINAPI CryptSetHashParam(ULONG_PTR hHash, DWORD dwParam, const BYTE *pbData, DWORD dwFlags) {
+    (void)hHash; (void)dwParam; (void)pbData; (void)dwFlags;
+    SetLastError(ERROR_CALL_NOT_IMPLEMENTED);
+    return FALSE;
+}
+
+BOOL WINAPI CryptSignHashW(ULONG_PTR hHash, DWORD dwKeySpec, LPCWSTR sDescription, DWORD dwFlags, BYTE *pbSignature, DWORD *pdwSigLen) {
+    (void)hHash; (void)dwKeySpec; (void)sDescription; (void)dwFlags; (void)pbSignature; (void)pdwSigLen;
+    SetLastError(ERROR_CALL_NOT_IMPLEMENTED);
+    return FALSE;
+}
+
+BOOL WINAPI LogonUserW(LPCWSTR lpszUsername, LPCWSTR lpszDomain, LPCWSTR lpszPassword, DWORD dwLogonType, DWORD dwLogonProvider, PHANDLE phToken) {
+    (void)lpszUsername; (void)lpszDomain; (void)lpszPassword; (void)dwLogonType; (void)dwLogonProvider;
+    if (phToken) *phToken = NULL;
+    SetLastError(ERROR_LOGON_FAILURE);
+    return FALSE;
+}
+
+LONG WINAPI LsaAddAccountRights(PVOID PolicyHandle, PSID AccountSid, PVOID UserRights, ULONG CountOfRights) {
+    (void)PolicyHandle; (void)AccountSid; (void)UserRights; (void)CountOfRights;
+    return (LONG)0xC0000022L; /* STATUS_ACCESS_DENIED */
+}
+
+ULONG WINAPI LsaNtStatusToWinError(NTSTATUS Status) {
+    return RtlNtStatusToDosError(Status);
+}
+
+BOOL WINAPI AdvCompatLookupAccountNameW(
+    LPCWSTR lpSystemName, LPCWSTR lpAccountName,
+    PSID Sid, LPDWORD cbSid,
+    LPWSTR ReferencedDomainName, LPDWORD cchReferencedDomainName,
+    PSID_NAME_USE peUse)
+{
+    (void)lpSystemName; (void)lpAccountName;
+    /* Deterministic NT 3.5 ARM64 machine SID: S-1-5-21-35000782-19940921-13600001 (24 bytes) */
+    static const WCHAR kDom[] = L"NT35-ARM64";
+    const DWORD needSid = 8 + 4 * sizeof(ULONG); /* 24 bytes */
+    const DWORD needDom = 11; /* L"NT35-ARM64" + NUL */
+    if (!cbSid || !cchReferencedDomainName) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    if (!Sid || *cbSid < needSid || !ReferencedDomainName || *cchReferencedDomainName < needDom) {
+        *cbSid = needSid;
+        *cchReferencedDomainName = needDom;
+        SetLastError(ERROR_INSUFFICIENT_BUFFER);
+        return FALSE;
+    }
+    PISID s = (PISID)Sid;
+    RtlZeroMemory(s, needSid);
+    s->Revision = 1;
+    s->SubAuthorityCount = 4;
+    s->IdentifierAuthority.Value[5] = 5;
+    s->SubAuthority[0] = 21;
+    s->SubAuthority[1] = 35000782UL;
+    s->SubAuthority[2] = 19940921UL;
+    s->SubAuthority[3] = 13600001UL;
+    *cbSid = needSid;
+    RtlCopyMemory(ReferencedDomainName, kDom, sizeof(kDom));
+    *cchReferencedDomainName = needDom - 1;
+    if (peUse) *peUse = SidTypeDomain;
+    return TRUE;
+}
+
+BOOL WINAPI AdvCompatLookupAccountNameA(
+    LPCSTR lpSystemName, LPCSTR lpAccountName,
+    PSID Sid, LPDWORD cbSid,
+    LPSTR ReferencedDomainName, LPDWORD cchReferencedDomainName,
+    PSID_NAME_USE peUse)
+{
+    (void)lpSystemName; (void)lpAccountName;
+    WCHAR domW[32];
+    DWORD domLen = 32;
+    if (!cchReferencedDomainName) { SetLastError(ERROR_INVALID_PARAMETER); return FALSE; }
+    if (!AdvCompatLookupAccountNameW(NULL, NULL, Sid, cbSid, domW, &domLen, peUse)) {
+        *cchReferencedDomainName = domLen;
+        return FALSE;
+    }
+    if (!ReferencedDomainName || *cchReferencedDomainName <= domLen) {
+        *cchReferencedDomainName = domLen + 1;
+        SetLastError(ERROR_INSUFFICIENT_BUFFER);
+        return FALSE;
+    }
+    WideCharToMultiByte(CP_ACP, 0, domW, -1, ReferencedDomainName, (int)*cchReferencedDomainName, NULL, NULL);
+    *cchReferencedDomainName = domLen;
+    return TRUE;
+}
+
+BOOL WINAPI AdvCompatLookupAccountSidW(
+    LPCWSTR lpSystemName, PSID lpSid,
+    LPWSTR lpName, LPDWORD cchName,
+    LPWSTR lpReferencedDomainName, LPDWORD cchReferencedDomainName,
+    PSID_NAME_USE peUse)
+{
+    (void)lpSystemName; (void)lpSid;
+    static const WCHAR kUser[] = L"Administrator";
+    static const WCHAR kDom[]  = L"NT35-ARM64";
+    if (!cchName || !cchReferencedDomainName) { SetLastError(ERROR_INVALID_PARAMETER); return FALSE; }
+    if (!lpName || *cchName < 14 || !lpReferencedDomainName || *cchReferencedDomainName < 11) {
+        *cchName = 14;
+        *cchReferencedDomainName = 11;
+        SetLastError(ERROR_INSUFFICIENT_BUFFER);
+        return FALSE;
+    }
+    RtlCopyMemory(lpName, kUser, sizeof(kUser));
+    *cchName = 13;
+    RtlCopyMemory(lpReferencedDomainName, kDom, sizeof(kDom));
+    *cchReferencedDomainName = 10;
+    if (peUse) *peUse = SidTypeUser;
+    return TRUE;
+}
+
+BOOL WINAPI AdvCompatLookupAccountSidA(
+    LPCSTR lpSystemName, PSID lpSid,
+    LPSTR lpName, LPDWORD cchName,
+    LPSTR lpReferencedDomainName, LPDWORD cchReferencedDomainName,
+    PSID_NAME_USE peUse)
+{
+    (void)lpSystemName; (void)lpSid;
+    static const char kUser[] = "Administrator";
+    static const char kDom[]  = "NT35-ARM64";
+    if (!cchName || !cchReferencedDomainName) { SetLastError(ERROR_INVALID_PARAMETER); return FALSE; }
+    if (!lpName || *cchName < 14 || !lpReferencedDomainName || *cchReferencedDomainName < 11) {
+        *cchName = 14;
+        *cchReferencedDomainName = 11;
+        SetLastError(ERROR_INSUFFICIENT_BUFFER);
+        return FALSE;
+    }
+    RtlCopyMemory(lpName, kUser, sizeof(kUser));
+    *cchName = 13;
+    RtlCopyMemory(lpReferencedDomainName, kDom, sizeof(kDom));
+    *cchReferencedDomainName = 10;
+    if (peUse) *peUse = SidTypeUser;
+    return TRUE;
+}

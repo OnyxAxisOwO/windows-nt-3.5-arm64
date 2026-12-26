@@ -309,20 +309,22 @@ def build_user():
     ], "link SMSS.EXE")
     print(f"Built SMSS.EXE ({os.path.getsize(BUILD + '/SMSS.EXE')} bytes)")
 
+DEFAULT_CHROME_DIR   = "/Volumes/ZHITAI/Project/chromium_nt35/dist_chrome"
 DEFAULT_CHROMIUM_DIR = "/Volumes/ZHITAI/Project/chromium_nt35/dist"
+DEFAULT_FONTS_DIR    = "/Volumes/ZHITAI/Project/chromium_nt35/dist_fonts"
 
-def collect_chromium_entries(chromium_dir):
-    exe_path = os.path.join(chromium_dir, "content_shell.exe")
+def collect_browser_entries(src_dir, dst_prefix, required_exe):
+    exe_path = os.path.join(src_dir, required_exe)
     if not os.path.isfile(exe_path):
         return []
-    allow_ext = (".exe", ".dll", ".dat", ".pak", ".bin", ".json", ".crt", ".pem")
+    allow_ext = (".exe", ".dll", ".dat", ".pak", ".bin", ".json", ".crt", ".pem", ".html", ".ico", ".manifest")
     staged = []
-    for root, dirs, files in os.walk(chromium_dir):
-        rel_root = os.path.relpath(root, chromium_dir)
+    for root, dirs, files in os.walk(src_dir):
+        rel_root = os.path.relpath(root, src_dir)
         in_asset_subdir = False
         if rel_root != ".":
             top = rel_root.split(os.sep)[0].lower()
-            if top not in ("locales", "resources"):
+            if top not in ("locales", "resources", "fonts", "meipreload"):
                 dirs[:] = []
                 continue
             in_asset_subdir = True
@@ -333,10 +335,22 @@ def collect_chromium_entries(chromium_dir):
             if in_asset_subdir or low.endswith(allow_ext):
                 full = os.path.join(root, fn)
                 rel = fn if rel_root == "." else os.path.join(rel_root, fn).replace("\\", "/")
-                staged.append(f"CHROMIUM/{rel}={full}")
+                staged.append(f"{dst_prefix}/{rel}={full}")
     return staged
 
-def build_disk(legacy=False, chromium_dir=None):
+def collect_extra_font_files(fonts_dir):
+    out = []
+    if not fonts_dir or not os.path.isdir(fonts_dir):
+        return out
+    for fn in sorted(os.listdir(fonts_dir)):
+        low = fn.lower()
+        if low.endswith((".ttf", ".otf", ".ttc")):
+            p = os.path.join(fonts_dir, fn)
+            if os.path.isfile(p):
+                out.append((fn, p))
+    return out
+
+def build_disk(legacy=False, chrome_dir=None, chromium_dir=None, fonts_dir=None):
     assert run(["python3", f"{PORT}/tools/gen_hive.py", f"{BUILD}/SYSTEM"], "gen SYSTEM hive")
     nls_dir = os.path.join(ROOT, "PRIVATE/WINDOWS/WINNLS/DATA")
     rt_dir  = os.path.join(BUILD, "win32_runtime")
@@ -406,10 +420,19 @@ def build_disk(legacy=False, chromium_dir=None):
             if fn.upper().endswith((".FON", ".TTF")):
                 p = os.path.join(fnt_dir, fn)
                 entries.append(f"NT/SYSTEM32/{fn.upper()}={p}")
+                if fn.upper().endswith(".TTF"):
+                    entries.append(f"Windows/Fonts/{fn.upper()}={p}")
         for fn in sys_fonts:
             p = os.path.join(fnt_dir, fn)
             assert os.path.exists(p), f"Missing system font: {p}"
             entries.append(f"NT/SYSTEM/{fn}={p}")
+
+        # Stage open-source CJK TTF/OTF fonts into C:\NT\SYSTEM32\ and C:\Windows\Fonts\
+        # so Chromium's FreeType SkFontMgr finds both Latin and CJK fonts automatically.
+        extra_fonts = collect_extra_font_files(fonts_dir)
+        for fn, p in extra_fonts:
+            entries.append(f"NT/SYSTEM32/{fn}={p}")
+            entries.append(f"Windows/Fonts/{fn}={p}")
 
         # Stage authentic NT 3.5 wallpapers (*.BMP) into C:\NT\ for Control Panel Desktop
         wp_dir = os.path.join(gdi_dir, "wallpapers")
@@ -429,52 +452,111 @@ def build_disk(legacy=False, chromium_dir=None):
                         if os.path.isfile(p):
                             entries.append(f"NT/{fn}={p}")
 
+    chrome_icon_dll = os.path.join(usr_dir, "CHROME_ICON.DLL")
+    extra_fonts = collect_extra_font_files(fonts_dir) if not legacy else []
+
+    chrome_entries = []
+    if not legacy and chrome_dir and os.path.isdir(chrome_dir):
+        chrome_entries = collect_browser_entries(chrome_dir, "CHROME", "chrome.exe")
+        if chrome_entries:
+            cmd_path = os.path.join(BUILD, "CHROME.CMD")
+            with open(cmd_path, "wb") as f:
+                f.write(b"@start C:\\CHROME\\chrome.exe %*\r\n")
+            entries.append(f"NT/SYSTEM32/CHROME.CMD={cmd_path}")
+            entries.append("DIR:CHROME/UserData")
+            if os.path.isfile(chrome_icon_dll):
+                entries.append(f"CHROME/CHROME_ICON.DLL={chrome_icon_dll}")
+            for fn, p in extra_fonts:
+                entries.append(f"CHROME/fonts/{fn}={p}")
+            entries.extend(chrome_entries)
+
     chromium_entries = []
-    if not legacy and chromium_dir and os.path.isdir(chromium_dir):
-        chromium_entries = collect_chromium_entries(chromium_dir)
+    if not legacy and not chrome_entries and chromium_dir and os.path.isdir(chromium_dir):
+        chromium_entries = collect_browser_entries(chromium_dir, "CHROMIUM", "content_shell.exe")
         if chromium_entries:
             cmd_path = os.path.join(BUILD, "CHROMIUM.CMD")
             with open(cmd_path, "wb") as f:
                 f.write(b"@start C:\\CHROMIUM\\content_shell.exe %*\r\n")
             entries.append(f"NT/SYSTEM32/CHROMIUM.CMD={cmd_path}")
+            entries.append("DIR:CHROMIUM/UserData")
+            if os.path.isfile(chrome_icon_dll):
+                entries.append(f"CHROMIUM/CHROME_ICON.DLL={chrome_icon_dll}")
+            for fn, p in extra_fonts:
+                entries.append(f"CHROMIUM/fonts/{fn}={p}")
             entries.extend(chromium_entries)
 
-    disk_mb = 1024 if chromium_entries else 128
+    staged_bytes = 0
+    for ent in entries:
+        if "=" in ent and not ent.startswith("DIR:"):
+            _, src_p = ent.split("=", 1)
+            if os.path.isfile(src_p):
+                staged_bytes += os.path.getsize(src_p)
+    staged_mb = (staged_bytes + 1024 * 1024 - 1) // (1024 * 1024)
+
+    if chrome_entries:
+        # 1536 MB uses FAT32 spc=8 (4 KB clusters) with generous free space; bump to 2048 MB if payload > 1000 MB
+        disk_mb = 2048 if staged_mb > 1000 else 1536
+    elif chromium_entries:
+        disk_mb = 1536 if staged_mb > 700 else 1024
+    else:
+        disk_mb = 128
+
     assert run(
         ["python3", f"{PORT}/tools/mkdisk.py", f"{BUILD}/nt35-arm64.img", str(disk_mb)] + entries,
         "mkdisk nt35-arm64.img"
     )
     nt_count = sum(1 for e in entries if e.startswith("NT/"))
-    if chromium_entries:
-        print(f"Staged {nt_count} boot-volume files + {len(chromium_entries)} Chromium files (+ BOOTAA64.EFI) into {BUILD}/nt35-arm64.img ({disk_mb} MB)")
+    if chrome_entries:
+        print(f"Staged {nt_count} boot-volume files + {len(chrome_entries)} Chrome files ({staged_mb} MB payload) into {BUILD}/nt35-arm64.img ({disk_mb} MB)")
+        return "chrome"
+    elif chromium_entries:
+        print(f"Staged {nt_count} boot-volume files + {len(chromium_entries)} Chromium files ({staged_mb} MB payload) into {BUILD}/nt35-arm64.img ({disk_mb} MB)")
+        return "chromium"
     else:
         print(f"Staged {nt_count} boot-volume files (+ BOOTAA64.EFI) into {BUILD}/nt35-arm64.img ({disk_mb} MB)")
-    return bool(chromium_entries)
+        return None
 
 if __name__ == "__main__":
     disk_only = ("--disk-only" in sys.argv)
     legacy = ("--legacy" in sys.argv)
     no_utm = ("--no-utm" in sys.argv)
     no_chromium = ("--no-chromium" in sys.argv)
+    chrome_dir = None
     chromium_dir = None
+    fonts_dir = None
     for i, arg in enumerate(sys.argv[1:], 1):
-        if arg == "--chromium-dir" and i + 1 < len(sys.argv):
+        if arg == "--chrome-dir" and i + 1 < len(sys.argv):
+            chrome_dir = sys.argv[i + 1]
+        elif arg.startswith("--chrome-dir="):
+            chrome_dir = arg.split("=", 1)[1]
+        elif arg == "--chromium-dir" and i + 1 < len(sys.argv):
             chromium_dir = sys.argv[i + 1]
         elif arg.startswith("--chromium-dir="):
             chromium_dir = arg.split("=", 1)[1]
-    if not no_chromium and chromium_dir is None:
-        if os.path.isfile(os.path.join(DEFAULT_CHROMIUM_DIR, "content_shell.exe")):
-            chromium_dir = DEFAULT_CHROMIUM_DIR
+        elif arg == "--fonts-dir" and i + 1 < len(sys.argv):
+            fonts_dir = sys.argv[i + 1]
+        elif arg.startswith("--fonts-dir="):
+            fonts_dir = arg.split("=", 1)[1]
+    if not no_chromium:
+        if chrome_dir is None and chromium_dir is None:
+            if os.path.isfile(os.path.join(DEFAULT_CHROME_DIR, "chrome.exe")):
+                chrome_dir = DEFAULT_CHROME_DIR
+            elif os.path.isfile(os.path.join(DEFAULT_CHROMIUM_DIR, "content_shell.exe")):
+                chromium_dir = DEFAULT_CHROMIUM_DIR
+        if fonts_dir is None and os.path.isdir(DEFAULT_FONTS_DIR):
+            fonts_dir = DEFAULT_FONTS_DIR
 
     if not disk_only:
         build_boot()
         build_kernel_and_hal()
         if legacy or not os.path.exists(os.path.join(BUILD, "win32_runtime/NTDLL.DLL")):
             build_user()
-    has_chromium = build_disk(legacy=legacy, chromium_dir=chromium_dir)
+    browser_mode = build_disk(legacy=legacy, chrome_dir=chrome_dir, chromium_dir=chromium_dir, fonts_dir=fonts_dir)
     if not no_utm:
         utm_cmd = ["python3", f"{PORT}/tools/mkutm.py"]
-        if has_chromium:
+        if browser_mode == "chrome":
+            utm_cmd += ["--mem", "3072"]
+        elif browser_mode == "chromium":
             utm_cmd += ["--mem", "2048"]
         assert run(utm_cmd, "package UTM bundle on external drive")
     print("=== ALL WINDOWS NT 3.5 ARM64 ARTIFACTS BUILT SUCCESSFULLY! ===")

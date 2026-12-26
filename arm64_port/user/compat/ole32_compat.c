@@ -221,3 +221,38 @@ LONG WINAPI PropVariantCopy(OLE_PROPVARIANT *pvarDest, const OLE_PROPVARIANT *pv
     *pvarDest = *pvarSrc;
     return S_OK_COM;
 }
+
+LONG WINAPI CoSetProxyBlanket(
+    PVOID pProxy, DWORD dwAuthnSvc, DWORD dwAuthzSvc, LPWSTR pServerPrincName,
+    DWORD dwAuthnLevel, DWORD dwImpLevel, PVOID pAuthInfo, DWORD dwCapabilities)
+{
+    (void)pProxy; (void)dwAuthnSvc; (void)dwAuthzSvc; (void)pServerPrincName;
+    (void)dwAuthnLevel; (void)dwImpLevel; (void)pAuthInfo; (void)dwCapabilities;
+    return S_OK_COM;
+}
+
+static void ole_put_hex_w(WCHAR *dst, ULONGLONG val, int digits) {
+    static const WCHAR kHex[] = L"0123456789ABCDEF";
+    for (int i = digits - 1; i >= 0; i--) {
+        dst[i] = kHex[val & 0xF];
+        val >>= 4;
+    }
+}
+
+LONG WINAPI StringFromCLSID(const OLE_GUID *rclsid, LPWSTR *lplpsz) {
+    if (!rclsid || !lplpsz) return E_INVALIDARG_COM;
+    WCHAR *s = (WCHAR *)CoTaskMemAlloc(39 * sizeof(WCHAR));
+    if (!s) return E_OUTOFMEMORY_COM;
+    s[0] = L'{';
+    ole_put_hex_w(s + 1,  rclsid->Data1, 8); s[9]  = L'-';
+    ole_put_hex_w(s + 10, rclsid->Data2, 4); s[14] = L'-';
+    ole_put_hex_w(s + 15, rclsid->Data3, 4); s[19] = L'-';
+    ole_put_hex_w(s + 20, ((ULONGLONG)rclsid->Data4[0] << 8) | rclsid->Data4[1], 4); s[24] = L'-';
+    ULONGLONG tail = 0;
+    for (int i = 0; i < 6; i++) tail = (tail << 8) | rclsid->Data4[2 + i];
+    ole_put_hex_w(s + 25, tail, 12);
+    s[37] = L'}';
+    s[38] = 0;
+    *lplpsz = s;
+    return S_OK_COM;
+}

@@ -42,7 +42,7 @@ RtlFindMessage(
     PMESSAGE_RESOURCE_DATA  MessageData;
     PMESSAGE_RESOURCE_BLOCK MessageBlock;
     PCHAR s;
-    ULONG ResourceIdPath[ 3 ];
+    ULONG_PTR ResourceIdPath[ 3 ];
 
     RTL_PAGED_CODE();
 

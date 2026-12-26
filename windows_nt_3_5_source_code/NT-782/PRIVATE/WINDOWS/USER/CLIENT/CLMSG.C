@@ -912,7 +912,7 @@ LONG SendMessageTimeoutWorker(
         smto.uTimeout = uTimeout;
 
         lRet = CsSendMessage(hwnd, message, wParam, lParam,
-                (DWORD)&smto, FNID_SENDMESSAGEFF, fAnsi);
+                (ULONG_PTR)&smto, FNID_SENDMESSAGEFF, fAnsi);
 
         if (lpdwResult != NULL)
             *lpdwResult = pti->lReturn;
@@ -948,7 +948,7 @@ lbServerSendMessage:
         smto.uTimeout = uTimeout;
 
         lRet = CsSendMessage(hwnd, message, wParam, lParam,
-                (DWORD)&smto, FNID_SENDMESSAGEEX, fAnsi);
+                (ULONG_PTR)&smto, FNID_SENDMESSAGEEX, fAnsi);
 
         if (lpdwResult != NULL)
             *lpdwResult = pti->lReturn;

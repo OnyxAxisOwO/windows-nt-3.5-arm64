@@ -108,6 +108,8 @@ EXPORTS
     WSAStringToAddressA
     WSAStringToAddressW
     WSAWaitForMultipleEvents
+    WSCEnumProtocols
+    WSCGetProviderPath
     freeaddrinfo
     getaddrinfo
     getnameinfo

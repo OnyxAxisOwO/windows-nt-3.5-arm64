@@ -1374,6 +1374,15 @@ Return Value:
     ObjectHeader = OBJECT_TO_OBJECT_HEADER( SourceObject );
     ObjectType = NonPagedObjectHeader->Type;
 
+    /* Map Vista+ limited process/thread access masks to NT 3.5 equivalents */
+    if (ObjectType == PsProcessType) {
+        if (DesiredAccess & 0x00001000UL) DesiredAccess = (DesiredAccess & ~0x00001000UL) | PROCESS_QUERY_INFORMATION;
+        if (DesiredAccess & 0x00002000UL) DesiredAccess = (DesiredAccess & ~0x00002000UL) | PROCESS_SET_INFORMATION;
+    } else if (ObjectType == PsThreadType) {
+        if (DesiredAccess & 0x00000800UL) DesiredAccess = (DesiredAccess & ~0x00000800UL) | THREAD_QUERY_INFORMATION;
+        if (DesiredAccess & 0x00000400UL) DesiredAccess = (DesiredAccess & ~0x00000400UL) | THREAD_SET_INFORMATION;
+    }
+
     ObjectTableEntry.NonPagedObjectHeader = (ULONG)NonPagedObjectHeader;
     ObjectTableEntry.NonPagedObjectHeader |= (HandleAttributes & OBJ_HANDLE_ATTRIBUTES);
     if ((DesiredAccess & GENERIC_ACCESS) != 0) {

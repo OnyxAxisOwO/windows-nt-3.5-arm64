@@ -329,6 +329,7 @@ VerpQueryValue16(
    ANSI_STRING AnsiString;
    UNICODE_STRING UnicodeString;
    LPSTR lpSubBlock;
+   CHAR szSubBlockCopy[512];
    NTSTATUS Status;
 
    VERBLOCK16 *pBlock = (VERBLOCK16*)pb;
@@ -365,7 +366,8 @@ VerpQueryValue16(
 
    } else {
 
-      lpSubBlock = (LPSTR)lpSubBlockX;
+      lstrcpynA(szSubBlockCopy, (LPCSTR)lpSubBlockX, sizeof(szSubBlockCopy));
+      lpSubBlock = szSubBlockCopy;
    }
 
    *puLen = 0;
@@ -607,6 +609,7 @@ VerpQueryValue(
   ANSI_STRING AnsiString;
   UNICODE_STRING UnicodeString;
   LPWSTR lpSubBlock;
+  WCHAR szSubBlockCopy[512];
   NTSTATUS Status;
 
   VERBLOCK *pBlock = (PVOID)pb;
@@ -651,7 +654,8 @@ VerpQueryValue(
 
   } else {
 
-     lpSubBlock = (LPWSTR) lpSubBlockX;
+     lstrcpynW(szSubBlockCopy, (LPCWSTR)lpSubBlockX, sizeof(szSubBlockCopy) / sizeof(WCHAR));
+     lpSubBlock = szSubBlockCopy;
   }
 
 

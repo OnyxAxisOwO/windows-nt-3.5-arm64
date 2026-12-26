@@ -240,3 +240,61 @@ LONG WINAPI SetCurrentProcessExplicitAppUserModelID(PCWSTR AppID) {
 BOOL WINAPI IsUserAnAdmin(void) {
     return TRUE;
 }
+
+ULONG WINAPI SHChangeNotifyRegister(HWND hwnd, int fSources, LONG fEvents, UINT wMsg, int cEntries, LPCVOID pshcne) {
+    (void)hwnd; (void)fSources; (void)fEvents; (void)wMsg; (void)cEntries; (void)pshcne;
+    return 1;
+}
+
+BOOL WINAPI SHChangeNotifyDeregister(ULONG ulID) {
+    (void)ulID;
+    return TRUE;
+}
+
+PVOID WINAPI ILCreateFromPathW(LPCWSTR pszPath) {
+    if (!pszPath) return NULL;
+    size_t len = 0;
+    while (pszPath[len] && len < MAX_PATH - 1) len++;
+    WCHAR *pidl = (WCHAR *)RtlAllocateHeap(RtlProcessHeap(), HEAP_ZERO_MEMORY, (ULONG)((len + 1) * sizeof(WCHAR)));
+    if (!pidl) return NULL;
+    RtlCopyMemory(pidl, pszPath, len * sizeof(WCHAR));
+    pidl[len] = 0;
+    return pidl;
+}
+
+UINT_PTR WINAPI SHAppBarMessage(DWORD dwMessage, PVOID pData) {
+    (void)dwMessage; (void)pData;
+    return 0;
+}
+
+LONG WINAPI SHCreateAssociationRegistration(const SH_GUID *riid, void **ppv) {
+    (void)riid;
+    if (ppv) *ppv = NULL;
+    return (LONG)0x80004001L; /* E_NOTIMPL */
+}
+
+LONG WINAPI SHGetMalloc(void **ppMalloc) {
+    if (ppMalloc) *ppMalloc = NULL;
+    return (LONG)0x80004001L; /* E_NOTIMPL */
+}
+
+LONG WINAPI SHGetPropertyStoreForWindow(HWND hwnd, const SH_GUID *riid, void **ppv) {
+    (void)hwnd; (void)riid;
+    if (ppv) *ppv = NULL;
+    return (LONG)0x80004001L; /* E_NOTIMPL */
+}
+
+LONG WINAPI SHOpenFolderAndSelectItems(LPCVOID pidlFolder, UINT cidl, LPCVOID *apidl, DWORD dwFlags) {
+    (void)pidlFolder; (void)cidl; (void)apidl; (void)dwFlags;
+    return (LONG)0x80004001L; /* E_NOTIMPL */
+}
+
+LONG WINAPI SHQueryUserNotificationState(DWORD *pquns) {
+    if (pquns) *pquns = 5; /* QUNS_ACCEPTS_NOTIFICATIONS */
+    return 0; /* S_OK */
+}
+
+BOOL WINAPI Shell_NotifyIconW(DWORD dwMessage, PVOID lpData) {
+    (void)dwMessage; (void)lpData;
+    return FALSE;
+}

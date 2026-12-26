@@ -112,3 +112,95 @@ BOOL WINAPI CryptStringToBinaryW(LPCWSTR pszString, DWORD cchString, DWORD dwFla
     SetLastError(ERROR_INVALID_DATA);
     return FALSE;
 }
+
+BOOL WINAPI CertAddCertificateContextToStore(HANDLE hCertStore, LPCVOID pCertContext, DWORD dwAddDisposition, PVOID *ppStoreContext) {
+    (void)hCertStore; (void)pCertContext; (void)dwAddDisposition;
+    if (ppStoreContext) *ppStoreContext = NULL;
+    SetLastError(CRYPT_E_NOT_FOUND);
+    return FALSE;
+}
+
+BOOL WINAPI CertAddEncodedCertificateToStore(HANDLE hCertStore, DWORD dwCertEncodingType, const BYTE *pbCertEncoded, DWORD cbCertEncoded, DWORD dwAddDisposition, PVOID *ppCertContext) {
+    (void)hCertStore; (void)dwCertEncodingType; (void)pbCertEncoded; (void)cbCertEncoded; (void)dwAddDisposition;
+    if (ppCertContext) *ppCertContext = NULL;
+    SetLastError(CRYPT_E_NOT_FOUND);
+    return FALSE;
+}
+
+BOOL WINAPI CertCompareCertificateName(DWORD dwCertEncodingType, LPCVOID pCertName1, LPCVOID pCertName2) {
+    (void)dwCertEncodingType; (void)pCertName1; (void)pCertName2;
+    return FALSE;
+}
+
+PVOID WINAPI CertFindChainInStore(HANDLE hCertStore, DWORD dwCertEncodingType, DWORD dwFindFlags, DWORD dwFindType, const void *pvFindPara, PVOID pPrevChainContext) {
+    (void)hCertStore; (void)dwCertEncodingType; (void)dwFindFlags; (void)dwFindType; (void)pvFindPara; (void)pPrevChainContext;
+    SetLastError(CRYPT_E_NOT_FOUND);
+    return NULL;
+}
+
+BOOL WINAPI CertGetCertificateContextProperty(LPCVOID pCertContext, DWORD dwPropId, void *pvData, DWORD *pcbData) {
+    (void)pCertContext; (void)dwPropId; (void)pvData;
+    if (pcbData) *pcbData = 0;
+    SetLastError(CRYPT_E_NOT_FOUND);
+    return FALSE;
+}
+
+BOOL WINAPI CertGetIntendedKeyUsage(DWORD dwCertEncodingType, LPCVOID pCertInfo, BYTE *pbKeyUsage, DWORD cbKeyUsage) {
+    (void)dwCertEncodingType; (void)pCertInfo;
+    if (pbKeyUsage && cbKeyUsage) { for (DWORD i = 0; i < cbKeyUsage; i++) pbKeyUsage[i] = 0; }
+    return FALSE;
+}
+
+DWORD WINAPI CertGetNameStringA(LPCVOID pCertContext, DWORD dwType, DWORD dwFlags, void *pvTypePara, LPSTR pszNameString, DWORD cchNameString) {
+    (void)pCertContext; (void)dwType; (void)dwFlags; (void)pvTypePara;
+    if (pszNameString && cchNameString > 0) pszNameString[0] = '\0';
+    return 1;
+}
+
+DWORD WINAPI CertGetNameStringW(LPCVOID pCertContext, DWORD dwType, DWORD dwFlags, void *pvTypePara, LPWSTR pszNameString, DWORD cchNameString) {
+    (void)pCertContext; (void)dwType; (void)dwFlags; (void)pvTypePara;
+    if (pszNameString && cchNameString > 0) pszNameString[0] = 0;
+    return 1;
+}
+
+LONG WINAPI CertVerifyTimeValidity(PVOID pTimeToVerify, LPCVOID pCertInfo) {
+    (void)pTimeToVerify; (void)pCertInfo;
+    return 0;
+}
+
+BOOL WINAPI CryptAcquireCertificatePrivateKey(LPCVOID pCert, DWORD dwFlags, void *pvParameters, ULONG_PTR *phCryptProvOrNCryptKey, DWORD *pdwKeySpec, BOOL *pfCallerFreeProvOrNCryptKey) {
+    (void)pCert; (void)dwFlags; (void)pvParameters;
+    if (phCryptProvOrNCryptKey) *phCryptProvOrNCryptKey = 0;
+    if (pdwKeySpec) *pdwKeySpec = 0;
+    if (pfCallerFreeProvOrNCryptKey) *pfCallerFreeProvOrNCryptKey = FALSE;
+    SetLastError(0x8009200BUL /* CRYPT_E_NO_KEY_PROPERTY */);
+    return FALSE;
+}
+
+BOOL WINAPI CryptMsgClose(HANDLE hCryptMsg) { (void)hCryptMsg; return TRUE; }
+
+BOOL WINAPI CryptMsgGetParam(HANDLE hCryptMsg, DWORD dwParamType, DWORD dwIndex, void *pvData, DWORD *pcbData) {
+    (void)hCryptMsg; (void)dwParamType; (void)dwIndex; (void)pvData;
+    if (pcbData) *pcbData = 0;
+    SetLastError(CRYPT_E_NOT_FOUND);
+    return FALSE;
+}
+
+BOOL WINAPI CryptQueryObject(DWORD dwObjectType, const void *pvObject, DWORD dwExpectedContentTypeFlags, DWORD dwExpectedFormatTypeFlags, DWORD dwFlags, DWORD *pdwMsgAndCertEncodingType, DWORD *pdwContentType, DWORD *pdwFormatType, HANDLE *phCertStore, HANDLE *phMsg, const void **ppvContext) {
+    (void)dwObjectType; (void)pvObject; (void)dwExpectedContentTypeFlags; (void)dwExpectedFormatTypeFlags; (void)dwFlags;
+    if (pdwMsgAndCertEncodingType) *pdwMsgAndCertEncodingType = 0;
+    if (pdwContentType) *pdwContentType = 0;
+    if (pdwFormatType) *pdwFormatType = 0;
+    if (phCertStore) *phCertStore = NULL;
+    if (phMsg) *phMsg = NULL;
+    if (ppvContext) *ppvContext = NULL;
+    SetLastError(CRYPT_E_NOT_FOUND);
+    return FALSE;
+}
+
+BOOL WINAPI CryptVerifyCertificateSignatureEx(ULONG_PTR hCryptProv, DWORD dwCertEncodingType, DWORD dwSubjectType, void *pvSubject, DWORD dwIssuerType, void *pvIssuer, DWORD dwFlags, void *pvExtra) {
+    (void)hCryptProv; (void)dwCertEncodingType; (void)dwSubjectType; (void)pvSubject;
+    (void)dwIssuerType; (void)pvIssuer; (void)dwFlags; (void)pvExtra;
+    SetLastError(CRYPT_E_NOT_FOUND);
+    return FALSE;
+}

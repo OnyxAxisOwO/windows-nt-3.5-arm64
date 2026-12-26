@@ -259,7 +259,7 @@ Return Value:
 NTSTATUS
 LdrFindResource_U(
     IN PVOID DllHandle,
-    IN PULONG ResourceIdPath,
+    IN PULONG_PTR ResourceIdPath,
     IN ULONG ResourceIdPathLength,
     OUT PIMAGE_RESOURCE_DATA_ENTRY *ResourceDataEntry
     )
@@ -313,7 +313,7 @@ Return Value:
 NTSTATUS
 LdrFindResourceDirectory_U(
     IN PVOID DllHandle,
-    IN PULONG ResourceIdPath,
+    IN PULONG_PTR ResourceIdPath,
     IN ULONG ResourceIdPathLength,
     OUT PIMAGE_RESOURCE_DIRECTORY *ResourceDirectory
     )
@@ -364,9 +364,12 @@ Return Value:
 }
 
 
+#define  FIRSTAVAILABLE_LOCALEID   (0xFFFFFFFFUL & ~IMAGE_RESOURCE_NAME_IS_STRING)
+#define  LDR_IS_RES_NAME_STRING(x) (((ULONG_PTR)(x)) >= 0x10000ULL && ((ULONG_PTR)(x)) != (ULONG_PTR)FIRSTAVAILABLE_LOCALEID)
+
 LONG
 LdrpCompareResourceNames_U(
-    IN ULONG ResourceName,
+    IN ULONG_PTR ResourceName,
     IN PIMAGE_RESOURCE_DIRECTORY ResourceDirectory,
     IN PIMAGE_RESOURCE_DIRECTORY_ENTRY ResourceDirectoryEntry
     )
@@ -374,7 +377,7 @@ LdrpCompareResourceNames_U(
     LONG li;
     PIMAGE_RESOURCE_DIR_STRING_U ResourceNameString;
 
-    if (ResourceName & IMAGE_RESOURCE_NAME_IS_STRING) {
+    if (LDR_IS_RES_NAME_STRING(ResourceName)) {
         if (!(ResourceDirectoryEntry->Name & IMAGE_RESOURCE_NAME_IS_STRING)) {
             return( -1 );
             }
@@ -384,12 +387,12 @@ LdrpCompareResourceNames_U(
              (ResourceDirectoryEntry->Name & ~IMAGE_RESOURCE_NAME_IS_STRING)
             );
 
-        li = wcsncmp( (LPWSTR)(ResourceName & ~IMAGE_RESOURCE_NAME_IS_STRING),
+        li = wcsncmp( (LPWSTR)ResourceName,
 		      ResourceNameString->NameString,
 		      ResourceNameString->Length
 		    );
 
-        if (!li && wcslen((PWSTR)(ResourceName & ~IMAGE_RESOURCE_NAME_IS_STRING)) !=
+        if (!li && wcslen((PWSTR)ResourceName) !=
                           ResourceNameString->Length) {
 	    return( 1 );
 	    }
@@ -401,17 +404,15 @@ LdrpCompareResourceNames_U(
             return( 1 );
             }
 
-        return( ResourceName - ResourceDirectoryEntry->Name );
+        return( (LONG)((LONG_PTR)ResourceName - (LONG_PTR)ResourceDirectoryEntry->Name) );
         }
 }
 
 
-#define  FIRSTAVAILABLE_LOCALEID   (0xFFFFFFFF & ~IMAGE_RESOURCE_NAME_IS_STRING)
-
 NTSTATUS
 LdrpSearchResourceSection_U(
     IN PVOID DllHandle,
-    IN PULONG ResourceIdPath,
+    IN PULONG_PTR ResourceIdPath,
     IN ULONG ResourceIdPathLength,
     IN BOOLEAN FindDirectoryEntry,
     OUT PVOID *ResourceDirectoryOrData
@@ -464,9 +465,10 @@ Return Value:
     USHORT n, half;
     LONG dir;
     ULONG size;
-    ULONG ResourceIdRetry, RetryCount;
+    ULONG_PTR ResourceIdRetry;
+    ULONG RetryCount;
     LCID NewLocale, DefaultThreadLocale, DefaultSystemLocale;
-    PULONG IdPath = ResourceIdPath;
+    PULONG_PTR IdPath = ResourceIdPath;
     ULONG IdPathLength = ResourceIdPathLength;
     BOOLEAN fIsNeutral = FALSE;
     ULONG GivenLanguage;
@@ -639,14 +641,14 @@ TryNextLocale:
                 //
                 // Try this new locale.
                 //
-                ResourceIdRetry = (ULONG)NewLocale;
+                ResourceIdRetry = (ULONG_PTR)NewLocale;
                 ResourceIdPath = &ResourceIdRetry;
                 ResourceDirectory = LanguageResourceDirectory;
             }
 
             n = ResourceDirectory->NumberOfNamedEntries;
             ResourceDirEntLow = (PIMAGE_RESOURCE_DIRECTORY_ENTRY)(ResourceDirectory+1);
-            if (!(*ResourceIdPath & IMAGE_RESOURCE_NAME_IS_STRING)) {
+            if (!LDR_IS_RES_NAME_STRING(*ResourceIdPath)) {
                 ResourceDirEntLow += n;
                 n = ResourceDirectory->NumberOfIdEntries;
                 }

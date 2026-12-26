@@ -126,18 +126,27 @@ def main():
 
     # 1. CRYPT32.DLL (0x76700000)
     jobs.append(("CRYPT32.DLL", "0x76700000", os.path.join(compat_dir, "crypt32_compat.c"), [
-        "CertAddStoreToCollection", "CertCloseStore", "CertControlStore",
-        "CertEnumCertificatesInStore", "CertFindCertificateInStore",
-        "CertFreeCertificateContext", "CertGetEnhancedKeyUsage",
-        "CertOpenStore", "CertOpenSystemStoreW",
+        "CertAddCertificateContextToStore", "CertAddEncodedCertificateToStore",
+        "CertAddStoreToCollection", "CertCloseStore", "CertCompareCertificateName",
+        "CertControlStore", "CertEnumCertificatesInStore",
+        "CertFindCertificateInStore", "CertFindChainInStore",
+        "CertFreeCertificateContext", "CertGetCertificateContextProperty",
+        "CertGetEnhancedKeyUsage", "CertGetIntendedKeyUsage",
+        "CertGetNameStringA", "CertGetNameStringW",
+        "CertOpenStore", "CertOpenSystemStoreW", "CertVerifyTimeValidity",
+        "CryptAcquireCertificatePrivateKey", "CryptMsgClose", "CryptMsgGetParam",
         "CryptProtectData", "CryptUnprotectData",
-        "CryptProtectMemory", "CryptUnprotectMemory", "CryptStringToBinaryW",
+        "CryptProtectMemory", "CryptUnprotectMemory",
+        "CryptQueryObject", "CryptStringToBinaryW",
+        "CryptVerifyCertificateSignatureEx",
     ], [k32, nt], True))
 
-    # 2. SHLWAPI.DLL (0x76600000) — includes exact ordinals @12 (SHCreateMemStream) & @219 (QISearch)
+    # 2. SHLWAPI.DLL (0x76600000) — includes exact ordinals @12 (SHCreateMemStream), @219 (QISearch), @437 (IsOS)
     jobs.append(("SHLWAPI.DLL", "0x76600000", os.path.join(compat_dir, "shlwapi_compat.c"), [
         "SHCreateMemStream @12",
         "QISearch @219",
+        "IsOS @437",
+        "AssocQueryStringW",
         "PathAppendW", "PathCombineW", "PathFileExistsA", "PathFileExistsW",
         "PathFindExtensionA", "PathFindExtensionW", "PathFindFileNameA", "PathFindFileNameW",
         "PathIsRelativeW", "PathMatchSpecW", "PathRemoveExtensionA", "PathRemoveExtensionW",
@@ -149,13 +158,13 @@ def main():
         "CLSIDFromString", "CoCreateFreeThreadedMarshaler", "CoCreateGuid",
         "CoCreateInstance", "CoGetInterfaceAndReleaseStream", "CoIncrementMTAUsage",
         "CoInitialize", "CoInitializeEx", "CoMarshalInterThreadInterfaceInStream",
-        "CoRegisterInitializeSpy", "CoRevokeInitializeSpy",
+        "CoRegisterInitializeSpy", "CoRevokeInitializeSpy", "CoSetProxyBlanket",
         "CoTaskMemAlloc", "CoTaskMemFree", "CoTaskMemRealloc", "CoUninitialize",
         "CreateILockBytesOnHGlobal", "CreateStreamOnHGlobal", "DoDragDrop",
         "GetHGlobalFromILockBytes", "GetHGlobalFromStream", "OleDuplicateData",
         "OleInitialize", "OleUninitialize", "PropVariantClear", "PropVariantCopy",
         "RegisterDragDrop", "ReleaseStgMedium", "RevokeDragDrop",
-        "RoGetAgileReference", "StgCreateDocfileOnILockBytes",
+        "RoGetAgileReference", "StgCreateDocfileOnILockBytes", "StringFromCLSID",
     ], [k32, adv, nt], True))
 
     # 4. OLEAUT32.DLL (0x76400000) — pinned exact Microsoft Windows export ordinals
@@ -176,8 +185,11 @@ def main():
         "SafeArrayGetElement @25",
         "SafeArrayPutElement @26",
         "OleAutStub77 @77",
+        "SysStringByteLen @149",
+        "SysAllocStringByteLen @150",
         "LoadTypeLib @161",
         "OleAutStub162 @162",
+        "VariantTimeToSystemTime @185",
         "VarUI4FromStr @277",
         "OleAutStub314 @314",
         "SafeArrayCreateVector @411",
@@ -191,11 +203,12 @@ def main():
         "ImmSetCompositionFontW": "0", "ImmNotifyIME": "0", "ImmGetProperty": "0",
         "ImmGetDefaultIMEWnd": "0", "ImmGetOpenStatus": "0", "ImmSetOpenStatus": "0",
         "ImmGetConversionStatus": "0", "ImmCreateContext": "0", "ImmDestroyContext": "1",
+        "ImmGetIMEFileNameW": "0",
     }), [
         "ImmAssociateContext", "ImmAssociateContextEx", "ImmCreateContext",
         "ImmDestroyContext", "ImmGetCompositionStringW", "ImmGetContext",
-        "ImmGetConversionStatus", "ImmGetDefaultIMEWnd", "ImmGetOpenStatus",
-        "ImmGetProperty", "ImmNotifyIME", "ImmReleaseContext",
+        "ImmGetConversionStatus", "ImmGetDefaultIMEWnd", "ImmGetIMEFileNameW",
+        "ImmGetOpenStatus", "ImmGetProperty", "ImmNotifyIME", "ImmReleaseContext",
         "ImmSetCandidateWindow", "ImmSetCompositionFontW", "ImmSetCompositionWindow",
         "ImmSetOpenStatus",
     ], [k32], False))
@@ -306,10 +319,18 @@ LONG WINAPI DeriveAppContainerSidFromAppContainerName(PCWSTR name, PSID *ppsid) 
     (void)name; if (ppsid) *ppsid = NULL;
     return (LONG)0x80004001L;
 }
+HANDLE WINAPI EnterCriticalPolicySection(BOOL bMachine) { (void)bMachine; return (HANDLE)1; }
+BOOL WINAPI LeaveCriticalPolicySection(HANDLE hSection) { (void)hSection; return TRUE; }
+BOOL WINAPI GetProfileType(DWORD *dwFlags) { if (dwFlags) *dwFlags = 0; return TRUE; }
+BOOL WINAPI RegisterGPNotification(HANDLE hEvent, BOOL bMachine) { (void)hEvent; (void)bMachine; return TRUE; }
+BOOL WINAPI UnregisterGPNotification(HANDLE hEvent) { (void)hEvent; return TRUE; }
 """
     jobs.append(("USERENV.DLL", "0x75E00000", userenv_c, [
         "CreateEnvironmentBlock", "DeriveAppContainerSidFromAppContainerName",
-        "DestroyEnvironmentBlock", "GetUserProfileDirectoryW",
+        "DestroyEnvironmentBlock", "EnterCriticalPolicySection",
+        "GetProfileType", "GetUserProfileDirectoryW",
+        "LeaveCriticalPolicySection", "RegisterGPNotification",
+        "UnregisterGPNotification",
     ], [k32], False))
 
     # 11. WINHTTP.DLL (0x75D00000) — reports direct internet connection (no proxy/PAC)
@@ -337,10 +358,41 @@ BOOL WINAPI WinHttpGetProxyForUrl(PVOID h, LPCWSTR url, PVOID opt, PVOID info) {
     SetLastError(12180); /* ERROR_WINHTTP_AUTODETECTION_FAILED */
     return FALSE;
 }
+DWORD WINAPI WinHttpCreateProxyResolver(PVOID hSession, PVOID *phResolver) {
+    (void)hSession; if (phResolver) *phResolver = NULL;
+    return ERROR_NOT_SUPPORTED;
+}
+VOID WINAPI WinHttpFreeProxyResult(PVOID pProxyResult) { (void)pProxyResult; }
+DWORD WINAPI WinHttpGetProxyForUrlEx(PVOID hResolver, LPCWSTR pcwszUrl, PVOID pAutoProxyOptions, ULONG_PTR pContext) {
+    (void)hResolver; (void)pcwszUrl; (void)pAutoProxyOptions; (void)pContext;
+    return 12180;
+}
+DWORD WINAPI WinHttpGetProxyResult(PVOID hResolver, PVOID pProxyResult) {
+    (void)hResolver; (void)pProxyResult;
+    return 12180;
+}
+PVOID WINAPI WinHttpSetStatusCallback(PVOID hInternet, PVOID lpfnInternetCallback, DWORD dwNotificationFlags, ULONG_PTR dwReserved) {
+    (void)hInternet; (void)lpfnInternetCallback; (void)dwNotificationFlags; (void)dwReserved;
+    return NULL;
+}
+BOOL WINAPI WinHttpAddRequestHeaders(PVOID h, LPCWSTR hdr, DWORD len, DWORD mod) { (void)h; (void)hdr; (void)len; (void)mod; return FALSE; }
+PVOID WINAPI WinHttpConnect(PVOID h, LPCWSTR srv, WORD port, DWORD res) { (void)h; (void)srv; (void)port; (void)res; SetLastError(ERROR_NOT_SUPPORTED); return NULL; }
+BOOL WINAPI WinHttpCrackUrl(LPCWSTR url, DWORD len, DWORD fl, PVOID comp) { (void)url; (void)len; (void)fl; (void)comp; SetLastError(ERROR_NOT_SUPPORTED); return FALSE; }
+PVOID WINAPI WinHttpOpenRequest(PVOID h, LPCWSTR v, LPCWSTR o, LPCWSTR ver, LPCWSTR ref, LPCWSTR *acc, DWORD fl) { (void)h; (void)v; (void)o; (void)ver; (void)ref; (void)acc; (void)fl; SetLastError(ERROR_NOT_SUPPORTED); return NULL; }
+BOOL WINAPI WinHttpQueryHeaders(PVOID h, DWORD lvl, LPCWSTR nm, PVOID buf, LPDWORD sz, LPDWORD idx) { (void)h; (void)lvl; (void)nm; (void)buf; (void)sz; (void)idx; return FALSE; }
+BOOL WINAPI WinHttpReadData(PVOID h, PVOID buf, DWORD toRead, LPDWORD didRead) { (void)h; (void)buf; (void)toRead; if (didRead) *didRead = 0; return FALSE; }
+BOOL WINAPI WinHttpReceiveResponse(PVOID h, PVOID res) { (void)h; (void)res; return FALSE; }
+BOOL WINAPI WinHttpSendRequest(PVOID h, LPCWSTR hdr, DWORD hlen, PVOID opt, DWORD olen, DWORD tot, ULONG_PTR ctx) { (void)h; (void)hdr; (void)hlen; (void)opt; (void)olen; (void)tot; (void)ctx; return FALSE; }
+BOOL WINAPI WinHttpWriteData(PVOID h, LPCVOID buf, DWORD toWrite, LPDWORD didWrite) { (void)h; (void)buf; (void)toWrite; if (didWrite) *didWrite = 0; return FALSE; }
 """
     jobs.append(("WINHTTP.DLL", "0x75D00000", winhttp_c, [
-        "WinHttpCloseHandle", "WinHttpGetIEProxyConfigForCurrentUser",
-        "WinHttpGetProxyForUrl", "WinHttpOpen", "WinHttpSetTimeouts",
+        "WinHttpAddRequestHeaders", "WinHttpCloseHandle", "WinHttpConnect",
+        "WinHttpCrackUrl", "WinHttpCreateProxyResolver", "WinHttpFreeProxyResult",
+        "WinHttpGetIEProxyConfigForCurrentUser", "WinHttpGetProxyForUrl",
+        "WinHttpGetProxyForUrlEx", "WinHttpGetProxyResult", "WinHttpOpen",
+        "WinHttpOpenRequest", "WinHttpQueryHeaders", "WinHttpReadData",
+        "WinHttpReceiveResponse", "WinHttpSendRequest", "WinHttpSetStatusCallback",
+        "WinHttpSetTimeouts", "WinHttpWriteData",
     ], [k32], False))
 
     # 12. WININET.DLL (0x75C00000)
@@ -357,14 +409,20 @@ BOOL WINAPI InternetGetConnectedState(LPDWORD lpdwFlags, DWORD dwReserved) {
 }
 PVOID WINAPI InternetOpenW(LPCWSTR a, DWORD b, LPCWSTR c, LPCWSTR d, DWORD e) { (void)a; (void)b; (void)c; (void)d; (void)e; return (PVOID)1; }
 BOOL WINAPI InternetCloseHandle(PVOID h) { (void)h; return TRUE; }
+BOOL WINAPI GetUrlCacheEntryInfoExW(LPCWSTR url, PVOID info, LPDWORD sz, LPWSTR res1, LPDWORD res2, LPVOID res3, DWORD fl) {
+    (void)url; (void)info; (void)sz; (void)res1; (void)res2; (void)res3; (void)fl;
+    SetLastError(ERROR_FILE_NOT_FOUND);
+    return FALSE;
+}
 """
     jobs.append(("WININET.DLL", "0x75C00000", wininet_c, [
-        "InternetCloseHandle", "InternetGetConnectedState", "InternetOpenW",
+        "GetUrlCacheEntryInfoExW", "InternetCloseHandle",
+        "InternetGetConnectedState", "InternetOpenW",
     ], [k32], False))
 
-    # 13..41: Additional Chromium oracle delayload & ApiSet DLLs (0x75280000..0x75B80000, 256 KB spacing)
+    # 13..41: Additional Chromium oracle delayload & ApiSet DLLs (0x75100000..0x75B80000, 256 KB spacing)
     # 13. SECUR32.DLL (0x75B80000)
-    jobs.append(("SECUR32.DLL", "0x75B80000", make_stub_c({
+    secur32_c = make_stub_c({
         "AcquireCredentialsHandleW": "(LONG)0x80090305L",
         "DeleteSecurityContext": "0",
         "FreeContextBuffer": "0",
@@ -372,10 +430,27 @@ BOOL WINAPI InternetCloseHandle(PVOID h) { (void)h; return TRUE; }
         "InitializeSecurityContextW": "(LONG)0x80090305L",
         "QueryContextAttributesW": "(LONG)0x80090302L",
         "QuerySecurityPackageInfoW": "(LONG)0x80090305L",
-    }), [
+        "LsaConnectUntrusted": "(LONG)0xC0000002L",
+        "LsaDeregisterLogonProcess": "0",
+        "LsaFreeReturnBuffer": "0",
+        "LsaLogonUser": "(LONG)0xC0000002L",
+    }, """
+BOOL WINAPI GetUserNameExW(int NameFormat, LPWSTR lpNameBuffer, PULONG nSize) {
+    (void)NameFormat;
+    static const WCHAR kUser[] = L"Administrator";
+    ULONG need = 14;
+    if (!nSize) { SetLastError(ERROR_INVALID_PARAMETER); return FALSE; }
+    if (!lpNameBuffer || *nSize < need) { *nSize = need; SetLastError(ERROR_MORE_DATA); return FALSE; }
+    for (ULONG i = 0; i < need; i++) lpNameBuffer[i] = kUser[i];
+    *nSize = need - 1;
+    return TRUE;
+}
+""")
+    jobs.append(("SECUR32.DLL", "0x75B80000", secur32_c, [
         "AcquireCredentialsHandleW", "DeleteSecurityContext", "FreeContextBuffer",
-        "FreeCredentialsHandle", "InitializeSecurityContextW",
-        "QueryContextAttributesW", "QuerySecurityPackageInfoW",
+        "FreeCredentialsHandle", "GetUserNameExW", "InitializeSecurityContextW",
+        "LsaConnectUntrusted", "LsaDeregisterLogonProcess", "LsaFreeReturnBuffer",
+        "LsaLogonUser", "QueryContextAttributesW", "QuerySecurityPackageInfoW",
     ], [k32], False))
 
     # 14. POWRPROF.DLL (0x75B40000)
@@ -393,9 +468,24 @@ LONG WINAPI CallNtPowerInformation(DWORD info, PVOID inBuf, ULONG inLen, PVOID o
 DWORD WINAPI PowerDeterminePlatformRoleEx(ULONG Version) { (void)Version; return 1; /* PlatformRoleDesktop */ }
 DWORD WINAPI PowerRegisterSuspendResumeNotification(DWORD f, HANDLE r, PVOID *h) { (void)f; (void)r; if (h) *h = (PVOID)1; return 0; }
 DWORD WINAPI PowerUnregisterSuspendResumeNotification(PVOID h) { (void)h; return 0; }
+DWORD WINAPI PowerGetActiveScheme(HKEY UserRootPowerKey, PVOID *ActivePolicyGuid) {
+    (void)UserRootPowerKey; if (ActivePolicyGuid) *ActivePolicyGuid = NULL;
+    return ERROR_NOT_SUPPORTED;
+}
+DWORD WINAPI PowerReadACValue(HKEY RootPowerKey, LPCVOID SchemeGuid, LPCVOID SubGroupOfPowerSettingsGuid, LPCVOID PowerSettingGuid, PULONG Type, LPBYTE Buffer, LPDWORD BufferSize) {
+    (void)RootPowerKey; (void)SchemeGuid; (void)SubGroupOfPowerSettingsGuid; (void)PowerSettingGuid;
+    (void)Type; (void)Buffer; (void)BufferSize;
+    return ERROR_NOT_SUPPORTED;
+}
+DWORD WINAPI PowerReadDCValue(HKEY RootPowerKey, LPCVOID SchemeGuid, LPCVOID SubGroupOfPowerSettingsGuid, LPCVOID PowerSettingGuid, PULONG Type, LPBYTE Buffer, LPDWORD BufferSize) {
+    (void)RootPowerKey; (void)SchemeGuid; (void)SubGroupOfPowerSettingsGuid; (void)PowerSettingGuid;
+    (void)Type; (void)Buffer; (void)BufferSize;
+    return ERROR_NOT_SUPPORTED;
+}
 """
     jobs.append(("POWRPROF.DLL", "0x75B40000", powr_c, [
         "CallNtPowerInformation", "PowerDeterminePlatformRoleEx",
+        "PowerGetActiveScheme", "PowerReadACValue", "PowerReadDCValue",
         "PowerRegisterSuspendResumeNotification", "PowerUnregisterSuspendResumeNotification",
     ], [k32], False))
 
@@ -423,9 +513,14 @@ BOOL WINAPI WTSUnRegisterSessionNotification(HWND hWnd) { (void)hWnd; return TRU
 
     # 16. PROPSYS.DLL (0x75AC0000)
     jobs.append(("PROPSYS.DLL", "0x75AC0000", make_stub_c({
+        "InitPropVariantFromCLSID": "(LONG)0x80004001L",
         "PSCreateMemoryPropertyStore": "(LONG)0x80004001L",
+        "PSGetPropertyKeyFromName": "(LONG)0x80004001L",
         "VariantCompare": "0",
-    }), ["PSCreateMemoryPropertyStore", "VariantCompare"], [k32], False))
+    }), [
+        "InitPropVariantFromCLSID", "PSCreateMemoryPropertyStore",
+        "PSGetPropertyKeyFromName", "VariantCompare",
+    ], [k32], False))
 
     # 17. SETUPAPI.DLL (0x75A80000)
     jobs.append(("SETUPAPI.DLL", "0x75A80000", make_stub_c({
@@ -450,30 +545,46 @@ BOOL WINAPI WTSUnRegisterSessionNotification(HWND hWnd) { (void)hWnd; return TRU
     # 18. CFGMGR32.DLL (0x75A40000)
     jobs.append(("CFGMGR32.DLL", "0x75A40000", make_stub_c({
         "CM_Get_DevNode_PropertyW": "13", # CR_NO_SUCH_DEVNODE
+        "CM_Get_Device_IDW": "13",
         "CM_Get_Parent": "13",
         "CM_Locate_DevNodeW": "13",
-    }), ["CM_Get_DevNode_PropertyW", "CM_Get_Parent", "CM_Locate_DevNodeW"], [k32], False))
+    }), ["CM_Get_DevNode_PropertyW", "CM_Get_Device_IDW", "CM_Get_Parent", "CM_Locate_DevNodeW"], [k32], False))
 
     # 19. WINTRUST.DLL (0x75A00000)
     jobs.append(("WINTRUST.DLL", "0x75A00000", make_stub_c({
+        "CryptCATAdminAcquireContext": "0",
+        "CryptCATAdminCalcHashFromFileHandle": "0",
+        "CryptCATAdminEnumCatalogFromHash": "0",
+        "CryptCATAdminReleaseCatalogContext": "1",
+        "CryptCATAdminReleaseContext": "1",
+        "CryptCATCatalogInfoFromContext": "0",
         "WinVerifyTrust": "(LONG)0x800B0100L",
         "WTHelperProvDataFromStateData": "0",
+        "WTHelperGetProvCertFromChain": "0",
         "WTHelperGetProvSignerFromChain": "0",
-    }), ["WTHelperGetProvSignerFromChain", "WTHelperProvDataFromStateData", "WinVerifyTrust"], [k32], False))
+    }), [
+        "CryptCATAdminAcquireContext", "CryptCATAdminCalcHashFromFileHandle",
+        "CryptCATAdminEnumCatalogFromHash", "CryptCATAdminReleaseCatalogContext",
+        "CryptCATAdminReleaseContext", "CryptCATCatalogInfoFromContext",
+        "WTHelperGetProvCertFromChain", "WTHelperGetProvSignerFromChain",
+        "WTHelperProvDataFromStateData", "WinVerifyTrust",
+    ], [k32], False))
 
     # 20. NCRYPT.DLL (0x759C0000)
     jobs.append(("NCRYPT.DLL", "0x759C0000", make_stub_c({
         fn: "(LONG)0x80090029L" for fn in [
-            "NCryptCreateClaim", "NCryptCreatePersistedKey", "NCryptExportKey",
-            "NCryptFinalizeKey", "NCryptFreeObject", "NCryptGetProperty",
-            "NCryptImportKey", "NCryptIsAlgSupported", "NCryptOpenKey",
-            "NCryptOpenStorageProvider", "NCryptSetProperty", "NCryptSignHash",
+            "NCryptCreateClaim", "NCryptCreatePersistedKey", "NCryptDeleteKey",
+            "NCryptExportKey", "NCryptFinalizeKey", "NCryptFreeObject",
+            "NCryptGetProperty", "NCryptImportKey", "NCryptIsAlgSupported",
+            "NCryptOpenKey", "NCryptOpenStorageProvider", "NCryptSetProperty",
+            "NCryptSignHash",
         ]
     }), [
-        "NCryptCreateClaim", "NCryptCreatePersistedKey", "NCryptExportKey",
-        "NCryptFinalizeKey", "NCryptFreeObject", "NCryptGetProperty",
-        "NCryptImportKey", "NCryptIsAlgSupported", "NCryptOpenKey",
-        "NCryptOpenStorageProvider", "NCryptSetProperty", "NCryptSignHash",
+        "NCryptCreateClaim", "NCryptCreatePersistedKey", "NCryptDeleteKey",
+        "NCryptExportKey", "NCryptFinalizeKey", "NCryptFreeObject",
+        "NCryptGetProperty", "NCryptImportKey", "NCryptIsAlgSupported",
+        "NCryptOpenKey", "NCryptOpenStorageProvider", "NCryptSetProperty",
+        "NCryptSignHash",
     ], [k32], False))
 
     # 21. DWRITE.DLL (0x75980000)
@@ -604,7 +715,8 @@ DWORD WINAPI DhcpRequestParams(DWORD fl, LPVOID res, LPWSTR adap, PVOID cls, PVO
     # 38. WEVTAPI.DLL (0x75540000)
     jobs.append(("WEVTAPI.DLL", "0x75540000", make_stub_c({
         "EvtClose": "1", "EvtCreateRenderContext": "0",
-    }), ["EvtClose", "EvtCreateRenderContext"], [k32], False))
+        "EvtNext": "0", "EvtQuery": "0", "EvtRender": "0",
+    }), ["EvtClose", "EvtCreateRenderContext", "EvtNext", "EvtQuery", "EvtRender"], [k32], False))
 
     # 39. WINUSB.DLL (0x75500000)
     winusb_syms = [
@@ -766,6 +878,41 @@ LPCWSTR WINAPI WindowsGetStringRawBuffer(PVOID str, UINT *len) {
     jobs.append(("FONTSUB.DLL", "0x75240000", make_stub_c({
         "CreateFontPackage": "1",
     }), ["CreateFontPackage"], [k32], False))
+
+    # 51. API-MS-WIN-POWER-SETTING-L1-1-0.DLL (0x75200000) — forwards to POWRPROF.DLL
+    jobs.append(("API-MS-WIN-POWER-SETTING-L1-1-0.DLL", "0x75200000", empty_dll_c, [
+        "PowerGetActiveScheme = POWRPROF.PowerGetActiveScheme",
+        "PowerReadACValue = POWRPROF.PowerReadACValue",
+        "PowerReadDCValue = POWRPROF.PowerReadDCValue",
+    ], [k32], False))
+
+    # 52. CREDUI.DLL (0x751C0000)
+    jobs.append(("CREDUI.DLL", "0x751C0000", make_stub_c({
+        "CredUIPromptForWindowsCredentialsW": "1223", # ERROR_CANCELLED
+    }), ["CredUIPromptForWindowsCredentialsW"], [k32], False))
+
+    # 53. CRYPTUI.DLL (0x75180000)
+    jobs.append(("CRYPTUI.DLL", "0x75180000", make_stub_c({
+        "CryptUIDlgCertMgr": "0",
+        "CryptUIDlgViewCertificateW": "0",
+    }), ["CryptUIDlgCertMgr", "CryptUIDlgViewCertificateW"], [k32], False))
+
+    # 54. ESENT.DLL (0x75140000) — IE/Edge legacy bookmark importer (delayload)
+    esent_syms = [
+        "JetAttachDatabase2W", "JetBeginSessionW", "JetCloseTable",
+        "JetCreateInstanceW", "JetGetSystemParameterW", "JetGetTableColumnInfoW",
+        "JetInit", "JetMove", "JetOpenDatabaseW", "JetOpenTableW",
+        "JetRetrieveColumn", "JetSetSystemParameterW", "JetTerm",
+    ]
+    esent_map = {s: ("0" if s == "JetTerm" else "(LONG)-1000") for s in esent_syms}
+    jobs.append(("ESENT.DLL", "0x75140000", make_stub_c(esent_map), esent_syms, [k32], False))
+
+    # 55. NDFAPI.DLL (0x75100000) — Windows Network Diagnostics Framework (delayload)
+    jobs.append(("NDFAPI.DLL", "0x75100000", make_stub_c({
+        "NdfCloseIncident": "0",
+        "NdfCreateWebIncident": "(LONG)0x80004001L",
+        "NdfExecuteDiagnosis": "(LONG)0x80004001L",
+    }), ["NdfCloseIncident", "NdfCreateWebIncident", "NdfExecuteDiagnosis"], [k32], False))
 
     print(f"=== Building {len(jobs)} Chromium Win32 Compat DLLs in {OUT} ===")
     failed = 0

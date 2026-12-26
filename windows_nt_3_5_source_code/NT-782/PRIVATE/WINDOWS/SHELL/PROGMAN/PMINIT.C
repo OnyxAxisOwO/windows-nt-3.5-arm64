@@ -1208,6 +1208,40 @@ VOID PASCAL LoadAllGroups()
                               0, FALSE, 0, defGroups[g].items[k].iconIndex,
                               NULL, NULL, 0);
             }
+            if (g == 2) {
+                /*
+                 * Add Chrome (or Chromium content_shell fallback) directly to the Main group
+                 * using the compact NT 3.5-compatible 32x32 256-color CHROME_ICON.DLL resource.
+                 */
+                TCHAR szT[64], szC[MAX_PATH], szI[MAX_PATH], szD[MAX_PATH];
+                if (GetFileAttributesW(L"C:\\CHROME\\chrome.exe") != 0xFFFFFFFF) {
+                    lstrcpy(szT, L"Chrome");
+                    lstrcpy(szC, L"C:\\CHROME\\chrome.exe");
+                    if (GetFileAttributesW(L"C:\\CHROME\\CHROME_ICON.DLL") != 0xFFFFFFFF) {
+                        lstrcpy(szI, L"C:\\CHROME\\CHROME_ICON.DLL");
+                    } else if (GetFileAttributesW(L"C:\\NT\\SYSTEM32\\CHROME_ICON.DLL") != 0xFFFFFFFF) {
+                        lstrcpy(szI, L"C:\\NT\\SYSTEM32\\CHROME_ICON.DLL");
+                    } else {
+                        lstrcpy(szI, L"C:\\CHROME\\chrome.exe");
+                    }
+                    lstrcpy(szD, L"C:\\CHROME");
+                    CreateNewItem(hwndGrp, szT, szC, szI, szD,
+                                  0, FALSE, 0, 0, NULL, NULL, 0);
+                } else if (GetFileAttributesW(L"C:\\CHROMIUM\\content_shell.exe") != 0xFFFFFFFF) {
+                    lstrcpy(szT, L"Chromium");
+                    lstrcpy(szC, L"C:\\CHROMIUM\\content_shell.exe");
+                    if (GetFileAttributesW(L"C:\\CHROMIUM\\CHROME_ICON.DLL") != 0xFFFFFFFF) {
+                        lstrcpy(szI, L"C:\\CHROMIUM\\CHROME_ICON.DLL");
+                    } else if (GetFileAttributesW(L"C:\\NT\\SYSTEM32\\CHROME_ICON.DLL") != 0xFFFFFFFF) {
+                        lstrcpy(szI, L"C:\\NT\\SYSTEM32\\CHROME_ICON.DLL");
+                    } else {
+                        lstrcpy(szI, L"C:\\CHROMIUM\\content_shell.exe");
+                    }
+                    lstrcpy(szD, L"C:\\CHROMIUM");
+                    CreateNewItem(hwndGrp, szT, szC, szI, szD,
+                                  0, FALSE, 0, 0, NULL, NULL, 0);
+                }
+            }
             MoveWindow(hwndGrp, defGroups[g].x, defGroups[g].y,
                        defGroups[g].cx, defGroups[g].cy, TRUE);
             ArrangeItems(hwndGrp);

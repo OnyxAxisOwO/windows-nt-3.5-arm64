@@ -150,14 +150,14 @@ PWND xxxCreateWindowExWOW(
     /*
      * Make sure we can get the window class.
      */
-    if (HIWORD(lpszClass) != 0)
+    if ((ULONG_PTR)lpszClass > 0xFFFFULL)
         atomT = FindAtomW(lpszClass);
     else
         atomT = LOWORD(lpszClass);
 
     if (atomT == 0) {
 CantFindClassMessageAndFail:
-        if (HIWORD(lpszClass) != 0) {
+        if ((ULONG_PTR)lpszClass > 0xFFFFULL) {
             SRIP1(RIP_ERROR, "Couldn't find class %ws", lpszClass);
         } else {
             SRIP1(RIP_ERROR, "Couldn't find class %lx", lpszClass);
@@ -772,7 +772,7 @@ MemError:
 
 #ifdef DEBUG
         KdPrint(("CreateWindow() failed!  "));
-        if (HIWORD(lpszClass) == 0) {
+        if ((ULONG_PTR)lpszClass <= 0xFFFFULL) {
             KdPrint(("Class = 0x%x. ", LOWORD(lpszClass)));
         } else {
             KdPrint(("Class = \"%ws\". ", lpszClass));

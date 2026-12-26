@@ -261,14 +261,12 @@ HWND CsCreateWindowEx(
     LPDWORD pWOW)
 {
     /*
-     * To be compatible with Chicago, we test the validity of
-     * the ExStyle bits and fail if any invalid bits are found.
-     * And for backward compatibilty with NT apps, we only fail for
-     * new apps (post NT 3.1).
+     * Strip internal reserved WS_EX_ANSICREATOR bit if passed by caller.
+     * Modern Win2000/XP/Win8+ apps (subsystem >= 4.0) pass extended styles
+     * such as WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOREDIRECTIONBITMAP,
+     * WS_EX_NOACTIVATE, etc.; accept them instead of failing CreateWindowEx.
      */
-    if ((dwExStyle & ~WS_EX_VALID40) && (GETEXPWINVER(hModule) >= VER40) ) {
-        MSGERROR();
-    }
+    dwExStyle &= ~WS_EX_ANSICREATOR;
 
     {
     BEGINSEND(CSCREATEWINDOWEX)

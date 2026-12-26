@@ -184,7 +184,7 @@ USER32_COMPAT_EXPORTS = [
     "GetDisplayConfigBufferSizes", "GetDpiForSystem", "GetDpiForWindow",
     "GetGUIThreadInfo", "GetGuiResources", "GetLastInputInfo",
     "GetLayeredWindowAttributes", "GetMenuInfo", "GetMonitorInfoA",
-    "GetMonitorInfoW", "GetPointerDevices", "GetPointerInfo",
+    "GetMonitorInfoW", "GetPointerDevice", "GetPointerDevices", "GetPointerInfo",
     "GetPointerPenInfo", "GetPointerType", "GetRawInputData",
     "GetRawInputDeviceInfoW", "GetRawInputDeviceList",
     "GetSystemMetricsForDpi", "GetThreadDpiAwarenessContext",
@@ -195,6 +195,7 @@ USER32_COMPAT_EXPORTS = [
     "MonitorFromWindow", "MsgWaitForMultipleObjectsEx", "NotifyWinEvent",
     "PrintWindow", "QueryDisplayConfig", "RealGetWindowClassA",
     "RealGetWindowClassW", "RegisterDeviceNotificationW",
+    "RegisterPointerDeviceNotifications",
     "RegisterPowerSettingNotification", "RegisterRawInputDevices",
     "RegisterSuspendResumeNotification", "RegisterTouchWindow",
     "RemoveClipboardFormatListener", "SendInput", "SetClassLongPtrA",
@@ -208,13 +209,23 @@ USER32_COMPAT_EXPORTS = [
 ]
 
 SHELL32_COMPAT_EXPORTS = [
-    "ExtractIconExW", "ILFree", "SHChangeNotify",
+    "ExtractIconExW",
+    "SHChangeNotifyRegister @2",
+    "SHChangeNotifyDeregister @4",
+    "ILFree @155",
+    "ILCreateFromPathW @190",
+    "SHAppBarMessage", "SHChangeNotify",
+    "SHCreateAssociationRegistration",
     "SHCreateItemFromParsingName", "SHFileOperationW", "SHGetDesktopFolder",
     "SHGetFileInfoW", "SHGetFolderPathA", "SHGetFolderPathW",
-    "SHGetKnownFolderPath", "SHGetPathFromIDListA", "SHGetPathFromIDListW",
+    "SHGetKnownFolderPath", "SHGetMalloc",
+    "SHGetPathFromIDListA", "SHGetPathFromIDListW",
+    "SHGetPropertyStoreForWindow",
     "SHGetSpecialFolderLocation", "SHGetSpecialFolderPathA",
     "SHGetSpecialFolderPathW", "SHGetStockIconInfo",
+    "SHOpenFolderAndSelectItems", "SHQueryUserNotificationState",
     "SetCurrentProcessExplicitAppUserModelID", "ShellExecuteExW",
+    "Shell_NotifyIconW",
     "IsUserAnAdmin @680",
 ]
 
@@ -1734,6 +1745,23 @@ def build_clipbrd(compile_only=False):
     return ok
 
 
+def build_chrome_icon():
+    rc_src = os.path.join(PORT, "user_shell/chrome_icon.rc")
+    res_p = os.path.join(RES_OUT, "chrome_icon.res")
+    os.makedirs(RES_OUT, exist_ok=True)
+    if not compile_rc(rc_src, res_p, [os.path.join(PORT, "user_shell")], cwd=os.path.join(PORT, "user_shell")):
+        return False
+    dll = os.path.join(OUT, "CHROME_ICON.DLL")
+    ok = run([
+        LLD, "/machine:arm64", "/subsystem:windows", "/dll", "/nodefaultlib",
+        "/noentry", "/base:0x60400000", "/fixed:no",
+        f"/out:{dll}", res_p,
+    ], "link CHROME_ICON.DLL")
+    if ok:
+        print(f"Built CHROME_ICON.DLL ({os.path.getsize(dll)} bytes)")
+    return ok
+
+
 def build_ucharmap(compile_only=False):
     ok, winmain_obj, _ = build_wincrt_objs()
     if not ok:
@@ -1846,6 +1874,8 @@ def main():
         ok = build_clipbrd(compile_only=compile_only) and ok
     if run_all or "--ucharmap" in targets:
         ok = build_ucharmap(compile_only=compile_only) and ok
+    if run_all or "--chrome-icon" in targets:
+        ok = build_chrome_icon() and ok
 
     if not ok:
         sys.exit(1)

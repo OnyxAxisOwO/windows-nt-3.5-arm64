@@ -49,6 +49,55 @@ UINT WINAPI SysStringLen(const WCHAR *pbstr) {
     return (*(const DWORD *)raw) / sizeof(WCHAR);
 }
 
+UINT WINAPI SysStringByteLen(const WCHAR *pbstr) {
+    if (!pbstr) return 0;
+    const BYTE *raw = (const BYTE *)pbstr - sizeof(DWORD);
+    return *(const DWORD *)raw;
+}
+
+WCHAR *WINAPI SysAllocStringByteLen(LPCSTR psz, UINT len) {
+    BYTE *raw = (BYTE *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(DWORD) + len + sizeof(WCHAR));
+    if (!raw) return NULL;
+    *(DWORD *)raw = len;
+    BYTE *bstr = raw + sizeof(DWORD);
+    if (psz && len > 0) {
+        for (UINT i = 0; i < len; i++) bstr[i] = (BYTE)psz[i];
+    }
+    bstr[len] = 0;
+    bstr[len + 1] = 0;
+    return (WCHAR *)bstr;
+}
+
+INT WINAPI VariantTimeToSystemTime(double vtime, SYSTEMTIME *lpSystemTime) {
+    if (!lpSystemTime) return 0;
+    /* OLE Automation DATE epoch: 1899-12-30 00:00:00 */
+    long long whole_days = (long long)vtime;
+    double frac = vtime - (double)whole_days;
+    if (frac < 0.0) frac = -frac;
+    long long total_sec = (long long)(frac * 86400.0 + 0.5);
+    if (total_sec >= 86400) total_sec = 86399;
+    /* Days since 1970-01-01 (25569 days after 1899-12-30) */
+    long long z = whole_days - 25569 + 719468;
+    long long era = (z >= 0 ? z : z - 146096) / 146097;
+    long long doe = z - era * 146097;
+    long long yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    long long y = yoe + era * 400;
+    long long doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    long long mp = (5 * doy + 2) / 153;
+    long long d = doy - (153 * mp + 2) / 5 + 1;
+    long long m = mp + (mp < 10 ? 3 : -9);
+    y += (m <= 2);
+    lpSystemTime->wYear = (WORD)y;
+    lpSystemTime->wMonth = (WORD)m;
+    lpSystemTime->wDay = (WORD)d;
+    lpSystemTime->wDayOfWeek = (WORD)((whole_days + 6) % 7);
+    lpSystemTime->wHour = (WORD)(total_sec / 3600);
+    lpSystemTime->wMinute = (WORD)((total_sec % 3600) / 60);
+    lpSystemTime->wSecond = (WORD)(total_sec % 60);
+    lpSystemTime->wMilliseconds = 0;
+    return 1;
+}
+
 typedef struct _OA_VARIANT {
     WORD vt;
     WORD r1, r2, r3;

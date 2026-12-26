@@ -339,3 +339,25 @@ PVOID WINAPI SHCreateMemStream(const BYTE *pInit, UINT cbInit) {
     }
     return s;
 }
+
+LONG WINAPI AssocQueryStringW(DWORD flags, DWORD str, LPCWSTR pszAssoc, LPCWSTR pszExtra, LPWSTR pszOut, DWORD *pcchOut) {
+    (void)flags; (void)str; (void)pszAssoc; (void)pszExtra; (void)pszOut;
+    if (pcchOut) *pcchOut = 0;
+    return (LONG)0x80070483L; /* HRESULT_FROM_WIN32(ERROR_NO_ASSOCIATION) */
+}
+
+/* Ordinal @437: IsOS */
+BOOL WINAPI IsOS(DWORD dwOS) {
+    switch (dwOS) {
+        case 2:  /* OS_NT */
+        case 5:  /* OS_NT4ORGREATER */
+        case 19: /* OS_WIN2000ORGREATER */
+        case 20: /* OS_WIN2000PRO */
+        case 29: /* OS_ANYSERVER -> FALSE below; wait 29 is OS_ANYSERVER! */
+            return (dwOS != 29) ? TRUE : FALSE;
+        case 28: /* OS_DOMAINMEMBER */
+            return FALSE;
+        default:
+            return FALSE;
+    }
+}

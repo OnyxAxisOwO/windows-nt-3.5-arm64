@@ -2666,6 +2666,18 @@ HANDLE WINAPI WSAAsyncGetServByName(HWND hWnd, UINT wMsg, const CHAR *name, cons
     return NULL;
 }
 
+INT WINAPI WSCEnumProtocols(LPINT lpiProtocols, PVOID lpProtocolBuffer, LPDWORD lpdwBufferLength, LPINT lpErrno) {
+    (void)lpiProtocols; (void)lpProtocolBuffer; (void)lpdwBufferLength;
+    if (lpErrno) *lpErrno = 0;
+    return 0;
+}
+
+INT WINAPI WSCGetProviderPath(PVOID lpProviderId, LPWSTR lpszProviderDllPath, LPINT lpProviderDllPathLen, LPINT lpErrno) {
+    (void)lpProviderId; (void)lpszProviderDllPath; (void)lpProviderDllPathLen;
+    if (lpErrno) *lpErrno = 10022; /* WSAEINVAL */
+    return WS2_SOCKET_ERROR;
+}
+
 BOOL WINAPI DllMain(HINSTANCE hInst, DWORD reason, LPVOID reserved) {
     (void)hInst; (void)reason; (void)reserved;
     return TRUE;

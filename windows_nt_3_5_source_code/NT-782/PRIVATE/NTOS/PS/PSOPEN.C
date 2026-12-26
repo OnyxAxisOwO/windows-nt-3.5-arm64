@@ -133,6 +133,10 @@ Return Value:
         return STATUS_INVALID_PARAMETER_MIX;
         }
 
+    /* Map Vista+ PROCESS_QUERY/SET_LIMITED_INFORMATION to NT 3.5 equivalents */
+    if (DesiredAccess & 0x00001000UL) DesiredAccess = (DesiredAccess & ~0x00001000UL) | PROCESS_QUERY_INFORMATION;
+    if (DesiredAccess & 0x00002000UL) DesiredAccess = (DesiredAccess & ~0x00002000UL) | PROCESS_SET_INFORMATION;
+
     //
     // Create an AccessState here, because the caller may have
     // DebugPrivilege, which requires us to make special adjustments
@@ -386,6 +390,10 @@ Return Value:
     if ( ObjectNamePresent && ClientIdPresent ) {
         return STATUS_INVALID_PARAMETER_MIX;
         }
+
+    /* Map Vista+ THREAD_QUERY/SET_LIMITED_INFORMATION to NT 3.5 equivalents */
+    if (DesiredAccess & 0x00000800UL) DesiredAccess = (DesiredAccess & ~0x00000800UL) | THREAD_QUERY_INFORMATION;
+    if (DesiredAccess & 0x00000400UL) DesiredAccess = (DesiredAccess & ~0x00000400UL) | THREAD_SET_INFORMATION;
 
     Status = SeCreateAccessState(
                  &AccessState,

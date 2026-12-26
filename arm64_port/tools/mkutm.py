@@ -87,7 +87,7 @@ def build_utm_bundle(img_path: str, utm_path: str, mem_mb: int = 2048, net_mode:
                 f"- Persistent {img_mb} MB R/W FAT32 C: disk over VirtIO-Blk ({mem_mb} MB RAM, VirtIO-Net SLIRP)\n"
                 "- Win32 Graphical Desktop: CSRSS, BASESRV, WINSRV+CONSRV, GDI32, FRAMEBUF, USER32, SHELL32, "
                 "WINLOGON, PROGMAN, CMD, WINFILE, NOTEPAD, PAINTBRS, CALC, CLOCK, SOL, WINMINE, FREECELL, CONTROL, WINVER.\n"
-                "- Modern Web Browser: Chromium M136 (C:\\CHROMIUM\\content_shell.exe, or run CHROMIUM <url> from CMD)."
+                "- Modern Web Browser: Chromium M136 (click Chrome in Program Manager Main group, C:\\CHROME\\chrome.exe, with Noto Sans SC CJK font)."
             ),
             "UUID": vm_uuid,
         },

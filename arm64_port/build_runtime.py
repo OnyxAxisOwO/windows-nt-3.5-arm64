@@ -234,6 +234,11 @@ KERNEL32_COMPAT_EXPORTS = [
     "WaitOnAddress", "WakeAllConditionVariable", "WakeByAddressAll",
     "WakeByAddressSingle", "WakeConditionVariable",
     "WerRegisterRuntimeExceptionModule",
+    "CreateHardLinkW", "FindFirstVolumeW", "FindNextVolumeW", "FindVolumeClose",
+    "GetFirmwareType", "GetVolumeNameForVolumeMountPointW",
+    "GetVolumePathNamesForVolumeNameW", "K32GetMappedFileNameW",
+    "Module32FirstW", "Module32NextW", "SetProcessPriorityBoost",
+    "SetThreadExecutionState", "Wow64GetThreadContext",
 ]
 
 ADVAPI32_COMPAT_EXPORTS = [
@@ -242,11 +247,14 @@ ADVAPI32_COMPAT_EXPORTS = [
     "ConvertSidToStringSidA", "ConvertSidToStringSidW",
     "ConvertStringSecurityDescriptorToSecurityDescriptorW", "ConvertStringSidToSidW",
     "CreateProcessAsUserW", "CreateRestrictedToken", "CryptAcquireContextA",
-    "CryptAcquireContextW", "CryptGenRandom", "CryptReleaseContext",
+    "CryptAcquireContextW", "CryptCreateHash", "CryptDestroyHash", "CryptGenRandom",
+    "CryptGetHashParam", "CryptGetProvParam", "CryptReleaseContext",
+    "CryptSetHashParam", "CryptSignHashW",
     "DuplicateTokenEx", "EventEnabled", "EventRegister", "EventSetInformation",
     "EventUnregister", "EventWrite", "EventWriteTransfer",
     "GetNamedSecurityInfoW", "GetSecurityInfo", "GetTraceEnableFlags",
     "GetTraceEnableLevel", "GetTraceLoggerHandle", "ImpersonateAnonymousToken",
+    "LogonUserW", "LsaAddAccountRights", "LsaNtStatusToWinError",
     "RegDeleteKeyExA", "RegDeleteKeyExW", "RegDisablePredefinedCache",
     "RegGetValueA", "RegGetValueW", "RegisterTraceGuidsW", "SetEntriesInAclW",
     "SetNamedSecurityInfoW", "SetSecurityInfo", "SystemFunction036",
@@ -277,6 +285,8 @@ def generate_import_libs():
         "_setjmpex",
         "longjmp",
         "__jump_unwind",
+        "NtOpenKeyEx",
+        "ZwOpenKeyEx",
     ] + syscalls
     ntdll_def_txt = clean_def_lines(ntdll_pp, "NTDLL.DLL", arm64_ntdll_extra)
 
@@ -294,6 +304,8 @@ def generate_import_libs():
         "GetVersionExA": "K32CompatGetVersionExA",
         "LockFileEx": "K32CompatLockFileEx",
         "UnlockFileEx": "K32CompatUnlockFileEx",
+        "GetTimeZoneInformation": "K32CompatGetTimeZoneInformation",
+        "SystemTimeToTzSpecificLocalTime": "K32CompatSystemTimeToTzSpecificLocalTime",
     }
     k32_extra = [
         "RtlCaptureContext = NTDLL.RtlCaptureContext",
@@ -326,23 +338,29 @@ def generate_import_libs():
 
     # 5. ADVAPI32.def
     adv_pp = preprocess_def(os.path.join(ROOT, "PRIVATE/WINDOWS/BASE/ADVAPI/ADVAPI32.DEF"))
-    adv_def_txt = clean_def_lines(adv_pp, "ADVAPI32.DLL", ADVAPI32_COMPAT_EXPORTS)
+    adv_overrides = {
+        "LookupAccountNameW": "AdvCompatLookupAccountNameW",
+        "LookupAccountNameA": "AdvCompatLookupAccountNameA",
+        "LookupAccountSidW":  "AdvCompatLookupAccountSidW",
+        "LookupAccountSidA":  "AdvCompatLookupAccountSidA",
+    }
+    adv_def_txt = clean_def_lines(adv_pp, "ADVAPI32.DLL", ADVAPI32_COMPAT_EXPORTS, overrides=adv_overrides)
 
     # 6. CRTDLL.def
     with open(os.path.join(ROOT, "PRIVATE/CRTLIB/LIB/CRTDLL.DEF"), errors="ignore") as f:
         crt_def_txt = clean_def_lines(f.read(), "CRTDLL.DLL")
 
-    # 7. WINSPOOL.def (WINSPOOL.DRV)
+    # 7. WINSPOOL.def (WINSPOOL.DRV + GetDefaultPrinterW @203)
     with open(os.path.join(ROOT, "PRIVATE/WINDOWS/SPOOLER/SPOOLSS/CLIENT/WINSPOOL.DEF"), errors="ignore") as f:
-        spool_def_txt = clean_def_lines(f.read(), "WINSPOOL.DRV")
+        spool_def_txt = clean_def_lines(f.read(), "WINSPOOL.DRV", ["GetDefaultPrinterW @203"])
 
     # 8. RPCRT4.def
     with open(os.path.join(ROOT, "PRIVATE/RPC/RUNTIME/MTRT/RPCRT4.DEF"), errors="ignore") as f:
         rpc_def_txt = clean_def_lines(f.read(), "RPCRT4.DLL")
 
-    # 9. COMDLG32.def (authentic PRIVATE/WINDOWS/SHELL/COMDLG/COMDLG32.DEF)
+    # 9. COMDLG32.def (authentic PRIVATE/WINDOWS/SHELL/COMDLG/COMDLG32.DEF + PrintDlgExW)
     with open(os.path.join(ROOT, "PRIVATE/WINDOWS/SHELL/COMDLG/COMDLG32.DEF"), errors="ignore") as f:
-        comdlg_def_txt = clean_def_lines(f.read(), "COMDLG32.DLL")
+        comdlg_def_txt = clean_def_lines(f.read(), "COMDLG32.DLL", ["PrintDlgExW"])
 
     # 10. COMCTL32.def (authentic NT 3.5 PRIVATE/WINDOWS/SHELL/MSCTLS/COMCTL32.DEF + InitCommonControlsEx)
     with open(os.path.join(ROOT, "PRIVATE/WINDOWS/SHELL/MSCTLS/COMCTL32.DEF"), errors="ignore") as f:
@@ -366,7 +384,13 @@ def generate_import_libs():
 
     # 15. NETAPI32.def
     netapi_pp = preprocess_def(os.path.join(ROOT, "PRIVATE/NET/API/NETAPI32.SRC"))
-    netapi_def_txt = clean_def_lines(netapi_pp, "NETAPI32.DLL")
+    netapi_def_txt = clean_def_lines(netapi_pp, "NETAPI32.DLL", [
+        "DsRoleFreeMemory",
+        "DsRoleGetPrimaryDomainInformation",
+        "NetFreeAadJoinInformation",
+        "NetGetAadJoinInformation",
+        "NetGetJoinInformation",
+    ])
 
     # 16. NDDEAPI.def
     with open(os.path.join(ROOT, "PRIVATE/WINDOWS/NETDDE/SRC/NDEAPI/CLIENT/NDDEAPI.DEF"), errors="ignore") as f:
@@ -1307,6 +1331,7 @@ static const unsigned short _lz_ctype[257] = {
     0x02,0x02,0x02,0x02,0x02,0x02,0x02,0x02,0x02,0x02,0x02,0x10,0x10,0x10,0x10,0x20
 };
 const unsigned short *_pctype = &_lz_ctype[1];
+long __stdcall PrintDlgExW(void *p) { (void)p; return (long)0x80004001L; }
 """)
     flt_o = os.path.join(OBJ, "comdlg32/fltused.obj")
     jobs.append((flt_c, flt_o, ["-std=gnu99"], False))

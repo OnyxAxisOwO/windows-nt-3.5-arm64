@@ -1042,7 +1042,9 @@ def audit_pe_closure(extra_dirs=None, extra_pes=None, check_delayload: bool = Fa
         print(f"  [EXT] {info['name']:16s} base=0x{info['base']:08X}..0x{info['base']+info['size']:08X} "
               f"({len(info['imports'])} eager DLLs, {len(info.get('delay_imports', {}))} delayload DLLs)")
 
-    # 1. Check DLL/DRV/CPL ImageBase overlaps (excluding external EXEs; include system DLLs)
+    # 1. Check DLL/DRV/CPL ImageBase overlaps (strict for OS system DLLs; allow relocatable
+    #    64-bit external app DLLs such as chrome.dll + chrome_elf.dll that share default 0x180000000).
+    extra_pe_set = set(extra_pe_names)
     dlls = sorted([b for b in bins.values() if b["is_dll"]], key=lambda b: b["base"])
     for i in range(len(dlls)):
         a = dlls[i]
@@ -1050,7 +1052,14 @@ def audit_pe_closure(extra_dirs=None, extra_pes=None, check_delayload: bool = Fa
         if i > 0:
             prev = dlls[i - 1]
             if prev["base"] + prev["size"] > a["base"]:
-                errors.append(f"BASE OVERLAP: {prev['name']} (0x{prev['base']:08X}..0x{prev['base']+prev['size']:08X}) overlaps {a['name']} (0x{a['base']:08X})")
+                both_ext_high = (
+                    prev["name"] in extra_pe_set and a["name"] in extra_pe_set and
+                    prev["base"] >= 0x100000000 and a["base"] >= 0x100000000
+                )
+                if both_ext_high:
+                    print(f"  [NOTE] Relocatable 64-bit app DLLs {prev['name']} & {a['name']} share default base 0x{a['base']:08X} (relocated at load by mm_arm64)")
+                else:
+                    errors.append(f"BASE OVERLAP: {prev['name']} (0x{prev['base']:08X}..0x{prev['base']+prev['size']:08X}) overlaps {a['name']} (0x{a['base']:08X})")
 
     # 2. Check imports, delay-load imports & forwarders across all binaries
     for name in sorted(bins):

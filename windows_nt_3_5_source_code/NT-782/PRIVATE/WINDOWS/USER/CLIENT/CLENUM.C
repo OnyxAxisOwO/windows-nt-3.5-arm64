@@ -17,7 +17,7 @@
 
 BOOL InternalEnumWindows(HWND hwnd, WNDENUMPROC lpfn, LONG lParam,
         DWORD idThread, BOOL fEnumChildren);
-INT InternalEnumProps(HWND hwnd, PROPENUMPROC lpfn, LONG lParam, UINT flags);
+INT InternalEnumProps(HWND hwnd, PROPENUMPROC lpfn, LPARAM lParam, UINT flags);
 
 
 /***************************************************************************\
@@ -183,7 +183,7 @@ BOOL WINAPI EnumPropsExA(
     PROPENUMPROCEXA lpfn,
     LPARAM lParam)
 {
-    return InternalEnumProps(hwnd, (PROPENUMPROC)lpfn, (LONG)lParam, IEP_ENUMEX);
+    return InternalEnumProps(hwnd, (PROPENUMPROC)lpfn, lParam, IEP_ENUMEX);
 }
 
 BOOL WINAPI EnumPropsExW(
@@ -191,7 +191,7 @@ BOOL WINAPI EnumPropsExW(
     PROPENUMPROCEXW lpfn,
     LPARAM lParam)
 {
-    return InternalEnumProps(hwnd, (PROPENUMPROC)lpfn, (LONG)lParam, IEP_UNICODE|IEP_ENUMEX);
+    return InternalEnumProps(hwnd, (PROPENUMPROC)lpfn, lParam, IEP_UNICODE|IEP_ENUMEX);
 }
 
 /***************************************************************************\
@@ -213,7 +213,7 @@ BOOL WINAPI EnumPropsExW(
 INT InternalEnumProps(
     HWND hwnd,
     PROPENUMPROC lpfn,
-    LONG lParam,
+    LPARAM lParam,
     UINT flags)
 {
     DWORD ii;

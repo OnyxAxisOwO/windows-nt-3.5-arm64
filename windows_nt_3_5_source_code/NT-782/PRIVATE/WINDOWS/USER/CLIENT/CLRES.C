@@ -575,10 +575,10 @@ DWORD GetSizeDialogTemplate(
      * Skip font type, size and name, adjust to next dword boundary.
      */
     if ((fChicago ? pdt2->style : pdt->style) & DS_SETFONT) {
-        pb = (LPBYTE)((DWORD)pb + (fChicago ? sizeof(DWORD) + sizeof(WORD): sizeof(WORD)));
+        pb = (LPBYTE)((ULONG_PTR)pb + (fChicago ? sizeof(DWORD) + sizeof(WORD): sizeof(WORD)));
         pb = SkipIDorString(pb);
     }
-    pb = (LPBYTE)(((DWORD)pb + 3) & ~3);
+    pb = (LPBYTE)(((ULONG_PTR)pb + 3) & ~(ULONG_PTR)3);
 
     /*
      * Loop through dialog items now...
@@ -613,8 +613,8 @@ DWORD GetSizeDialogTemplate(
          * Point at the next dialog item.
          */
         cb = *pb;
-        pb = (LPBYTE)((((DWORD)pb + 1) + 3) & ~3);
-        pb = (LPBYTE)((((DWORD)pb + cb) + 3) & ~3);
+        pb = (LPBYTE)((((ULONG_PTR)pb + 1) + 3) & ~(ULONG_PTR)3);
+        pb = (LPBYTE)((((ULONG_PTR)pb + cb) + 3) & ~(ULONG_PTR)3);
     }
 
     /*
@@ -666,7 +666,7 @@ LPBYTE GetSizeWinMenuTemplate(
         /*
          * adjust to next word boundary.
          */
-        pb = (LPBYTE)((((DWORD)pb) + 1) & ~1);
+        pb = (LPBYTE)((((ULONG_PTR)pb) + 1) & ~(ULONG_PTR)1);
 
         /*
          * If this has a popup associated with it, load it.

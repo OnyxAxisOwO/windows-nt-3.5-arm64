@@ -168,7 +168,7 @@ NTSTATUS
 NTAPI
 LdrFindResourceDirectory_U(
     IN PVOID DllHandle,
-    IN PULONG ResourceIdPath,
+    IN PULONG_PTR ResourceIdPath,
     IN ULONG ResourceIdPathLength,
     OUT PIMAGE_RESOURCE_DIRECTORY *ResourceDirectory
     );
@@ -177,7 +177,7 @@ NTSTATUS
 NTAPI
 LdrFindResource_U(
     IN PVOID DllHandle,
-    IN PULONG ResourceIdPath,
+    IN PULONG_PTR ResourceIdPath,
     IN ULONG ResourceIdPathLength,
     OUT PIMAGE_RESOURCE_DATA_ENTRY *ResourceDataEntry
     );

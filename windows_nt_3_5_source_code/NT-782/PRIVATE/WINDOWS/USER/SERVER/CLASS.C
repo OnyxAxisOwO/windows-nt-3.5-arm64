@@ -156,7 +156,7 @@ PCLS InternalRegisterClass(
     /*
      * Does this class exist as a private class?  If so, fail.
      */
-    if (HIWORD(lpwndcls->lpszClassName) != 0)
+    if ((ULONG_PTR)lpwndcls->lpszClassName > 0xFFFFULL)
         atomT = FindAtomW(lpwndcls->lpszClassName);
     else
         atomT = LOWORD(lpwndcls->lpszClassName);
@@ -251,7 +251,7 @@ PCLS InternalRegisterClass(
      * Add the class name to the atom table.
      */
 
-    if (HIWORD(lpwndcls->lpszClassName) != 0)
+    if ((ULONG_PTR)lpwndcls->lpszClassName > 0xFFFFULL)
         atomT = AddAtomW(lpwndcls->lpszClassName);
     else
         atomT = LOWORD(lpwndcls->lpszClassName);
@@ -262,7 +262,7 @@ PCLS InternalRegisterClass(
     pcls->atomClassName = atomT;
 
 
-    if (HIWORD(lpwndcls->lpszClassName) != 0) {
+    if ((ULONG_PTR)lpwndcls->lpszClassName > 0xFFFFULL) {
 #ifndef DBCS // by AkihisaN. for raid#529
         cch = lstrlenW(lpwndcls->lpszClassName);
 #else
@@ -750,7 +750,10 @@ PPCLS _InnerGetClassPtr(
 
     while (*ppcls != NULL) {
         if ((*ppcls)->atomClassName == atom &&
-                (hModule == NULL || HIWORD((*ppcls)->hModule) == HIWORD(hModule)) &&
+                (hModule == NULL || (*ppcls)->hModule == hModule ||
+                 ((ULONG_PTR)(*ppcls)->hModule < 0x100000000ULL &&
+                  (ULONG_PTR)hModule < 0x100000000ULL &&
+                  HIWORD((*ppcls)->hModule) == HIWORD(hModule))) &&
                 !((*ppcls)->flags & CSF_WOWDEFERDESTROY)) {
             return ppcls;
         }

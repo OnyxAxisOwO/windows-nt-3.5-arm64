@@ -1010,6 +1010,15 @@ BOOL WINAPI GetPointerDevices(UINT *deviceCount, PVOID pointerDevices) {
     if (deviceCount) *deviceCount = 0;
     return TRUE;
 }
+BOOL WINAPI GetPointerDevice(HANDLE device, PVOID pointerDevice) {
+    (void)device; (void)pointerDevice;
+    SetLastError(ERROR_INVALID_PARAMETER);
+    return FALSE;
+}
+BOOL WINAPI RegisterPointerDeviceNotifications(HWND window, BOOL notifyRange) {
+    (void)window; (void)notifyRange;
+    return TRUE;
+}
 BOOL WINAPI GetPointerType(UINT pointerId, DWORD *pointerType) { (void)pointerId; (void)pointerType; return FALSE; }
 BOOL WINAPI GetPointerInfo(UINT pointerId, PVOID pointerInfo) { (void)pointerId; (void)pointerInfo; return FALSE; }
 BOOL WINAPI GetPointerPenInfo(UINT pointerId, PVOID penInfo) { (void)pointerId; (void)penInfo; return FALSE; }

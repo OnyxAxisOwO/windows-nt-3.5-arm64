@@ -607,6 +607,24 @@ DWORD WINAPI GetIpAddrTable(PVOID pIpAddrTable, PULONG pdwSize, BOOL bOrder) {
     return NO_ERROR;
 }
 
+DWORD WINAPI GetIfTable2(PVOID *Table) {
+    if (!Table) return ERROR_INVALID_PARAMETER;
+    DWORD *tbl = (DWORD *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, 16);
+    if (!tbl) return ERROR_NOT_ENOUGH_MEMORY;
+    *Table = tbl; /* NumEntries = 0 */
+    return NO_ERROR;
+}
+
+DWORD WINAPI IpReleaseAddress(PVOID AdapterInfo) {
+    (void)AdapterInfo;
+    return ERROR_NOT_SUPPORTED;
+}
+
+DWORD WINAPI IpRenewAddress(PVOID AdapterInfo) {
+    (void)AdapterInfo;
+    return ERROR_NOT_SUPPORTED;
+}
+
 BOOL WINAPI DllMain(HINSTANCE hInst, DWORD reason, LPVOID reserved) {
     (void)hInst; (void)reason; (void)reserved;
     return TRUE;

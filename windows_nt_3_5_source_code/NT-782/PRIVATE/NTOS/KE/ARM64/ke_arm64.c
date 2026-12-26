@@ -823,6 +823,26 @@ static BOOLEAN KiArm64DispatchUserException(
     return TRUE;
 }
 
+static BOOLEAN KiArm64IsCriticalProcess(IN PKTHREAD Thread) {
+    if (!Thread || !Thread->ApcState.Process) return TRUE;
+    PEPROCESS Proc = (PEPROCESS)Thread->ApcState.Process;
+    const char *n = (const char *)Proc->ImageFileName;
+    if (!n[0]) return TRUE;
+    char low[16];
+    int i;
+    for (i = 0; i < 15 && n[i]; i++) {
+        char c = n[i];
+        low[i] = (c >= 'A' && c <= 'Z') ? (char)(c + 32) : c;
+    }
+    low[i] = 0;
+    if (strncmp(low, "smss", 4) == 0 ||
+        strncmp(low, "csrss", 5) == 0 ||
+        strncmp(low, "winlogon", 8) == 0) {
+        return TRUE;
+    }
+    return FALSE;
+}
+
 static VOID KiArm64LogUnhandledUserException(
     IN PKTHREAD Thread,
     IN PEXCEPTION_RECORD Er,
@@ -977,11 +997,14 @@ VOID KiArm64SyncHandler(IN PKTRAP_FRAME TrapFrame) {
                 return;
             }
 
-            /* Fallback if user stack is invalid or NTDLL not yet loaded: terminate ONLY this thread */
+            /* Fallback if user stack is invalid or NTDLL not yet loaded */
             KiArm64LogUnhandledUserException(Thread, &er, &ctx);
             _enable();
             if (Thread) {
                 Thread->PreviousMode = KernelMode;
+            }
+            if (!KiArm64IsCriticalProcess(Thread)) {
+                ZwTerminateProcess(NtCurrentProcess(), FaultStatus);
             }
             ZwTerminateThread(NtCurrentThread(), FaultStatus);
             KeBugCheckEx(UNEXPECTED_KERNEL_MODE_TRAP, Ec, (ULONG)TrapFrame->Pc, (ULONG)TrapFrame->Far, (ULONG)TrapFrame->Esr);
@@ -1102,6 +1125,9 @@ VOID KiArm64SyncHandler(IN PKTRAP_FRAME TrapFrame) {
         _enable();
         if (Thread) {
             Thread->PreviousMode = KernelMode;
+        }
+        if (!KiArm64IsCriticalProcess(Thread)) {
+            ZwTerminateProcess(NtCurrentProcess(), excCode);
         }
         ZwTerminateThread(NtCurrentThread(), excCode);
     }
@@ -1424,9 +1450,12 @@ NTSTATUS NtRaiseException(IN PEXCEPTION_RECORD ExceptionRecord, IN PCONTEXT Cont
         }
     }
 
-    /* Second-chance / unhandled user exception: log concisely and terminate ONLY this thread */
+    /* Second-chance / unhandled user exception: log concisely and terminate user process (or thread for critical procs) */
     KiArm64LogUnhandledUserException(Thread, &LocalEr, &LocalCtx);
     Thread->PreviousMode = KernelMode;
+    if (!KiArm64IsCriticalProcess(Thread)) {
+        ZwTerminateProcess(NtCurrentProcess(), LocalEr.ExceptionCode);
+    }
     ZwTerminateThread(NtCurrentThread(), LocalEr.ExceptionCode);
     return LocalEr.ExceptionCode;
 }

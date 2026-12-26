@@ -316,7 +316,9 @@ static VOID RtlpSpinRelease(volatile LONG *Lock) {
 typedef struct _ARM64_DYN_FUNC_TABLE {
     PRUNTIME_FUNCTION FunctionTable;
     ULONG EntryCount;
+    ULONG MaximumEntryCount;
     ULONG_PTR BaseAddress;
+    ULONG_PTR RangeEnd;
     BOOLEAN InUse;
 } ARM64_DYN_FUNC_TABLE;
 
@@ -335,7 +337,9 @@ BOOLEAN RtlAddFunctionTable(
         if (!gDynFuncTables[i].InUse) {
             gDynFuncTables[i].FunctionTable = FunctionTable;
             gDynFuncTables[i].EntryCount = EntryCount;
+            gDynFuncTables[i].MaximumEntryCount = EntryCount;
             gDynFuncTables[i].BaseAddress = BaseAddress;
+            gDynFuncTables[i].RangeEnd = 0;
             gDynFuncTables[i].InUse = TRUE;
             RtlpSpinRelease(&gDynFuncTableLock);
             return TRUE;
@@ -356,13 +360,76 @@ BOOLEAN RtlDeleteFunctionTable(
             gDynFuncTables[i].InUse = FALSE;
             gDynFuncTables[i].FunctionTable = NULL;
             gDynFuncTables[i].EntryCount = 0;
+            gDynFuncTables[i].MaximumEntryCount = 0;
             gDynFuncTables[i].BaseAddress = 0;
+            gDynFuncTables[i].RangeEnd = 0;
             RtlpSpinRelease(&gDynFuncTableLock);
             return TRUE;
         }
     }
     RtlpSpinRelease(&gDynFuncTableLock);
     return FALSE;
+}
+
+NTSTATUS RtlAddGrowableFunctionTable(
+    OUT PVOID *DynamicTable,
+    IN PRUNTIME_FUNCTION FunctionTable,
+    IN ULONG EntryCount,
+    IN ULONG MaximumEntryCount,
+    IN ULONG_PTR RangeBase,
+    IN ULONG_PTR RangeEnd
+    )
+{
+    if (!DynamicTable || !FunctionTable) return STATUS_INVALID_PARAMETER;
+    *DynamicTable = NULL;
+    RtlpSpinAcquire(&gDynFuncTableLock);
+    for (ULONG i = 0; i < MAX_DYNAMIC_FUNC_TABLES; i++) {
+        if (!gDynFuncTables[i].InUse) {
+            gDynFuncTables[i].FunctionTable = FunctionTable;
+            gDynFuncTables[i].EntryCount = EntryCount;
+            gDynFuncTables[i].MaximumEntryCount = MaximumEntryCount;
+            gDynFuncTables[i].BaseAddress = RangeBase;
+            gDynFuncTables[i].RangeEnd = RangeEnd;
+            gDynFuncTables[i].InUse = TRUE;
+            *DynamicTable = (PVOID)&gDynFuncTables[i];
+            RtlpSpinRelease(&gDynFuncTableLock);
+            return STATUS_SUCCESS;
+        }
+    }
+    RtlpSpinRelease(&gDynFuncTableLock);
+    return STATUS_NO_MEMORY;
+}
+
+VOID RtlGrowFunctionTable(
+    IN OUT PVOID DynamicTable,
+    IN ULONG NewEntryCount
+    )
+{
+    if (!DynamicTable) return;
+    RtlpSpinAcquire(&gDynFuncTableLock);
+    ARM64_DYN_FUNC_TABLE *t = (ARM64_DYN_FUNC_TABLE *)DynamicTable;
+    if (t >= &gDynFuncTables[0] && t < &gDynFuncTables[MAX_DYNAMIC_FUNC_TABLES] && t->InUse) {
+        t->EntryCount = NewEntryCount;
+    }
+    RtlpSpinRelease(&gDynFuncTableLock);
+}
+
+VOID RtlDeleteGrowableFunctionTable(
+    IN PVOID DynamicTable
+    )
+{
+    if (!DynamicTable) return;
+    RtlpSpinAcquire(&gDynFuncTableLock);
+    ARM64_DYN_FUNC_TABLE *t = (ARM64_DYN_FUNC_TABLE *)DynamicTable;
+    if (t >= &gDynFuncTables[0] && t < &gDynFuncTables[MAX_DYNAMIC_FUNC_TABLES] && t->InUse) {
+        t->InUse = FALSE;
+        t->FunctionTable = NULL;
+        t->EntryCount = 0;
+        t->MaximumEntryCount = 0;
+        t->BaseAddress = 0;
+        t->RangeEnd = 0;
+    }
+    RtlpSpinRelease(&gDynFuncTableLock);
 }
 
 /* --- Vectored Exception Handler (VEH) Registry --- */

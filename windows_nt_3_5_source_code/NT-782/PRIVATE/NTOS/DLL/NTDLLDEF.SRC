@@ -460,6 +460,9 @@ EXPORTS
     RtlRemoveVectoredExceptionHandler
     RtlAddFunctionTable
     RtlDeleteFunctionTable
+    RtlAddGrowableFunctionTable
+    RtlGrowFunctionTable
+    RtlDeleteGrowableFunctionTable
     RtlUnwindEx
     RtlRestoreContext
     RtlGetVersion

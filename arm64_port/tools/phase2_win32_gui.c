@@ -243,7 +243,7 @@ static BOOL WINAPI init_once_cb(MY_INIT_ONCE *once, PVOID param, PVOID *ctx)
 {
     (void)once; (void)param;
     InterlockedIncrement((PLONG)&g_once_calls);
-    if (ctx) *ctx = (PVOID)(ULONG_PTR)0xCAFEBABEULL;
+    if (ctx) *ctx = (PVOID)(ULONG_PTR)0xCAFEBAB0ULL;
     Sleep(15);
     return TRUE;
 }
@@ -252,7 +252,7 @@ static DWORD WINAPI init_once_worker(LPVOID param)
 {
     PVOID ctx = NULL;
     BOOL r = g_pInitOnce(&g_once, init_once_cb, NULL, &ctx);
-    *(BOOL *)param = (r && ctx == (PVOID)(ULONG_PTR)0xCAFEBABEULL);
+    *(BOOL *)param = (r && ctx == (PVOID)(ULONG_PTR)0xCAFEBAB0ULL);
     return 0;
 }
 

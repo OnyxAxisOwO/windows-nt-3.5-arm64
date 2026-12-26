@@ -393,7 +393,9 @@ RtlpCreateUnCommittedRange(
         LastEntry = (PCHAR)UCRSegment + UCRSegment->CommittedSize;
         UnCommittedRange = (PHEAP_UNCOMMMTTED_RANGE)FirstEntry;
         pp = &Segment->Heap->UnusedUnCommittedRanges;
-        while ((PCHAR)UnCommittedRange < (PCHAR)LastEntry) {
+        /* ARM64 descriptors are 24 bytes. Leave any partial slot at the
+           end of the committed pages out of the free list. */
+        while ((PCHAR)(UnCommittedRange + 1) <= (PCHAR)LastEntry) {
             *pp = UnCommittedRange;
             pp = &UnCommittedRange->Next;
             UnCommittedRange += 1;
@@ -552,7 +554,7 @@ RtlpFindAndCommitPages(
                 LastEntry += LastEntry->Size;
                 if ((PCHAR)LastEntry >= (PCHAR)Segment->LastValidEntry || LastEntry->Size==0) {
                     ValidateDebugPrint(( "RTL: Heap screwed up from %x to %x\n",
-                                         PreviousUnCommittedRange == NULL ? (ULONG)Segment->FirstEntry
+                                         PreviousUnCommittedRange == NULL ? (ULONG_PTR)Segment->FirstEntry
                                                                           : (PreviousUnCommittedRange->Address +
                                                                             PreviousUnCommittedRange->Size),
                                          LastEntry
@@ -570,7 +572,8 @@ RtlpFindAndCommitPages(
             HeapTrace( Segment->Heap, (Segment->Heap->TraceBuffer, HEAP_TRACE_COMMIT_INSERT, 3, LastEntry, UnCommittedRange->Address, UnCommittedRange->Size) );
 
             if (UnCommittedRange->Size == 0) {
-                if (UnCommittedRange->Address == (ULONG)Segment->LastValidEntry) {
+                /* Heap segments can live above 4 GB on ARM64. */
+                if (UnCommittedRange->Address == (ULONG_PTR)Segment->LastValidEntry) {
                     FirstEntry->Flags = HEAP_ENTRY_LAST_ENTRY;
                     }
                 else {
@@ -645,7 +648,7 @@ RtlpInitializeHeapSegment(
 
     RTL_PAGED_CODE();
 
-    NumberOfPages = ((ULONG)CommitLimitAddress - (ULONG)BaseAddress) / PAGE_SIZE;
+    NumberOfPages = (ULONG)(((ULONG_PTR)CommitLimitAddress - (ULONG_PTR)BaseAddress) / PAGE_SIZE);
     FirstEntry = (PHEAP_ENTRY)ROUND_UP_TO_POWER2( Segment + 1,
                                                   HEAP_GRANULARITY
                                                 );
@@ -657,7 +660,7 @@ RtlpInitializeHeapSegment(
         PreviousSize = 0;
         }
 
-    Size = (USHORT)(((ULONG)FirstEntry - (ULONG)Segment) >> HEAP_GRANULARITY_SHIFT);
+    Size = (USHORT)(((ULONG_PTR)FirstEntry - (ULONG_PTR)Segment) >> HEAP_GRANULARITY_SHIFT);
 
     if ((PCHAR)(FirstEntry + 1) >= (PCHAR)UnCommittedAddress) {
         if ((PCHAR)(FirstEntry + 1) >= (PCHAR)CommitLimitAddress) {
@@ -687,7 +690,7 @@ RtlpInitializeHeapSegment(
         UnCommittedAddress = (PVOID)((PCHAR)UnCommittedAddress + CommitSize);
         }
 
-    NumberOfUnCommittedPages = ((ULONG)CommitLimitAddress - (ULONG)UnCommittedAddress) / PAGE_SIZE;
+    NumberOfUnCommittedPages = (ULONG)(((ULONG_PTR)CommitLimitAddress - (ULONG_PTR)UnCommittedAddress) / PAGE_SIZE);
     NumberOfCommittedPages = NumberOfPages - NumberOfUnCommittedPages;
 
     Segment->Entry.PreviousSize = PreviousSize;
@@ -1163,7 +1166,7 @@ Return Value:
     // in one process to a list which already contains a reference
     // to a user space heap in a different process.)
     //
-    if ((ULONG)(&RtlpProcessHeapsList) < MM_USER_PROBE_ADDRESS) { // if list in user address space
+    if ((ULONG_PTR)(&RtlpProcessHeapsList) < (ULONG_PTR)MM_USER_PROBE_ADDRESS) { // if list in user address space
         RtlAcquireLockRoutine( &RtlpProcessHeapsListLock.Lock );
         InsertTailList( &RtlpProcessHeapsList, &Heap->ProcessHeapsList );
         RtlReleaseLockRoutine( &RtlpProcessHeapsListLock.Lock );
@@ -1296,7 +1299,7 @@ RtlDestroyHeap(
     // at CreateHeap time.
     // The user vs. kernel space test is not especially portable.
     //
-    if ((ULONG)(&RtlpProcessHeapsList) < MM_USER_PROBE_ADDRESS) { // if list in user address space
+    if ((ULONG_PTR)(&RtlpProcessHeapsList) < (ULONG_PTR)MM_USER_PROBE_ADDRESS) { // if list in user address space
         RtlAcquireLockRoutine( &RtlpProcessHeapsListLock.Lock );
         RemoveEntryList( &Heap->ProcessHeapsList );
         RtlReleaseLockRoutine( &RtlpProcessHeapsListLock.Lock );
@@ -3984,7 +3987,7 @@ findUncommittedRange:
                             }
 
                         pp = &Segment->UnCommittedRanges;
-                        while ((UnCommittedRange = *pp) && UnCommittedRange->Address != (ULONG)CurrentBlock ) {
+                        while ((UnCommittedRange = *pp) && UnCommittedRange->Address != (ULONG_PTR)CurrentBlock ) {
                             pp = &UnCommittedRange->Next;
                             }
 
@@ -4451,7 +4454,7 @@ RtlpValidateHeapSegment(
         }
     while (CurrentBlock < Segment->LastValidEntry) {
         if (UnCommittedRange != NULL &&
-            (ULONG)CurrentBlock >= UnCommittedRange->Address
+            (ULONG_PTR)CurrentBlock >= UnCommittedRange->Address
            ) {
             ValidateDebugPrint( ( "RTL: Heap entry %lx is beyond uncommited range [%x .. %x)\n",
                                   CurrentBlock,
@@ -4527,7 +4530,7 @@ RtlpValidateHeapSegment(
                         }
                     }
                 else
-                if ((ULONG)CurrentBlock != UnCommittedRange->Address) {
+                if ((ULONG_PTR)CurrentBlock != UnCommittedRange->Address) {
                     ValidateDebugPrint( ( "RTL: Heap block at %lx does not match address of next uncommitted address (%x)\n",
                                           CurrentBlock,
                                           UnCommittedRange->Address

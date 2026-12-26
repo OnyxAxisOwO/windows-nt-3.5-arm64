@@ -201,7 +201,11 @@ typedef struct _TEB {
     PVOID Spare2;
     PVOID CsrQlpcTeb[QLPC_TEB_LENGTH];
     PVOID Win32ClientInfo[WIN32_CLIENT_INFO_LENGTH];
+#ifdef _ARM64_
+    PVOID SystemReserved2[162];     // Sized so TlsSlots == 0x1480 & ReservedForOle == 0x1758 (Win64 ABI)
+#else
     PVOID SystemReserved2[322];
+#endif
     ULONG gdiRgn;
     ULONG gdiPen;
     ULONG gdiBrush;
@@ -228,6 +232,10 @@ typedef struct _TEB {
     PVOID Vdm;
     PVOID ReservedForNtRpc;
     PVOID DbgSsReserved[2];
+#ifdef _ARM64_
+    PVOID Win64TebPad[21];          // Pads DbgSsReserved end (0x16B0) -> ReservedForOle (0x1758)
+    PVOID ReservedForOle;           // Win64 TEB+0x1758 (COM OleTlsData*)
+#endif
 } TEB;
 typedef TEB *PTEB;
 

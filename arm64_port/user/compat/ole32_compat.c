@@ -17,13 +17,46 @@ int _fltused = 0;
 extern BOOLEAN WINAPI SystemFunction036(PVOID RandomBuffer, ULONG RandomBufferLength);
 
 #define S_OK_COM             ((LONG)0x00000000L)
+#define S_FALSE_COM          ((LONG)0x00000001L)
 #define E_NOTIMPL_COM        ((LONG)0x80004001L)
 #define E_INVALIDARG_COM     ((LONG)0x80070057L)
+#define E_OUTOFMEMORY_COM    ((LONG)0x8007000EL)
 #define REGDB_E_CLASSNOTREG  ((LONG)0x80040154L)
+#define RPC_E_CHANGED_MODE   ((LONG)0x80010106L)
+
+#define COINIT_APARTMENTTHREADED_VAL 0x00000002UL
+#define OLE_APT_FLAG_STA             0x00000080UL
+#define OLE_APT_FLAG_MTA             0x00000140UL
+
+/* Matches Chromium base/win/com_init_util.cc OleTlsData layout (at Win64 TEB+0x1758) */
+typedef struct _OLE_TLS_DATA {
+    ULONG_PTR thread_base;     /* +0x00 */
+    ULONG_PTR sm_allocator;    /* +0x08 */
+    DWORD     apartment_id;    /* +0x10 */
+    DWORD     apartment_flags; /* +0x14 */
+    LONG      refcount;        /* +0x18 */
+} OLE_TLS_DATA;
 
 typedef struct _OLE_GUID { DWORD Data1; WORD Data2; WORD Data3; BYTE Data4[8]; } OLE_GUID;
 
-BOOL WINAPI DllMain(PVOID h, DWORD r, PVOID p) { (void)h; (void)r; (void)p; return TRUE; }
+static __inline PVOID *ole_reserved_for_ole_slot(void) {
+    ULONG_PTR teb = 0;
+    __asm__ volatile("mrs %0, tpidr_el0" : "=r"(teb));
+    return teb ? (PVOID *)(teb + 0x1758ULL) : NULL;
+}
+
+BOOL WINAPI DllMain(PVOID h, DWORD r, PVOID p) {
+    (void)h; (void)p;
+    if (r == 3 /* DLL_THREAD_DETACH */) {
+        PVOID *slot = ole_reserved_for_ole_slot();
+        if (slot && *slot) {
+            OLE_TLS_DATA *tls = (OLE_TLS_DATA *)(*slot);
+            *slot = NULL;
+            HeapFree(GetProcessHeap(), 0, tls);
+        }
+    }
+    return TRUE;
+}
 
 LPVOID WINAPI CoTaskMemAlloc(SIZE_T cb) {
     return HeapAlloc(GetProcessHeap(), 0, (DWORD)(cb ? cb : 1));
@@ -39,11 +72,50 @@ VOID WINAPI CoTaskMemFree(LPVOID pv) {
     if (pv) HeapFree(GetProcessHeap(), 0, pv);
 }
 
-LONG WINAPI CoInitialize(LPVOID pvReserved) { (void)pvReserved; return S_OK_COM; }
-LONG WINAPI CoInitializeEx(LPVOID pvReserved, DWORD dwCoInit) { (void)pvReserved; (void)dwCoInit; return S_OK_COM; }
-VOID WINAPI CoUninitialize(void) {}
-LONG WINAPI OleInitialize(LPVOID pvReserved) { (void)pvReserved; return S_OK_COM; }
-VOID WINAPI OleUninitialize(void) {}
+LONG WINAPI CoInitializeEx(LPVOID pvReserved, DWORD dwCoInit) {
+    (void)pvReserved;
+    PVOID *slot = ole_reserved_for_ole_slot();
+    if (!slot) return S_OK_COM;
+    BOOL want_sta = (dwCoInit & COINIT_APARTMENTTHREADED_VAL) != 0;
+    OLE_TLS_DATA *tls = (OLE_TLS_DATA *)(*slot);
+    if (!tls) {
+        tls = (OLE_TLS_DATA *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(OLE_TLS_DATA));
+        if (!tls) return E_OUTOFMEMORY_COM;
+        tls->apartment_id = GetCurrentThreadId();
+        tls->apartment_flags = want_sta ? OLE_APT_FLAG_STA : OLE_APT_FLAG_MTA;
+        tls->refcount = 1;
+        *slot = tls;
+        return S_OK_COM;
+    }
+    BOOL is_sta = (tls->apartment_flags & OLE_APT_FLAG_STA) != 0;
+    if (is_sta != want_sta) {
+        return RPC_E_CHANGED_MODE;
+    }
+    tls->refcount++;
+    return S_FALSE_COM;
+}
+
+LONG WINAPI CoInitialize(LPVOID pvReserved) {
+    return CoInitializeEx(pvReserved, COINIT_APARTMENTTHREADED_VAL);
+}
+
+VOID WINAPI CoUninitialize(void) {
+    PVOID *slot = ole_reserved_for_ole_slot();
+    if (!slot || !*slot) return;
+    OLE_TLS_DATA *tls = (OLE_TLS_DATA *)(*slot);
+    if (--tls->refcount <= 0) {
+        *slot = NULL;
+        HeapFree(GetProcessHeap(), 0, tls);
+    }
+}
+
+LONG WINAPI OleInitialize(LPVOID pvReserved) {
+    return CoInitializeEx(pvReserved, COINIT_APARTMENTTHREADED_VAL);
+}
+
+VOID WINAPI OleUninitialize(void) {
+    CoUninitialize();
+}
 
 LONG WINAPI CoCreateGuid(OLE_GUID *pguid) {
     if (!pguid) return E_INVALIDARG_COM;

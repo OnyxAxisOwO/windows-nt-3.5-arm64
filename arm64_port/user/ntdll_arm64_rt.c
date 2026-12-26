@@ -1496,6 +1496,10 @@ NTSTATUS NTAPI RtlVerifyVersionInfo(
     return STATUS_SUCCESS;
 }
 
+_Static_assert(__builtin_offsetof(TEB, TlsSlots) == 0x1480, "Win64 TEB.TlsSlots must be at 0x1480");
+_Static_assert(__builtin_offsetof(TEB, ReservedForOle) == 0x1758, "Win64 TEB.ReservedForOle must be at 0x1758");
+_Static_assert(sizeof(TEB) <= 8192, "TEB must fit inside 2-page (8 KB) allocation");
+
 NTSTATUS NTAPI RtlGetLastNtStatus(VOID) {
     PTEB Teb = NtCurrentTeb();
     return Teb ? Teb->LastStatusValue : STATUS_SUCCESS;

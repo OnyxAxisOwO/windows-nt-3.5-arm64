@@ -389,9 +389,12 @@ static BOOLEAN VirtioBlkScanPciBus0(VOID) {
     USHORT vid0 = 0xFFFFU;
 
     ecamPa.QuadPart = (LONGLONG)VBLK_PCIE_ECAM_LOW_PA;
-    ecam = (volatile UCHAR *)MmMapIoSpace(ecamPa, VBLK_PCIE_BUS0_SIZE, FALSE);
+    ecam = (volatile UCHAR *)MmMapIoSpace(ecamPa, PAGE_SIZE, FALSE);
     if (ecam) {
         vid0 = vblk_pci_read16(ecam, 0);
+        if (vid0 != 0xFFFFU && vid0 != 0x0000U) {
+            ecam = (volatile UCHAR *)MmMapIoSpace(ecamPa, VBLK_PCIE_BUS0_SIZE, FALSE);
+        }
     }
     if (!ecam || vid0 == 0xFFFFU || vid0 == 0x0000U) {
         ecamPa.QuadPart = (LONGLONG)VBLK_PCIE_ECAM_HIGH_PA;

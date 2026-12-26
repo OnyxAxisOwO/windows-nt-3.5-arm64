@@ -60,10 +60,11 @@ extern "C" {
 /* VirtIO feature bit 32 (VIRTIO_F_VERSION_1) -> bit 0 of feature word 1 */
 #define VIRTIO_F_VERSION_1_WORD1      (1UL << 0)
 
-/* Split virtqueue descriptor flags */
+/* Split virtqueue descriptor & available-ring flags */
 #define VIRTIO_DESC_F_NEXT            1U
 #define VIRTIO_DESC_F_WRITE           2U
 #define VIRTIO_DESC_F_INDIRECT        4U
+#define VIRTIO_AVAIL_F_NO_INTERRUPT   1U
 
 #pragma pack(push, 1)
 typedef struct _VIRTIO_VRING_DESC {
@@ -88,6 +89,7 @@ typedef struct _VIRTIO_TRANSPORT {
     ULONG           Irq;         /* GIC SPI vector (35..38 PCI, 48..79 MMIO) */
 
     /* PCI modern mapped registers */
+    volatile UCHAR *PciCfg;
     volatile UCHAR *CommonCfg;
     volatile UCHAR *NotifyBase;
     ULONG           NotifyMul;
@@ -118,6 +120,7 @@ BOOLEAN VirtioBusFindMmio(
     );
 
 /* Transport-neutral VirtIO 1.0 operations */
+VOID   VirtioSetIntxEnabled(IN VIRTIO_TRANSPORT *T, IN BOOLEAN Enable);
 VOID   VirtioReset(IN VIRTIO_TRANSPORT *T);
 UCHAR  VirtioGetStatus(IN VIRTIO_TRANSPORT *T);
 VOID   VirtioSetStatus(IN VIRTIO_TRANSPORT *T, IN UCHAR Status);

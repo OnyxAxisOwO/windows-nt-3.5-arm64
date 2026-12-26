@@ -130,6 +130,7 @@ static BOOLEAN VirtioRngPullHw(OUT UCHAR *Dst, IN ULONG Len) {
     gRng.Desc[0].Flags = VIRTIO_DESC_F_WRITE;
     gRng.Desc[0].Next  = 0;
 
+    gRng.Avail->Flags = VIRTIO_AVAIL_F_NO_INTERRUPT;
     USHORT aidx = gRng.Avail->Idx;
     gRng.Avail->Ring[aidx % VRNG_QSIZE] = 0;
     __asm__ volatile("dsb sy" ::: "memory");
@@ -145,6 +146,8 @@ static BOOLEAN VirtioRngPullHw(OUT UCHAR *Dst, IN ULONG Len) {
             break;
         }
     }
+    /* Defensively ack/clear any VirtIO ISR latch (PCI or MMIO) so polled RNG never holds a shared IRQ line */
+    (VOID)VirtioReadAndAckIsr(&gRng.Trans);
     if (!got) return FALSE;
 
     USHORT slot = gRng.LastUsedIdx % VRNG_QSIZE;
@@ -253,6 +256,9 @@ static BOOLEAN VirtioRngInitHw(VOID) {
         }
     }
 
+    /* Polled-only RNG: keep PCI INTx masked so it can never storm a shared GIC SPI */
+    VirtioSetIntxEnabled(&gRng.Trans, FALSE);
+
     if (!VirtioNegotiateFeatures(&gRng.Trans, 0, 0, NULL, NULL)) {
         return FALSE;
     }
@@ -272,6 +278,8 @@ static BOOLEAN VirtioRngInitHw(VOID) {
     gRng.BounceVirt = mem + 0x800;
     gRng.BouncePhys = gRng.DmaPhys + 0x800ULL;
     gRng.LastUsedIdx = 0;
+    gRng.Avail->Flags = VIRTIO_AVAIL_F_NO_INTERRUPT;
+    __asm__ volatile("dsb sy" ::: "memory");
 
     if (!VirtioSetupQueue(&gRng.Trans, 0, VRNG_QSIZE,
                           gRng.DmaPhys + 0x000ULL,
@@ -284,6 +292,7 @@ static BOOLEAN VirtioRngInitHw(VOID) {
     VirtioSetStatus(&gRng.Trans,
                     VIRTIO_STAT_ACKNOWLEDGE | VIRTIO_STAT_DRIVER |
                     VIRTIO_STAT_FEATURES_OK | VIRTIO_STAT_DRIVER_OK);
+    (VOID)VirtioReadAndAckIsr(&gRng.Trans);
     __asm__ volatile("dsb sy" ::: "memory");
     gRng.HwReady = TRUE;
     return TRUE;

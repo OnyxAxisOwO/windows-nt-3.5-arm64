@@ -49,14 +49,18 @@ volatile UCHAR *VirtioBusGetPciEcam(VOID) {
     volatile UCHAR *ecam = NULL;
     USHORT vid0 = 0xFFFFU;
 
-    /* Probe low 32-bit ECAM (highmem=off) FIRST so >36-bit PA is never touched unnecessarily */
+    /* Probe 1 page of low 32-bit ECAM (highmem=off) FIRST so >36-bit PA is never touched
+     * unnecessarily and highmem=on does not waste 1 MB of I/O VA space on an empty range. */
     pa.QuadPart = (LONGLONG)VIRTIO_PCIE_ECAM_LOW_PA;
-    ecam = (volatile UCHAR *)MmMapIoSpace(pa, VIRTIO_PCIE_BUS0_SIZE, FALSE);
+    ecam = (volatile UCHAR *)MmMapIoSpace(pa, PAGE_SIZE, FALSE);
     if (ecam) {
         vid0 = vbus_pci_r16(ecam, 0);
         if (vid0 != 0xFFFFU && vid0 != 0x0000U) {
-            gSharedEcam = ecam;
-            return gSharedEcam;
+            ecam = (volatile UCHAR *)MmMapIoSpace(pa, VIRTIO_PCIE_BUS0_SIZE, FALSE);
+            if (ecam) {
+                gSharedEcam = ecam;
+                return gSharedEcam;
+            }
         }
     }
 
@@ -113,10 +117,12 @@ BOOLEAN VirtioBusFindPci(
             if (match) {
                 USHORT status = vbus_pci_r16(cfg, 0x06);
                 if (status & 0x0010U) {
-                    /* Enable Memory Space + Bus Master, unmask INTx */
+                    /* Enable Memory Space + Bus Master; keep INTx masked until driver
+                     * explicitly enables interrupts via VirtioSetIntxEnabled(T, TRUE)
+                     * so polled-only devices (e.g. VirtIO-RNG) never storm a shared SPI! */
                     USHORT cmd = vbus_pci_r16(cfg, 0x04);
                     cmd |= 0x0006U;
-                    cmd &= ~(1U << 10);
+                    cmd |= (1U << 10);
                     vbus_pci_w16(cfg, 0x04, cmd);
 
                     UCHAR capPtr = vbus_pci_r8(cfg, 0x34) & ~3U;
@@ -170,6 +176,7 @@ BOOLEAN VirtioBusFindPci(
                             if (intPin < 1 || intPin > 4) intPin = 1;
                             Out->Irq = VIRTIO_PCIE_SPI_BASE + (((dev & 3UL) + (ULONG)(intPin - 1)) & 3UL);
                             Out->IsMmio = FALSE;
+                            Out->PciCfg = cfg;
                             Out->SlotOrDev = dev;
                             Out->Func = func;
                             Out->Valid = TRUE;
@@ -215,6 +222,17 @@ BOOLEAN VirtioBusFindMmio(
         return TRUE;
     }
     return FALSE;
+}
+
+VOID VirtioSetIntxEnabled(IN VIRTIO_TRANSPORT *T, IN BOOLEAN Enable) {
+    if (!T || !T->Valid || T->IsMmio || !T->PciCfg) return;
+    USHORT cmd = vbus_pci_r16(T->PciCfg, 0x04);
+    if (Enable) {
+        cmd &= ~(1U << 10);
+    } else {
+        cmd |= (1U << 10);
+    }
+    vbus_pci_w16(T->PciCfg, 0x04, cmd);
 }
 
 VOID VirtioReset(IN VIRTIO_TRANSPORT *T) {

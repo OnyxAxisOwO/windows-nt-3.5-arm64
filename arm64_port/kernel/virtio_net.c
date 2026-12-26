@@ -210,6 +210,10 @@ BOOLEAN Arm64VirtioNetInitialize(IN PARM64_VNET_NOTIFY_CB NotifyCallback OPTIONA
     KeInitializeDpc(&gVnet.Dpc, VirtioNetDpc, &gVnet);
     gVnet.Ready = TRUE;
 
+    /* Unmask PCI INTx now that queues are configured and ISR is ready */
+    (VOID)VirtioReadAndAckIsr(&gVnet.Trans);
+    VirtioSetIntxEnabled(&gVnet.Trans, TRUE);
+
     KeInitializeInterrupt(
         &gVnet.InterruptObj,
         VirtioNetIsr,

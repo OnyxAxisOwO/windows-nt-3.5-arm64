@@ -3667,6 +3667,16 @@ static ULONGLONG mm_arm64_max_pa(VOID) {
     return (bits >= 52) ? 0x000FFFFFFFFFFFFFULL : ((1ULL << bits) - 1ULL);
 }
 
+typedef struct _MM_IO_MAP_ENTRY {
+    ULONGLONG PaStart;
+    ULONGLONG PaEnd;
+    ULONG_PTR VaStart;
+    BOOLEAN   CacheEnable;
+} MM_IO_MAP_ENTRY;
+
+static MM_IO_MAP_ENTRY gIoMapCache[64];
+static ULONG gIoMapCacheCount = 0;
+
 PVOID MmMapIoSpace(IN PHYSICAL_ADDRESS PhysicalAddress, IN ULONG NumberOfBytes, IN BOOLEAN CacheEnable) {
     static ULONG_PTR next_io_va = 0xFF000000ULL;
     ULONGLONG pa_aligned = (ULONGLONG)PhysicalAddress.QuadPart & ~0xFFFULL;
@@ -3679,6 +3689,16 @@ PVOID MmMapIoSpace(IN PHYSICAL_ADDRESS PhysicalAddress, IN ULONG NumberOfBytes, 
     }
     KIRQL OldIrql;
     KeAcquireSpinLock(&gMmPtLock, &OldIrql);
+    /* Reuse any existing permanent kernel I/O mapping that covers this PA range & caching mode */
+    for (ULONG i = 0; i < gIoMapCacheCount; i++) {
+        if (gIoMapCache[i].CacheEnable == CacheEnable &&
+            pa_aligned >= gIoMapCache[i].PaStart &&
+            pa_last <= gIoMapCache[i].PaEnd) {
+            ULONG_PTR reuse_va = gIoMapCache[i].VaStart + (ULONG_PTR)(pa_aligned - gIoMapCache[i].PaStart) + off;
+            KeReleaseSpinLock(&gMmPtLock, OldIrql);
+            return (PVOID)reuse_va;
+        }
+    }
     if (next_io_va + (ULONG_PTR)pages * PAGE_SIZE > 0xFFDF0000ULL) {
         KeReleaseSpinLock(&gMmPtLock, OldIrql);
         return NULL;
@@ -3688,6 +3708,13 @@ PVOID MmMapIoSpace(IN PHYSICAL_ADDRESS PhysicalAddress, IN ULONG NumberOfBytes, 
     ULONGLONG attrs = (CacheEnable ? (PT_ATTR_NORMAL | PT_SH_INNER) : PT_ATTR_DEVICE) | PT_AP_EL1_RW | PT_PXN | PT_UXN;
     for (ULONG i = 0; i < pages; i++) {
         pt_map_4kb(gKernelL1Phys, va + (ULONG_PTR)i * PAGE_SIZE, pa_aligned + ((ULONGLONG)i << PAGE_SHIFT), attrs);
+    }
+    if (gIoMapCacheCount < 64) {
+        gIoMapCache[gIoMapCacheCount].PaStart     = pa_aligned;
+        gIoMapCache[gIoMapCacheCount].PaEnd       = pa_last;
+        gIoMapCache[gIoMapCacheCount].VaStart     = va;
+        gIoMapCache[gIoMapCacheCount].CacheEnable = CacheEnable;
+        gIoMapCacheCount++;
     }
     KeReleaseSpinLock(&gMmPtLock, OldIrql);
     KeFlushCurrentTb();

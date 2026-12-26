@@ -984,6 +984,18 @@ static BOOLEAN mm_materialize_page_locked(
         return TRUE;
     }
 
+    if (vad->Type == VAD_TYPE_MAPPED && vad->Section != NULL) {
+        /* Re-materialize a previously MEM_DECOMMIT-ed SEC_BASED/mapped section page (e.g. CSRSS Desktop Heap) */
+        ULONG pg = vad->SectionPageOff + (ULONG)((page_va - vad->StartVa) >> PAGE_SHIFT);
+        ULONG pfn = section_get_pfn(vad->Section, pg);
+        if (pfn == 0xFFFFFFFF) return FALSE;
+        ULONGLONG attrs = protect_to_arm64_attrs(prot, TRUE);
+        if (!pt_map_4kb(l1_phys, page_va, pfn_to_pa(pfn), attrs)) return FALSE;
+        pt_flush_va(page_va);
+        if (protect_is_executable(prot)) HalSweepIcache();
+        return TRUE;
+    }
+
     if (vad->Type == VAD_TYPE_PRIVATE || vad->Type == VAD_TYPE_IMAGE) {
         ULONG pfn = alloc_user_page();
         if (pfn == 0xFFFFFFFF) return FALSE;

@@ -713,6 +713,14 @@ BOOL WINAPI IsValidCodePage(
      */
 
     /*
+     *  Support UTF-8 (CP_UTF8 = 65001) for modern Win32 / V8 / Chromium.
+     */
+    if (CodePage == 65001)
+    {
+        return (TRUE);
+    }
+
+    /*
      *  Do the quick check for the code page value equal to either
      *  the Ansi code page value or the OEM code page value.
      */
@@ -796,6 +804,23 @@ BOOL WINAPI GetCPInfo(
     BYTE *pLeadBytes;             /* ptr to lead byte ranges */
     UINT Ctr;                     /* loop counter */
 
+
+    if (CodePage == 65001)
+    {
+        if (lpCPInfo == NULL)
+        {
+            SetLastError( ERROR_INVALID_PARAMETER );
+            return ( FALSE );
+        }
+        lpCPInfo->MaxCharSize = 4;
+        (lpCPInfo->DefaultChar)[0] = '?';
+        (lpCPInfo->DefaultChar)[1] = 0;
+        for (Ctr = 0; Ctr < MAX_LEADBYTES; Ctr++)
+        {
+            (lpCPInfo->LeadByte)[Ctr] = 0;
+        }
+        return ( TRUE );
+    }
 
     /*
      *  Get the code page value and the appropriate hash node.
@@ -975,6 +1000,112 @@ int WINAPI MultiByteToWideChar(
     PMB_TABLE pMBTbl;             /* ptr to correct MB table (MB or GLYPH) */
     int ctr;                      /* loop counter */
 
+
+    /*
+     *  UTF-8 (CP_UTF8 = 65001) -> UTF-16LE (RFC 3629)
+     */
+    if (CodePage == 65001)
+    {
+        int srcLen, i = 0, outIdx = 0;
+        const unsigned char *s = (const unsigned char *)lpMultiByteStr;
+
+        if ((cchMultiByte == 0) || (cchWideChar < 0) ||
+            (lpMultiByteStr == NULL) ||
+            ((cchWideChar != 0) && (lpWideCharStr == NULL)) ||
+            (lpMultiByteStr == (LPSTR)lpWideCharStr))
+        {
+            SetLastError( ERROR_INVALID_PARAMETER );
+            return ( 0 );
+        }
+        if (dwFlags & ~MB_ERR_INVALID_CHARS)
+        {
+            SetLastError( ERROR_INVALID_FLAGS );
+            return ( 0 );
+        }
+        srcLen = (cchMultiByte < 0) ? ((int)strlen(lpMultiByteStr) + 1) : cchMultiByte;
+
+        while (i < srcLen)
+        {
+            unsigned char b0 = s[i];
+            unsigned int cp;
+            int seqLen;
+
+            if (b0 < 0x80)
+            {
+                cp = b0;
+                seqLen = 1;
+            }
+            else if (b0 >= 0xC2 && b0 <= 0xDF && (i + 1) < srcLen &&
+                     (s[i + 1] & 0xC0) == 0x80)
+            {
+                cp = ((unsigned int)(b0 & 0x1F) << 6) | (unsigned int)(s[i + 1] & 0x3F);
+                seqLen = 2;
+            }
+            else if (b0 >= 0xE0 && b0 <= 0xEF && (i + 2) < srcLen &&
+                     (s[i + 1] & 0xC0) == 0x80 && (s[i + 2] & 0xC0) == 0x80 &&
+                     !(b0 == 0xE0 && s[i + 1] < 0xA0) &&
+                     !(b0 == 0xED && s[i + 1] >= 0xA0))
+            {
+                cp = ((unsigned int)(b0 & 0x0F) << 12) |
+                     ((unsigned int)(s[i + 1] & 0x3F) << 6) |
+                     (unsigned int)(s[i + 2] & 0x3F);
+                seqLen = 3;
+            }
+            else if (b0 >= 0xF0 && b0 <= 0xF4 && (i + 3) < srcLen &&
+                     (s[i + 1] & 0xC0) == 0x80 && (s[i + 2] & 0xC0) == 0x80 &&
+                     (s[i + 3] & 0xC0) == 0x80 &&
+                     !(b0 == 0xF0 && s[i + 1] < 0x90) &&
+                     !(b0 == 0xF4 && s[i + 1] >= 0x90))
+            {
+                cp = ((unsigned int)(b0 & 0x07) << 18) |
+                     ((unsigned int)(s[i + 1] & 0x3F) << 12) |
+                     ((unsigned int)(s[i + 2] & 0x3F) << 6) |
+                     (unsigned int)(s[i + 3] & 0x3F);
+                seqLen = 4;
+            }
+            else
+            {
+                if (dwFlags & MB_ERR_INVALID_CHARS)
+                {
+                    SetLastError( ERROR_NO_UNICODE_TRANSLATION );
+                    return ( 0 );
+                }
+                cp = 0xFFFD;
+                seqLen = 1;
+            }
+
+            if (cp <= 0xFFFF)
+            {
+                if (cchWideChar != 0)
+                {
+                    if (outIdx >= cchWideChar)
+                    {
+                        SetLastError( ERROR_INSUFFICIENT_BUFFER );
+                        return ( 0 );
+                    }
+                    lpWideCharStr[outIdx] = (WCHAR)cp;
+                }
+                outIdx += 1;
+            }
+            else
+            {
+                cp -= 0x10000;
+                if (cchWideChar != 0)
+                {
+                    if (outIdx + 1 >= cchWideChar)
+                    {
+                        SetLastError( ERROR_INSUFFICIENT_BUFFER );
+                        return ( 0 );
+                    }
+                    lpWideCharStr[outIdx]     = (WCHAR)(0xD800 + (cp >> 10));
+                    lpWideCharStr[outIdx + 1] = (WCHAR)(0xDC00 + (cp & 0x3FF));
+                }
+                outIdx += 2;
+            }
+            i += seqLen;
+        }
+        return outIdx;
+    }
 
     /*
      *  Get the code page value and the appropriate hash node.
@@ -1479,6 +1610,107 @@ int WINAPI WideCharToMultiByte(
     int IfCompositeChk;           /* if check for composite */
     BOOL TmpUsed;                 /* temp storage for default used */
 
+
+    /*
+     *  UTF-16LE -> UTF-8 (CP_UTF8 = 65001, RFC 3629)
+     */
+    if (CodePage == 65001)
+    {
+        int srcLen, i = 0, outIdx = 0;
+
+        if ((lpDefaultChar != NULL) || (lpUsedDefaultChar != NULL) ||
+            (cchWideChar == 0) || (cchMultiByte < 0) ||
+            (lpWideCharStr == NULL) ||
+            ((cchMultiByte != 0) && (lpMultiByteStr == NULL)) ||
+            (lpWideCharStr == (LPWSTR)lpMultiByteStr))
+        {
+            SetLastError( ERROR_INVALID_PARAMETER );
+            return ( 0 );
+        }
+        if (dwFlags & ~0x00000080UL) /* WC_ERR_INVALID_CHARS */
+        {
+            SetLastError( ERROR_INVALID_FLAGS );
+            return ( 0 );
+        }
+        srcLen = (cchWideChar < 0) ? (NlsStrLenW(lpWideCharStr) + 1) : cchWideChar;
+
+        while (i < srcLen)
+        {
+            unsigned int cp = (unsigned int)lpWideCharStr[i++];
+            unsigned char buf[4];
+            int n;
+
+            if (cp >= 0xD800 && cp <= 0xDBFF)
+            {
+                if (i < srcLen && lpWideCharStr[i] >= 0xDC00 && lpWideCharStr[i] <= 0xDFFF)
+                {
+                    unsigned int lo = (unsigned int)lpWideCharStr[i++];
+                    cp = 0x10000 + (((cp - 0xD800) << 10) | (lo - 0xDC00));
+                }
+                else
+                {
+                    if (dwFlags & 0x00000080UL)
+                    {
+                        SetLastError( ERROR_NO_UNICODE_TRANSLATION );
+                        return ( 0 );
+                    }
+                    cp = 0xFFFD;
+                }
+            }
+            else if (cp >= 0xDC00 && cp <= 0xDFFF)
+            {
+                if (dwFlags & 0x00000080UL)
+                {
+                    SetLastError( ERROR_NO_UNICODE_TRANSLATION );
+                    return ( 0 );
+                }
+                cp = 0xFFFD;
+            }
+
+            if (cp < 0x80)
+            {
+                buf[0] = (unsigned char)cp;
+                n = 1;
+            }
+            else if (cp < 0x800)
+            {
+                buf[0] = (unsigned char)(0xC0 | (cp >> 6));
+                buf[1] = (unsigned char)(0x80 | (cp & 0x3F));
+                n = 2;
+            }
+            else if (cp < 0x10000)
+            {
+                buf[0] = (unsigned char)(0xE0 | (cp >> 12));
+                buf[1] = (unsigned char)(0x80 | ((cp >> 6) & 0x3F));
+                buf[2] = (unsigned char)(0x80 | (cp & 0x3F));
+                n = 3;
+            }
+            else
+            {
+                buf[0] = (unsigned char)(0xF0 | (cp >> 18));
+                buf[1] = (unsigned char)(0x80 | ((cp >> 12) & 0x3F));
+                buf[2] = (unsigned char)(0x80 | ((cp >> 6) & 0x3F));
+                buf[3] = (unsigned char)(0x80 | (cp & 0x3F));
+                n = 4;
+            }
+
+            if (cchMultiByte != 0)
+            {
+                int k;
+                if (outIdx + n > cchMultiByte)
+                {
+                    SetLastError( ERROR_INSUFFICIENT_BUFFER );
+                    return ( 0 );
+                }
+                for (k = 0; k < n; k++)
+                {
+                    lpMultiByteStr[outIdx + k] = (CHAR)buf[k];
+                }
+            }
+            outIdx += n;
+        }
+        return outIdx;
+    }
 
     /*
      *  Get the code page value and the appropriate hash node.

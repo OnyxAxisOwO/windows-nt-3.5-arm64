@@ -46,6 +46,22 @@
 
 #define SECCACHE_SLOTS      1024UL
 #define SECCACHE_MASK       (SECCACHE_SLOTS - 1UL)
+#define FAT32_BURST_SECTORS 64UL /* 32 KB multi-sector burst matching VirtIO-blk bounce buffer */
+
+#define FAT32_MAX_LOCKS     128UL
+typedef struct _FAT32_BYTE_LOCK {
+    BOOLEAN      InUse;
+    BOOLEAN      Exclusive;
+    ULONG        ParentDirCluster;
+    ULONG        MainSlot;
+    PFILE_OBJECT FileObject;
+    ULONG        Key;
+    ULONGLONG    Offset;
+    ULONGLONG    Length;
+} FAT32_BYTE_LOCK;
+
+static FAT32_BYTE_LOCK gFatLocks[FAT32_MAX_LOCKS];
+static UCHAR gFatZeroBurst[FAT32_BURST_SECTORS * FAT32_SECTOR_SIZE]; /* 32 KB zeroed .bss */
 
 #pragma pack(push, 1)
 typedef struct _FAT32_DIRENT {
@@ -371,6 +387,17 @@ static NTSTATUS fat_read_sector(ULONGLONG lba, OUT UCHAR buf[FAT32_SECTOR_SIZE])
     return st;
 }
 
+static VOID fat_invalidate_sec_cache_range(ULONGLONG lba, ULONG count) {
+    if (!gFat.SecCache) return;
+    for (ULONG i = 0; i < count; i++) {
+        ULONGLONG cur = lba + i;
+        ULONG slot = (ULONG)(cur & SECCACHE_MASK);
+        if (gFat.SecCache[slot].Valid && gFat.SecCache[slot].Lba == cur) {
+            gFat.SecCache[slot].Valid = FALSE;
+        }
+    }
+}
+
 static NTSTATUS fat_write_sector(ULONGLONG lba, IN const UCHAR buf[FAT32_SECTOR_SIZE]) {
     NTSTATUS st = Arm64VirtioBlkWriteSectors(lba, 1, buf);
     if (NT_SUCCESS(st) && gFat.SecCache) {
@@ -465,11 +492,15 @@ static ULONG fat_alloc_cluster(BOOLEAN zeroFill) {
     gFat.NextFreeHint = (found + 1 < maxClus) ? (found + 1) : 2;
 
     if (zeroFill) {
-        UCHAR z[FAT32_SECTOR_SIZE];
-        RtlZeroMemory(z, sizeof(z));
         ULONGLONG lba = fat_cluster_to_lba(found);
-        for (ULONG s = 0; s < gFat.SectorsPerCluster; s++) {
-            fat_write_sector(lba + s, z);
+        ULONG rem = gFat.SectorsPerCluster;
+        ULONGLONG cur = lba;
+        while (rem > 0) {
+            ULONG chunk = (rem > FAT32_BURST_SECTORS) ? FAT32_BURST_SECTORS : rem;
+            Arm64VirtioBlkWriteSectors(cur, chunk, gFatZeroBurst);
+            fat_invalidate_sec_cache_range(cur, chunk);
+            cur += chunk;
+            rem -= chunk;
         }
     }
     return found;
@@ -1123,19 +1154,41 @@ static NTSTATUS fat_fcb_read_data(PFAT32_FCB fcb, ULONG offset, OUT PVOID buffer
         ULONG chunk = FAT32_SECTOR_SIZE - offInSec;
         if (chunk > toRead - done) chunk = toRead - done;
 
-        /* Fast multi-sector path for aligned full-sector reads spanning contiguous sectors in this cluster */
+        /* Fast 32 KB multi-sector / multi-cluster burst path for aligned full-sector reads */
         if (offInSec == 0 && chunk == FAT32_SECTOR_SIZE && (toRead - done) >= FAT32_SECTOR_SIZE) {
-            ULONG remSecInCl = gFat.SectorsPerCluster - secInCl;
-            ULONG fullSecs = (toRead - done) / FAT32_SECTOR_SIZE;
-            if (fullSecs > remSecInCl) fullSecs = remSecInCl;
-            for (ULONG s = 0; s < fullSecs; s++) {
-                NTSTATUS st = fat_read_sector(lba + s, dst + done + s * FAT32_SECTOR_SIZE);
-                if (!NT_SUCCESS(st)) {
-                    if (outRead) *outRead = done;
-                    return st;
-                }
+            ULONG maxSecs = (toRead - done) / FAT32_SECTOR_SIZE;
+            if (maxSecs > FAT32_BURST_SECTORS) maxSecs = FAT32_BURST_SECTORS;
+
+            ULONG batchSecs = gFat.SectorsPerCluster - secInCl;
+            if (batchSecs > maxSecs) batchSecs = maxSecs;
+
+            ULONG lastClus = clus;
+            ULONG lastClusIdx = clusIdx;
+            while (batchSecs < maxSecs) {
+                ULONG nxt = fat_get_entry(lastClus);
+                if (nxt != lastClus + 1UL || nxt >= FAT32_EOC || nxt < 2) break;
+                lastClus = nxt;
+                lastClusIdx++;
+                ULONG add = gFat.SectorsPerCluster;
+                if (batchSecs + add > maxSecs) add = maxSecs - batchSecs;
+                batchSecs += add;
             }
-            done += fullSecs * FAT32_SECTOR_SIZE;
+
+            fcb->CacheClusIdx = lastClusIdx;
+            fcb->CacheClusNum = lastClus;
+
+            NTSTATUS st;
+            if (batchSecs >= 2) {
+                /* SecCache is strictly write-through, so direct multi-sector VirtIO-blk read is 100% coherent */
+                st = Arm64VirtioBlkReadSectors(lba, batchSecs, dst + done);
+            } else {
+                st = fat_read_sector(lba, dst + done);
+            }
+            if (!NT_SUCCESS(st)) {
+                if (outRead) *outRead = done;
+                return st;
+            }
+            done += batchSecs * FAT32_SECTOR_SIZE;
         } else {
             NTSTATUS st = fat_read_sector(lba, secBuf);
             if (!NT_SUCCESS(st)) {
@@ -1263,8 +1316,59 @@ static NTSTATUS fat_fcb_write_data(PFAT32_FCB fcb, ULONG offset, IN const VOID *
         if (chunk > length - done) chunk = length - done;
 
         NTSTATUS st;
-        if (offInSec == 0 && chunk == FAT32_SECTOR_SIZE) {
-            st = fat_write_sector(lba, src + done);
+        if (offInSec == 0 && chunk == FAT32_SECTOR_SIZE && (length - done) >= FAT32_SECTOR_SIZE) {
+            ULONG maxSecs = (length - done) / FAT32_SECTOR_SIZE;
+            if (maxSecs > FAT32_BURST_SECTORS) maxSecs = FAT32_BURST_SECTORS;
+
+            ULONG batchSecs = gFat.SectorsPerCluster - secInCl;
+            if (batchSecs > maxSecs) batchSecs = maxSecs;
+
+            ULONG lastClus = clus;
+            ULONG lastClusIdx = clusIdx;
+            while (batchSecs < maxSecs) {
+                ULONG nxt = fat_get_entry(lastClus);
+                if (nxt == lastClus + 1UL && nxt < FAT32_EOC && nxt >= 2) {
+                    lastClus = nxt;
+                    lastClusIdx++;
+                    ULONG add = gFat.SectorsPerCluster;
+                    if (batchSecs + add > maxSecs) add = maxSecs - batchSecs;
+                    batchSecs += add;
+                } else if ((nxt >= FAT32_EOC || nxt < 2) &&
+                           (maxSecs - batchSecs) >= gFat.SectorsPerCluster &&
+                           (lastClus + 1UL) < (gFat.TotalClusters + 2UL) &&
+                           (gFat.FatTable[lastClus + 1UL] & FAT32_MASK) == 0) {
+                    /* Fast contiguous file extension: full cluster will be overwritten immediately */
+                    ULONG nextFree = lastClus + 1UL;
+                    fat_set_entry(lastClus, nextFree);
+                    fat_set_entry(nextFree, FAT32_EOC_MARK);
+                    if (gFat.NextFreeHint == nextFree) {
+                        gFat.NextFreeHint = (nextFree + 1UL < gFat.TotalClusters + 2UL) ? (nextFree + 1UL) : 2UL;
+                    }
+                    lastClus = nextFree;
+                    lastClusIdx++;
+                    batchSecs += gFat.SectorsPerCluster;
+                } else {
+                    break;
+                }
+            }
+
+            fcb->CacheClusIdx = lastClusIdx;
+            fcb->CacheClusNum = lastClus;
+
+            if (batchSecs >= 2) {
+                st = Arm64VirtioBlkWriteSectors(lba, batchSecs, src + done);
+                if (NT_SUCCESS(st)) {
+                    fat_invalidate_sec_cache_range(lba, batchSecs);
+                }
+            } else {
+                st = fat_write_sector(lba, src + done);
+            }
+            if (!NT_SUCCESS(st)) {
+                if (outWritten) *outWritten = done;
+                return st;
+            }
+            done += batchSecs * FAT32_SECTOR_SIZE;
+            continue;
         } else {
             st = fat_read_sector(lba, secBuf);
             if (NT_SUCCESS(st)) {
@@ -1445,7 +1549,11 @@ NTSTATUS Arm64Fat32FlushVolume(VOID) {
  * ============================================================================ */
 
 NTSTATUS Arm64Fat32Create(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
-    (VOID)DeviceObject;
+    /* Ensure IRP_MJ_LOCK_CONTROL is registered on the boot volume driver (for SQLite/Chromium locks) */
+    if (DeviceObject && DeviceObject->DriverObject &&
+        DeviceObject->DriverObject->MajorFunction[IRP_MJ_LOCK_CONTROL] != Arm64Fat32LockControl) {
+        DeviceObject->DriverObject->MajorFunction[IRP_MJ_LOCK_CONTROL] = Arm64Fat32LockControl;
+    }
     PIO_STACK_LOCATION irpSp = IoGetCurrentIrpStackLocation(Irp);
     PFILE_OBJECT fo = irpSp->FileObject;
     ULONG options = irpSp->Parameters.Create.Options;
@@ -1745,6 +1853,12 @@ NTSTATUS Arm64Fat32Cleanup(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
 
     if (fcb && fcb->Magic == FAT32_FCB_MAGIC && !fcb->IsRoot && !fcb->IsTargetDirOpen) {
         KeWaitForSingleObject(&gFat.Lock, Executive, KernelMode, FALSE, NULL);
+        /* Release any byte-range locks held by this FILE_OBJECT */
+        for (ULONG i = 0; i < FAT32_MAX_LOCKS; i++) {
+            if (gFatLocks[i].InUse && gFatLocks[i].FileObject == fo) {
+                gFatLocks[i].InUse = FALSE;
+            }
+        }
         if (fcb->DeletePending) {
             fat_refresh_fcb_from_disk(fcb);
             BOOLEAN ok = TRUE;
@@ -2390,6 +2504,104 @@ NTSTATUS Arm64Fat32FlushBuffers(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
     Irp->IoStatus.Information = 0;
     IoCompleteRequest(Irp, IO_NO_INCREMENT);
     return st;
+}
+
+static BOOLEAN fat_ranges_overlap(ULONGLONG s1, ULONGLONG l1, ULONGLONG s2, ULONGLONG l2) {
+    if (l1 == 0 || l2 == 0) return FALSE;
+    ULONGLONG e1 = (s1 + l1 < s1) ? ~0ULL : (s1 + l1);
+    ULONGLONG e2 = (s2 + l2 < s2) ? ~0ULL : (s2 + l2);
+    return (BOOLEAN)(s1 < e2 && s2 < e1);
+}
+
+NTSTATUS Arm64Fat32LockControl(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
+    (VOID)DeviceObject;
+    PIO_STACK_LOCATION irpSp = IoGetCurrentIrpStackLocation(Irp);
+    PFILE_OBJECT fo = irpSp->FileObject;
+    PFAT32_FCB fcb = fo ? (PFAT32_FCB)fo->FsContext : NULL;
+    NTSTATUS status = STATUS_SUCCESS;
+
+    if (!fcb || fcb->Magic != FAT32_FCB_MAGIC || fcb->IsDirectory) {
+        Irp->IoStatus.Status = STATUS_INVALID_PARAMETER;
+        Irp->IoStatus.Information = 0;
+        IoCompleteRequest(Irp, IO_NO_INCREMENT);
+        return STATUS_INVALID_PARAMETER;
+    }
+
+    KeWaitForSingleObject(&gFat.Lock, Executive, KernelMode, FALSE, NULL);
+
+    if (irpSp->MinorFunction == IRP_MN_LOCK) {
+        ULONGLONG off = (ULONGLONG)irpSp->Parameters.LockControl.ByteOffset.QuadPart;
+        ULONGLONG len = irpSp->Parameters.LockControl.Length
+                        ? (ULONGLONG)irpSp->Parameters.LockControl.Length->QuadPart : 0ULL;
+        ULONG key = irpSp->Parameters.LockControl.Key;
+        BOOLEAN excl = (BOOLEAN)((irpSp->Flags & SL_EXCLUSIVE_LOCK) != 0);
+
+        /* Check for conflicting locks on the same underlying file from another handle/key */
+        for (ULONG i = 0; i < FAT32_MAX_LOCKS; i++) {
+            if (!gFatLocks[i].InUse) continue;
+            if (gFatLocks[i].ParentDirCluster != fcb->ParentDirCluster ||
+                gFatLocks[i].MainSlot != fcb->MainSlot) continue;
+            if (gFatLocks[i].FileObject == fo && gFatLocks[i].Key == key) continue;
+            if ((excl || gFatLocks[i].Exclusive) &&
+                fat_ranges_overlap(off, len, gFatLocks[i].Offset, gFatLocks[i].Length)) {
+                status = STATUS_LOCK_NOT_GRANTED;
+                break;
+            }
+        }
+
+        if (NT_SUCCESS(status)) {
+            ULONG freeIdx = FAT32_MAX_LOCKS;
+            for (ULONG i = 0; i < FAT32_MAX_LOCKS; i++) {
+                if (!gFatLocks[i].InUse) { freeIdx = i; break; }
+            }
+            if (freeIdx < FAT32_MAX_LOCKS) {
+                gFatLocks[freeIdx].InUse            = TRUE;
+                gFatLocks[freeIdx].Exclusive        = excl;
+                gFatLocks[freeIdx].ParentDirCluster = fcb->ParentDirCluster;
+                gFatLocks[freeIdx].MainSlot         = fcb->MainSlot;
+                gFatLocks[freeIdx].FileObject       = fo;
+                gFatLocks[freeIdx].Key              = key;
+                gFatLocks[freeIdx].Offset           = off;
+                gFatLocks[freeIdx].Length           = len;
+            }
+        }
+    } else if (irpSp->MinorFunction == IRP_MN_UNLOCK_SINGLE) {
+        ULONGLONG off = (ULONGLONG)irpSp->Parameters.LockControl.ByteOffset.QuadPart;
+        ULONGLONG len = irpSp->Parameters.LockControl.Length
+                        ? (ULONGLONG)irpSp->Parameters.LockControl.Length->QuadPart : 0ULL;
+        ULONG key = irpSp->Parameters.LockControl.Key;
+        BOOLEAN found = FALSE;
+        for (ULONG i = 0; i < FAT32_MAX_LOCKS; i++) {
+            if (gFatLocks[i].InUse && gFatLocks[i].FileObject == fo &&
+                gFatLocks[i].Key == key && gFatLocks[i].Offset == off && gFatLocks[i].Length == len) {
+                gFatLocks[i].InUse = FALSE;
+                found = TRUE;
+                break;
+            }
+        }
+        status = found ? STATUS_SUCCESS : STATUS_RANGE_NOT_LOCKED;
+    } else if (irpSp->MinorFunction == IRP_MN_UNLOCK_ALL) {
+        for (ULONG i = 0; i < FAT32_MAX_LOCKS; i++) {
+            if (gFatLocks[i].InUse && gFatLocks[i].FileObject == fo) {
+                gFatLocks[i].InUse = FALSE;
+            }
+        }
+        status = STATUS_SUCCESS;
+    } else if (irpSp->MinorFunction == IRP_MN_UNLOCK_ALL_BY_KEY) {
+        ULONG key = irpSp->Parameters.LockControl.Key;
+        for (ULONG i = 0; i < FAT32_MAX_LOCKS; i++) {
+            if (gFatLocks[i].InUse && gFatLocks[i].FileObject == fo && gFatLocks[i].Key == key) {
+                gFatLocks[i].InUse = FALSE;
+            }
+        }
+        status = STATUS_SUCCESS;
+    }
+
+    KeReleaseMutex(&gFat.Lock, FALSE);
+    Irp->IoStatus.Status = status;
+    Irp->IoStatus.Information = 0;
+    IoCompleteRequest(Irp, IO_NO_INCREMENT);
+    return status;
 }
 
 /* ============================================================================

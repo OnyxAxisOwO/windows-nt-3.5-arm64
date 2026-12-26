@@ -38,6 +38,7 @@ extern VOID HalArm64HandleIrq(PKTRAP_FRAME TrapFrame);
 extern VOID ExpInitializeExecutive(IN ULONG Number, IN PLOADER_PARAMETER_BLOCK LoaderBlock);
 extern VOID PspUserThreadStartup(IN PKSTART_ROUTINE StartRoutine, IN PVOID StartContext);
 extern BOOLEAN MmArm64AccessFault(IN BOOLEAN StoreInstruction, IN PVOID VirtualAddress, IN KPROCESSOR_MODE PreviousMode);
+extern NTSTATUS MmArm64GetLastFaultStatus(VOID);
 extern BOOLEAN MmArm64ValidateUserBuffer(IN PVOID Address, IN ULONG Length, IN BOOLEAN WriteAccess);
 extern BOOLEAN RtlArm64DispatchKernelException(IN PEXCEPTION_RECORD ExceptionRecord, IN PCONTEXT InitialContext, OUT PCONTEXT OutTargetContext);
 extern VOID RtlArm64RestoreContext(IN PCONTEXT ContextRecord);
@@ -942,6 +943,7 @@ VOID KiArm64SyncHandler(IN PKTRAP_FRAME TrapFrame) {
         if (MmArm64AccessFault(IsWrite, FaultVa, (KPROCESSOR_MODE)TrapFrame->PreviousMode)) {
             return;
         }
+        NTSTATUS FaultStatus = MmArm64GetLastFaultStatus();
         if (TrapFrame->PreviousMode == UserMode) {
             /* Legacy smss_arm64 kernel-protection probe recovery (only when FaultVa is in kernel
              * space and ArbitraryUserPointer points within 64 bytes ahead of Pc so LDRSNAP.C's
@@ -961,7 +963,7 @@ VOID KiArm64SyncHandler(IN PKTRAP_FRAME TrapFrame) {
             EXCEPTION_RECORD er;
             CONTEXT ctx;
             RtlZeroMemory(&er, sizeof(er));
-            er.ExceptionCode = STATUS_ACCESS_VIOLATION;
+            er.ExceptionCode = FaultStatus;
             er.ExceptionFlags = 0;
             er.ExceptionAddress = (PVOID)(ULONG_PTR)TrapFrame->Pc;
             er.NumberParameters = 2;
@@ -981,7 +983,7 @@ VOID KiArm64SyncHandler(IN PKTRAP_FRAME TrapFrame) {
             if (Thread) {
                 Thread->PreviousMode = KernelMode;
             }
-            ZwTerminateThread(NtCurrentThread(), STATUS_ACCESS_VIOLATION);
+            ZwTerminateThread(NtCurrentThread(), FaultStatus);
             KeBugCheckEx(UNEXPECTED_KERNEL_MODE_TRAP, Ec, (ULONG)TrapFrame->Pc, (ULONG)TrapFrame->Far, (ULONG)TrapFrame->Esr);
         } else if ((ULONG_PTR)FaultVa < (ULONG_PTR)MM_USER_PROBE_ADDRESS + 0x10000ULL ||
                    ((ULONG_PTR)FaultVa >= 0x100000000ULL && (ULONG_PTR)FaultVa < 0x7FFFFF0000ULL)) {
@@ -991,7 +993,7 @@ VOID KiArm64SyncHandler(IN PKTRAP_FRAME TrapFrame) {
             EXCEPTION_RECORD er;
             CONTEXT ctx, target_ctx;
             RtlZeroMemory(&er, sizeof(er));
-            er.ExceptionCode = STATUS_ACCESS_VIOLATION;
+            er.ExceptionCode = FaultStatus;
             er.ExceptionAddress = (PVOID)(ULONG_PTR)TrapFrame->Pc;
             er.NumberParameters = 2;
             er.ExceptionInformation[0] = IsWrite ? 1 : 0;

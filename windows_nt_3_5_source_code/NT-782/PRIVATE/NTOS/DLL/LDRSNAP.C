@@ -129,7 +129,7 @@ LprpUnprotectThunk(
     //
 
     Status = STATUS_UNSUCCESSFUL;
-    FaultAddress = (PVOID)(ExceptionInfo->ExceptionRecord->ExceptionInformation[1] & ~0x3);
+    FaultAddress = (PVOID)(ExceptionInfo->ExceptionRecord->ExceptionInformation[1] & ~(ULONG_PTR)0x7);
     if ( ExceptionInfo->ExceptionRecord->ExceptionCode == STATUS_ACCESS_VIOLATION ) {
 
             if (ExceptionInfo->ExceptionRecord->ExceptionInformation[0] &&
@@ -1698,9 +1698,9 @@ Return Value:
              } else {
 #if LDRDBG
                       if (HintIndex) {
-                          DbgPrint("LDR: Warning HintIndex Failure. Name %s (%lx) Hint 0x%lx\n",
+                          DbgPrint("LDR: Warning HintIndex Failure. Name %s (%p) Hint 0x%lx\n",
                               ImportString,
-                              (ULONG)Thunk->u1.AddressOfData->Name,
+                              (PVOID)AddressOfData->Name,
                               (ULONG)HintIndex
                               );
                       }
@@ -1954,7 +1954,7 @@ Return Value:
                         );
     if (ImportDescriptor) {
             while (ImportDescriptor->Name && ImportDescriptor->FirstThunk) {
-                ImportName = (PSZ)((ULONG)LdrDataTableEntry->DllBase + ImportDescriptor->Name);
+                ImportName = (PSZ)((ULONG_PTR)LdrDataTableEntry->DllBase + ImportDescriptor->Name);
                 LdrDataTableEntry->Flags |= LDRP_UNLOAD_IN_PROGRESS;
 
                 RtlInitAnsiString(&AnsiString, ImportName);
@@ -2034,7 +2034,7 @@ Return Value:
                         );
     if (ImportDescriptor) {
             while (ImportDescriptor->Name && ImportDescriptor->FirstThunk) {
-                ImportName = (PSZ)((ULONG)LdrDataTableEntry->DllBase + ImportDescriptor->Name);
+                ImportName = (PSZ)((ULONG_PTR)LdrDataTableEntry->DllBase + ImportDescriptor->Name);
                 LdrDataTableEntry->Flags |= LDRP_LOAD_IN_PROGRESS;
 
                 RtlInitAnsiString(&AnsiString, ImportName);
@@ -2250,7 +2250,7 @@ Return Value:
         ++p;
     }
 
-    BaseDllName->Length = (USHORT)((ULONG)p - (ULONG)pp);
+    BaseDllName->Length = (USHORT)((ULONG_PTR)p - (ULONG_PTR)pp);
     BaseDllName->MaximumLength = BaseDllName->Length + (USHORT)sizeof(UNICODE_NULL);
     BaseDllName->Buffer = RtlAllocateHeap(RtlProcessHeap(),0, BaseDllName->MaximumLength);
     RtlMoveMemory(BaseDllName->Buffer,

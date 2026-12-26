@@ -230,7 +230,7 @@ Return Value:
     if (!Peb->Ldr) {
         pw = (PWSTR)Peb->ProcessParameters->ImagePathName.Buffer;
         if (!(Peb->ProcessParameters->Flags & RTL_USER_PROC_PARAMS_NORMALIZED)) {
-            pw = (PWSTR)((PCHAR)pw + (ULONG)(Peb->ProcessParameters));
+            pw = (PWSTR)((PCHAR)pw + (ULONG_PTR)(Peb->ProcessParameters));
             }
         UnicodeString.Buffer = pw;
         UnicodeString.Length = Peb->ProcessParameters->ImagePathName.Length;
@@ -1225,7 +1225,7 @@ Return Value:
 
         CommandLine = Peb->ProcessParameters->CommandLine;
         if (!(Peb->ProcessParameters->Flags & RTL_USER_PROC_PARAMS_NORMALIZED)) {
-            CommandLine.Buffer = (PWSTR)((PCHAR)CommandLine.Buffer + (ULONG)(Peb->ProcessParameters));
+            CommandLine.Buffer = (PWSTR)((PCHAR)CommandLine.Buffer + (ULONG_PTR)(Peb->ProcessParameters));
         }
 
         DbgPrint( "LDR: PID: 0x%x finished - '%wZ'\n",

@@ -121,7 +121,7 @@ Return Value:
     PIMAGE_RESOURCE_DIRECTORY ResourceDirectory;
     ULONG ResourceSize;
     PIMAGE_NT_HEADERS NtHeaders;
-    ULONG VirtualAddressOffset;
+    ULONG_PTR VirtualAddressOffset;
     PIMAGE_SECTION_HEADER NtSection;
 
     RTL_PAGED_CODE();
@@ -136,13 +136,13 @@ Return Value:
         return( STATUS_RESOURCE_DATA_NOT_FOUND );
         }
 
-    if ((ULONG)DllHandle & 0x00000001) {
-        DllHandle = (PVOID)((ULONG)DllHandle & ~0x00000001);
+    if ((ULONG_PTR)DllHandle & (ULONG_PTR)1) {
+        DllHandle = (PVOID)((ULONG_PTR)DllHandle & ~(ULONG_PTR)1);
         NtHeaders = RtlImageNtHeader( DllHandle );
         VirtualAddressOffset =
-            (ULONG)DllHandle +
+            (ULONG_PTR)DllHandle +
             NtHeaders->OptionalHeader.DataDirectory[ IMAGE_DIRECTORY_ENTRY_RESOURCE ].VirtualAddress -
-            (ULONG)ResourceDirectory;
+            (ULONG_PTR)ResourceDirectory;
 
 	//
 	// Now, we must check to see if the resource is not in the
@@ -151,7 +151,7 @@ Return Value:
 	// to point to the correct place in the non-VA data file.
 	// 
 	NtSection= RtlSectionTableFromVirtualAddress( NtHeaders, DllHandle,
-			(PVOID)NtHeaders->OptionalHeader.DataDirectory[ IMAGE_DIRECTORY_ENTRY_RESOURCE ].VirtualAddress );
+			(PVOID)(ULONG_PTR)NtHeaders->OptionalHeader.DataDirectory[ IMAGE_DIRECTORY_ENTRY_RESOURCE ].VirtualAddress );
 	if (!NtSection) {
 	    return( STATUS_RESOURCE_DATA_NOT_FOUND );
 	    }
@@ -163,11 +163,11 @@ Return Value:
 			       (
 				NtHeaders,
 				DllHandle,
-				(PVOID)ResourceDataEntry->OffsetToData
+				(PVOID)(ULONG_PTR)ResourceDataEntry->OffsetToData
 			       );
 	    VirtualAddressOffset +=
-		((ULONG)NtSection->VirtualAddress - rva) -
-		((ULONG)RtlAddressInSectionTable ( NtHeaders, DllHandle, (PVOID)NtSection->VirtualAddress ) - (ULONG)ResourceDirectory);
+		((ULONG_PTR)NtSection->VirtualAddress - rva) -
+		((ULONG_PTR)RtlAddressInSectionTable ( NtHeaders, DllHandle, (PVOID)(ULONG_PTR)NtSection->VirtualAddress ) - (ULONG_PTR)ResourceDirectory);
 	    }
         }
     else {
@@ -176,7 +176,7 @@ Return Value:
 
     try {
         if (ARGUMENT_PRESENT( Address )) {
-            *Address = (PVOID)( (ULONG)DllHandle +
+            *Address = (PVOID)( (ULONG_PTR)DllHandle +
                                 (ResourceDataEntry->OffsetToData - VirtualAddressOffset)
                               );
             }
@@ -238,12 +238,12 @@ Return Value:
 
         NtHeaders = RtlImageNtHeader( Entry->DllBase );
         if (NtHeaders != NULL) {
-            ImageBase = (PVOID)NtHeaders->OptionalHeader.ImageBase;
+            ImageBase = Entry->DllBase;
 
             EndOfImage = (PVOID)
-                ((ULONG)ImageBase + NtHeaders->OptionalHeader.SizeOfImage);
+                ((ULONG_PTR)ImageBase + NtHeaders->OptionalHeader.SizeOfImage);
 
-            if ((ULONG)Address >= (ULONG)ImageBase && (ULONG)Address < (ULONG)EndOfImage) {
+            if ((ULONG_PTR)Address >= (ULONG_PTR)ImageBase && (ULONG_PTR)Address < (ULONG_PTR)EndOfImage) {
                 *TableEntry = Entry;
                 return( STATUS_SUCCESS );
                 }

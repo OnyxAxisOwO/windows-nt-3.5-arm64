@@ -106,15 +106,15 @@ Return Value:
     ULONG i;
     PIMAGE_SECTION_HEADER NtSection;
 
-    NtSection = (PIMAGE_SECTION_HEADER)((ULONG)NtHeaders +
+    NtSection = (PIMAGE_SECTION_HEADER)((ULONG_PTR)NtHeaders +
                         sizeof(ULONG) +
                         sizeof(IMAGE_FILE_HEADER) +
                         NtHeaders->FileHeader.SizeOfOptionalHeader
                         );
 
     for (i=0; i<NtHeaders->FileHeader.NumberOfSections; i++) {
-        if (Address >= NtSection->VirtualAddress &&
-           Address < NtSection->VirtualAddress + NtSection->SizeOfRawData) {
+        if ((ULONG_PTR)Address >= NtSection->VirtualAddress &&
+           (ULONG_PTR)Address < NtSection->VirtualAddress + NtSection->SizeOfRawData) {
             return( NtSection );
         }
         ++NtSection;
@@ -164,7 +164,7 @@ Return Value:
 						       )) == NULL )
 	return( NULL );
     else
-	return( (PVOID)((ULONG)Base + ((ULONG)Address - NtSection->VirtualAddress) + NtSection->PointerToRawData) );
+	return( (PVOID)((ULONG_PTR)Base + ((ULONG_PTR)Address - NtSection->VirtualAddress) + NtSection->PointerToRawData) );
 }
 
 
@@ -208,12 +208,15 @@ Return Value:
     ULONG i, DirectoryAddress;
     PIMAGE_NT_HEADERS NtHeaders;
 
-    if ((ULONG)Base & 0x00000001) {
-        Base = (PVOID)((ULONG)Base & ~0x00000001);
+    if ((ULONG_PTR)Base & (ULONG_PTR)1) {
+        Base = (PVOID)((ULONG_PTR)Base & ~(ULONG_PTR)1);
         MappedAsImage = FALSE;
         }
 
     NtHeaders = RtlImageNtHeader(Base);
+    if (!NtHeaders) {
+        return( NULL );
+    }
 
     if (DirectoryEntry >= NtHeaders->OptionalHeader.NumberOfRvaAndSizes) {
         return( NULL );
@@ -224,8 +227,8 @@ Return Value:
     }
     *Size = NtHeaders->OptionalHeader.DataDirectory[ DirectoryEntry ].Size;
     if (MappedAsImage || DirectoryAddress < NtHeaders->OptionalHeader.SizeOfHeaders) {
-        return( (PVOID)((ULONG)Base + DirectoryAddress) );
+        return( (PVOID)((ULONG_PTR)Base + DirectoryAddress) );
     }
 
-    return( RtlAddressInSectionTable(NtHeaders, Base, DirectoryAddress ));
+    return( RtlAddressInSectionTable(NtHeaders, Base, (PVOID)(ULONG_PTR)DirectoryAddress ));
 }

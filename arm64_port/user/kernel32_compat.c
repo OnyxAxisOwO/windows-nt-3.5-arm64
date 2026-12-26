@@ -3738,13 +3738,16 @@ int WINAPI GetGeoInfoW(LONG Location, DWORD GeoType, LPWSTR lpGeoData, int cchDa
 
 WORD WINAPI GetUserDefaultUILanguage(void) { return 0x0409; }
 
-BOOL WINAPI GetThreadPreferredUILanguages(DWORD dwFlags, PULONG pulNumLanguages, LPWSTR pwszLanguagesBuffer, PULONG pcchLanguagesBuffer) {
-    (void)dwFlags;
+static BOOL k32_preferred_ui_languages(DWORD dwFlags, PULONG pulNumLanguages, LPWSTR pwszLanguagesBuffer, PULONG pcchLanguagesBuffer) {
     if (!pulNumLanguages || !pcchLanguagesBuffer) { SetLastError(ERROR_INVALID_PARAMETER); return FALSE; }
-    const WCHAR lang[] = L"en-US\0"; /* double-NUL */
-    ULONG need = 7;
+    const WCHAR *lang = (dwFlags & 0x00000004UL /* MUI_LANGUAGE_ID */) ? L"0409\0" : L"en-US\0";
+    ULONG need = (dwFlags & 0x00000004UL) ? 6UL : 7UL; /* includes double-NUL */
     *pulNumLanguages = 1;
-    if (!pwszLanguagesBuffer || *pcchLanguagesBuffer < need) {
+    if (!pwszLanguagesBuffer) {
+        *pcchLanguagesBuffer = need;
+        return TRUE;
+    }
+    if (*pcchLanguagesBuffer < need) {
         *pcchLanguagesBuffer = need;
         SetLastError(ERROR_INSUFFICIENT_BUFFER);
         return FALSE;
@@ -3752,6 +3755,22 @@ BOOL WINAPI GetThreadPreferredUILanguages(DWORD dwFlags, PULONG pulNumLanguages,
     RtlCopyMemory(pwszLanguagesBuffer, lang, need * sizeof(WCHAR));
     *pcchLanguagesBuffer = need;
     return TRUE;
+}
+
+BOOL WINAPI GetThreadPreferredUILanguages(DWORD dwFlags, PULONG pulNumLanguages, LPWSTR pwszLanguagesBuffer, PULONG pcchLanguagesBuffer) {
+    return k32_preferred_ui_languages(dwFlags, pulNumLanguages, pwszLanguagesBuffer, pcchLanguagesBuffer);
+}
+
+BOOL WINAPI GetUserPreferredUILanguages(DWORD dwFlags, PULONG pulNumLanguages, LPWSTR pwszLanguagesBuffer, PULONG pcchLanguagesBuffer) {
+    return k32_preferred_ui_languages(dwFlags, pulNumLanguages, pwszLanguagesBuffer, pcchLanguagesBuffer);
+}
+
+BOOL WINAPI GetSystemPreferredUILanguages(DWORD dwFlags, PULONG pulNumLanguages, LPWSTR pwszLanguagesBuffer, PULONG pcchLanguagesBuffer) {
+    return k32_preferred_ui_languages(dwFlags, pulNumLanguages, pwszLanguagesBuffer, pcchLanguagesBuffer);
+}
+
+BOOL WINAPI GetProcessPreferredUILanguages(DWORD dwFlags, PULONG pulNumLanguages, LPWSTR pwszLanguagesBuffer, PULONG pcchLanguagesBuffer) {
+    return k32_preferred_ui_languages(dwFlags, pulNumLanguages, pwszLanguagesBuffer, pcchLanguagesBuffer);
 }
 
 BOOL WINAPI GetComputerNameExW(DWORD NameType, LPWSTR lpBuffer, LPDWORD nSize) {

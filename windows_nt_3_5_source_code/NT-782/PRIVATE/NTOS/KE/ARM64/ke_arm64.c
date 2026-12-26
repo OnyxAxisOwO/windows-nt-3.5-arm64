@@ -1035,55 +1035,77 @@ VOID KiArm64SyncHandler(IN PKTRAP_FRAME TrapFrame) {
         }
     }
 
-    /* 2a. Emulate trapped EL0 MRS reads of CurrentEL & CPU ID registers (Windows ARM64 ABI) */
-    if (TrapFrame->PreviousMode == UserMode && Ec == 0x18 && (TrapFrame->Esr & 1UL)) {
-        ULONG esr = (ULONG)TrapFrame->Esr;
-        ULONG op0 = (esr >> 20) & 3UL;
-        ULONG op2 = (esr >> 17) & 7UL;
-        ULONG op1 = (esr >> 14) & 7UL;
-        ULONG crn = (esr >> 10) & 15UL;
-        ULONG rt  = (esr >> 5)  & 31UL;
-        ULONG crm = (esr >> 1)  & 15UL;
-        BOOLEAN handled = FALSE;
-        ULONGLONG val = 0;
+    /* 2a. Emulate trapped EL0 MRS reads of CurrentEL & CPU ID registers (Windows ARM64 ABI).
+     * Handle both EC=0x18 (standard AArch64 MRS trap) and EC=0x00 (Apple Silicon HVF unknown trap). */
+    if (TrapFrame->PreviousMode == UserMode && (Ec == 0x18 || Ec == 0x00)) {
+        BOOLEAN is_mrs = FALSE;
+        ULONG op0 = 0, op1 = 0, crn = 0, crm = 0, op2 = 0, rt = 31;
 
-        if (op0 == 3 && op1 == 0 && crn == 4 && crm == 2 && op2 == 2) {
-            /* MRS xRt, CurrentEL -> report EL0 (0) like Windows ARM64 */
-            val = 0;
-            handled = TRUE;
-        } else if (op0 == 3 && op1 == 0 && crn == 0) {
-            if (crm == 0 && op2 == 0) {
-                __asm__ volatile("mrs %0, midr_el1" : "=r"(val));
-                handled = TRUE;
-            } else if (crm == 0 && op2 == 6) {
-                __asm__ volatile("mrs %0, revidr_el1" : "=r"(val));
-                handled = TRUE;
-            } else if (crm == 4) {
-                if (op2 == 0)      __asm__ volatile("mrs %0, id_aa64pfr0_el1" : "=r"(val));
-                else if (op2 == 1) __asm__ volatile("mrs %0, id_aa64pfr1_el1" : "=r"(val));
-                else               val = 0;
-                handled = TRUE;
-            } else if (crm == 5) {
-                if (op2 == 0)      __asm__ volatile("mrs %0, id_aa64dfr0_el1" : "=r"(val));
-                else               val = 0;
-                handled = TRUE;
-            } else if (crm == 6) {
-                if (op2 == 0)      __asm__ volatile("mrs %0, id_aa64isar0_el1" : "=r"(val));
-                else if (op2 == 1) __asm__ volatile("mrs %0, id_aa64isar1_el1" : "=r"(val));
-                else               val = 0;
-                handled = TRUE;
-            } else if (crm == 7) {
-                if (op2 == 0)      __asm__ volatile("mrs %0, id_aa64mmfr0_el1" : "=r"(val));
-                else if (op2 == 1) __asm__ volatile("mrs %0, id_aa64mmfr1_el1" : "=r"(val));
-                else if (op2 == 2) __asm__ volatile("mrs %0, s3_0_c0_c7_2" : "=r"(val));
-                else               val = 0;
-                handled = TRUE;
+        if (Ec == 0x18 && (TrapFrame->Esr & 1UL)) {
+            ULONG esr = (ULONG)TrapFrame->Esr;
+            op0 = (esr >> 20) & 3UL;
+            op2 = (esr >> 17) & 7UL;
+            op1 = (esr >> 14) & 7UL;
+            crn = (esr >> 10) & 15UL;
+            rt  = (esr >> 5)  & 31UL;
+            crm = (esr >> 1)  & 15UL;
+            is_mrs = TRUE;
+        } else if (Ec == 0x00 &&
+                   MmArm64ValidateUserBuffer((PVOID)(ULONG_PTR)TrapFrame->Pc, 4, FALSE)) {
+            ULONG insn = *(volatile ULONG *)(ULONG_PTR)TrapFrame->Pc;
+            if ((insn & 0xFFF00000UL) == 0xD5300000UL) {
+                op0 = 2UL + ((insn >> 19) & 1UL);
+                op1 = (insn >> 16) & 7UL;
+                crn = (insn >> 12) & 15UL;
+                crm = (insn >> 8)  & 15UL;
+                op2 = (insn >> 5)  & 7UL;
+                rt  = insn & 31UL;
+                is_mrs = TRUE;
             }
         }
-        if (handled) {
-            if (rt < 31) TrapFrame->X[rt] = val;
-            TrapFrame->Pc += 4ULL;
-            return;
+
+        if (is_mrs) {
+            BOOLEAN handled = FALSE;
+            ULONGLONG val = 0;
+
+            if (op0 == 3 && op1 == 0 && crn == 4 && crm == 2 && op2 == 2) {
+                /* MRS xRt, CurrentEL -> report EL0 (0) like Windows ARM64 */
+                val = 0;
+                handled = TRUE;
+            } else if (op0 == 3 && op1 == 0 && crn == 0) {
+                if (crm == 0 && op2 == 0) {
+                    __asm__ volatile("mrs %0, midr_el1" : "=r"(val));
+                    handled = TRUE;
+                } else if (crm == 0 && op2 == 6) {
+                    __asm__ volatile("mrs %0, revidr_el1" : "=r"(val));
+                    handled = TRUE;
+                } else if (crm == 4) {
+                    if (op2 == 0)      __asm__ volatile("mrs %0, id_aa64pfr0_el1" : "=r"(val));
+                    else if (op2 == 1) __asm__ volatile("mrs %0, id_aa64pfr1_el1" : "=r"(val));
+                    else               val = 0;
+                    handled = TRUE;
+                } else if (crm == 5) {
+                    if (op2 == 0)      __asm__ volatile("mrs %0, id_aa64dfr0_el1" : "=r"(val));
+                    else               val = 0;
+                    handled = TRUE;
+                } else if (crm == 6) {
+                    if (op2 == 0)      __asm__ volatile("mrs %0, id_aa64isar0_el1" : "=r"(val));
+                    else if (op2 == 1) __asm__ volatile("mrs %0, id_aa64isar1_el1" : "=r"(val));
+                    else               val = 0;
+                    handled = TRUE;
+                } else if (crm == 7) {
+                    if (op2 == 0)      __asm__ volatile("mrs %0, id_aa64mmfr0_el1" : "=r"(val));
+                    else if (op2 == 1) __asm__ volatile("mrs %0, id_aa64mmfr1_el1" : "=r"(val));
+                    else if (op2 == 2) __asm__ volatile("mrs %0, s3_0_c0_c7_2" : "=r"(val));
+                    else               val = 0;
+                    handled = TRUE;
+                }
+            }
+            if (handled) {
+                if (rt < 31) TrapFrame->X[rt] = val;
+                TrapFrame->Pc += 4ULL;
+                return;
+            }
         }
     }
 

@@ -236,6 +236,7 @@ typedef struct _CSCREATEWINDOWEXMSG {
     HMENU hmenu;
     HANDLE hModule;
     int pParam;
+    LPVOID pCreateParam;
     DWORD dwExpWinVerAndFlags;
     int pWOW;
     HANDLE hSection;
@@ -277,7 +278,7 @@ HWND CsCreateWindowEx(
             MSGDATA()->dwExStyle = dwExStyle | WS_EX_ANSICREATOR;
             FIRSTCOPYLPSTRIDW(pClassName);
             LARGECOPYLPSTRORDINALOPTW(pWindowName);
-            if (pParam != NULL && HIWORD(pClassName) != 0 &&
+            if (pParam != NULL && ((ULONG_PTR)(pClassName) > 0xFFFFULL) &&
                 !stricmp((LPSTR)pClassName, "mdiclient")) {
                 MSGDATA()->fMDI = TRUE;
             }
@@ -285,7 +286,7 @@ HWND CsCreateWindowEx(
             MSGDATA()->dwExStyle = dwExStyle;
             FIRSTCOPYLPWSTRID(pClassName);
             LARGECOPYLPWSTRORDINALOPT(pWindowName);
-            if (pParam != NULL && HIWORD(pClassName) != 0 &&
+            if (pParam != NULL && ((ULONG_PTR)(pClassName) > 0xFFFFULL) &&
                 !wcsicmp(pClassName, L"mdiclient")) {
                 MSGDATA()->fMDI = TRUE;
             }
@@ -298,10 +299,12 @@ HWND CsCreateWindowEx(
         MSGDATA()->hwndParent = hwndParent;
         MSGDATA()->hmenu = hmenu;
         MSGDATA()->hModule = hModule;
+        MSGDATA()->pCreateParam = NULL;
         if (MSGDATA()->fMDI) {
             COPYBYTES(pParam, sizeof(CLIENTCREATESTRUCT));
         } else {
-            MSGDATA()->pParam = (int)pParam;
+            MSGDATA()->pParam = 0;
+            MSGDATA()->pCreateParam = pParam;
         }
         MSGDATA()->dwExpWinVerAndFlags = (DWORD)(WORD)GETEXPWINVER(hModule);
         if (dwFlags & CW_FLAGS_DIFFHMOD) {
@@ -357,27 +360,29 @@ RECVCALL(CsCreateWindowEx, CSCREATEWINDOWEXMSG)
     if (CALLDATA(fMDI)) {
         pCreateParams = FIXUP(pParam);
     } else {
-        pCreateParams = (PVOID)CALLDATA(pParam);
+        pCreateParams = CALLDATA(pCreateParam);
     }
 
     ThreadLockWithPti(pti, pwndParent, &tlpwndParent);
 
-    retval = (DWORD)xxxCreateWindowExWOW(
-            CALLDATA(dwExStyle),
-            (LPTSTR)FIXUPID(pClassName),
-            (LPTSTR)CALLDATA(pWindowName),
-            CALLDATA(dwStyle),
-            CALLDATA(x),
-            CALLDATA(y),
-            CALLDATA(nWidth),
-            CALLDATA(nHeight),
-            pwndParent,
-            pmenu,
-            CALLDATA(hModule),
-            pCreateParams,
-            CALLDATA(dwExpWinVerAndFlags),
-            (LPDWORD)FIXUPOPT(pWOW));
-    retval = (DWORD)PtoH((PVOID)retval);
+    {
+        PWND pwndRet = xxxCreateWindowExWOW(
+                CALLDATA(dwExStyle),
+                (LPTSTR)FIXUPID(pClassName),
+                (LPTSTR)CALLDATA(pWindowName),
+                CALLDATA(dwStyle),
+                CALLDATA(x),
+                CALLDATA(y),
+                CALLDATA(nWidth),
+                CALLDATA(nHeight),
+                pwndParent,
+                pmenu,
+                CALLDATA(hModule),
+                pCreateParams,
+                CALLDATA(dwExpWinVerAndFlags),
+                (LPDWORD)FIXUPOPT(pWOW));
+        retval = (DWORD)(ULONG_PTR)PtoH((PVOID)pwndRet);
+    }
 
     ThreadUnlock(&tlpwndParent);
     if (fLockMenu)

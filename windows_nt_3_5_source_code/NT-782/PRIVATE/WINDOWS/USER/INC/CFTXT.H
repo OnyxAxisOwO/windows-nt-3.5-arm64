@@ -256,7 +256,7 @@ typedef struct _CREATEMDIWINDOWMSG {
     int nHeight;
     HWND hwndParent;
     HINSTANCE hModule;
-    LONG lParam;
+    LPARAM lParam;
     DWORD dwExpWinVer;
 } CREATEMDIWINDOWMSG;
 
@@ -284,7 +284,7 @@ HWND TEXT_FN(CreateMDIWindow)(
         MSGDATA()->nHeight = nHeight;
         MSGDATA()->hwndParent = hwndParent;
         MSGDATA()->hModule = hModule;
-        MSGDATA()->lParam = (LONG)lParam;
+        MSGDATA()->lParam = lParam;
         MSGDATA()->dwExpWinVer = GETEXPWINVER(hModule);
 
         MAKECALL(CREATEMDIWINDOW);
@@ -1231,6 +1231,7 @@ typedef struct _GETPROPMSG {
     CSR_QLPC_API_MSG csr;
     HWND hwnd;
     int pString;
+    HANDLE hData;
 } GETPROPMSG;
 
 #ifdef SENDSIDE
@@ -1241,16 +1242,22 @@ HANDLE GetProp(
     BEGINSEND(GETPROP)
 
         MSGDATA()->hwnd = hwnd;
-        if (HIWORD(pString) != 0) {
+        MSGDATA()->hData = NULL;
+        if (((ULONG_PTR)(pString) > 0xFFFFULL)) {
             MSGDATA()->pString = (int)GlobalFindAtom(pString);
             if (MSGDATA()->pString == 0)
                 MSGERROR();
         } else
-            MSGDATA()->pString = (int)pString;
+            MSGDATA()->pString = (int)(ULONG_PTR)pString;
 
         MAKECALL(GETPROP);
 
-    ENDSEND(HANDLE,0);
+        return MSGDATA()->hData;
+    } else {
+        goto errorexit;
+    }
+errorexit:
+    return (HANDLE)0;
 }
 #endif // SENDSIDE
 
@@ -1263,7 +1270,9 @@ RECVCALL(GetProp, GETPROPMSG)
     //      operation is performed in the User server API dispatcher.
     //
 
-    return (DWORD)InternalGetProp(pwnd, (LPTSTR)CALLDATA(pString), FALSE);
+    HANDLE hRes = InternalGetProp(pwnd, (LPTSTR)(ULONG_PTR)CALLDATA(pString), FALSE);
+    pmsg->hData = hRes;
+    return (DWORD)(hRes != NULL);
 }
 #endif // RECVSIDE
 
@@ -1833,7 +1842,7 @@ ATOM TEXT_FN(RegisterClassWOW)(
     /*
      * We check the high-word because this may be a resource-ID.
      */
-    if (HIWORD(pwndClass->lpszMenuName) != 0) {
+    if (((ULONG_PTR)(pwndClass->lpszMenuName) > 0xFFFFULL)) {
 #ifdef UNICODE
         if ((ptszUnicodeMenuName = StringDuplicate(pwndClass->lpszMenuName)) == NULL) {
             return bRet;
@@ -2049,6 +2058,7 @@ typedef struct _REMOVEPROPMSG {
     CSR_QLPC_API_MSG csr;
     HWND hwnd;
     int pString;
+    HANDLE hData;
 } REMOVEPROPMSG;
 
 #ifdef SENDSIDE
@@ -2059,19 +2069,25 @@ HANDLE RemoveProp(
     BEGINSEND(REMOVEPROP)
 
         MSGDATA()->hwnd = hwnd;
-        if (HIWORD(pString) != 0) {
+        MSGDATA()->hData = NULL;
+        if (((ULONG_PTR)(pString) > 0xFFFFULL)) {
             MSGDATA()->pString = (int)GlobalFindAtom(pString);
             if (MSGDATA()->pString == 0)
                 MSGERROR();
         } else
-            MSGDATA()->pString = (int)pString;
+            MSGDATA()->pString = (int)(ULONG_PTR)pString;
 
         MAKECALL(REMOVEPROP);
 
-   if (retval != (DWORD)NULL && HIWORD((DWORD)pString) != 0)
+        if (MSGDATA()->hData != NULL && ((ULONG_PTR)(pString) > 0xFFFFULL))
             GlobalDeleteAtom((ATOM)MSGDATA()->pString);
 
-    ENDSEND(HANDLE,0);
+        return MSGDATA()->hData;
+    } else {
+        goto errorexit;
+    }
+errorexit:
+    return (HANDLE)0;
 }
 #endif // SENDSIDE
 
@@ -2084,7 +2100,9 @@ RECVCALL(RemoveProp, REMOVEPROPMSG)
     //      operation is performed in the User server API dispatcher.
     //
 
-    return (DWORD)InternalRemoveProp(pwnd, (LPTSTR)CALLDATA(pString), FALSE);
+    HANDLE hRes = InternalRemoveProp(pwnd, (LPTSTR)(ULONG_PTR)CALLDATA(pString), FALSE);
+    pmsg->hData = hRes;
+    return (DWORD)(hRes != NULL);
 }
 #endif // RECVSIDE
 
@@ -2171,20 +2189,20 @@ BOOL SetProp(
 
         MSGDATA()->hwnd = hwnd;
         MSGDATA()->hData = hData;
-        if (HIWORD(pString) != 0) {
+        if (((ULONG_PTR)(pString) > 0xFFFFULL)) {
             MSGDATA()->pString = GlobalAddAtom(pString);
             if (MSGDATA()->pString == 0)
                 MSGERROR();
         } else
-            MSGDATA()->pString = (int)pString;
-        MSGDATA()->fString = (HIWORD(pString) != 0);
+            MSGDATA()->pString = (int)(ULONG_PTR)pString;
+        MSGDATA()->fString = (((ULONG_PTR)(pString) > 0xFFFFULL));
 
         MAKECALL(SETPROP);
 
         /*
          * If it failed, get rid of the atom
          */
-        if (retval == FALSE && HIWORD(pString) != 0)
+        if (retval == FALSE && ((ULONG_PTR)(pString) > 0xFFFFULL))
             GlobalDeleteAtom((ATOM)MSGDATA()->pString);
 
     ENDSEND(BOOL,0);

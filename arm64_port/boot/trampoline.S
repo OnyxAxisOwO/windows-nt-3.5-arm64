@@ -102,14 +102,22 @@ Arm64JumpToKernel:
     dsb     sy
     isb
 
-    /* Enable MMU (M=0), D-cache (C=2), I-cache (I=12); clear A (1) & WXN (19) */
+    /* Enable MMU (M=0), D-cache (C=2), I-cache (I=12), EL0 DC ZVA (DZE=14),
+     * EL0 CTR_EL0 (UCT=15), EL0 DC CVAU/IC IVAU (UCI=26); clear A (1) & WXN (19) */
     mrs     x9, sctlr_el1
     orr     x9, x9, #(1 << 0)
     orr     x9, x9, #(1 << 2)
     orr     x9, x9, #(1 << 12)
+    orr     x9, x9, #(1 << 14)
+    orr     x9, x9, #(1 << 15)
+    orr     x9, x9, #(1 << 26)
     bic     x9, x9, #(1 << 1)
     bic     x9, x9, #(1 << 19)
     msr     sctlr_el1, x9
+
+    /* Allow EL0 reads of CNTPCT_EL0, CNTVCT_EL0, CNTFRQ_EL0 (EL0PCTEN | EL0VCTEN) */
+    mov     x9, #3
+    msr     cntkctl_el1, x9
     isb
 
     /* Set TPIDR_EL1 = KPCR virtual address */

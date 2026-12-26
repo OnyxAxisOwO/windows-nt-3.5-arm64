@@ -695,14 +695,27 @@ BOOL WINAPI DllMain(PVOID h, DWORD r, PVOID p) { (void)h; (void)r; (void)p; retu
         "SetProcessDpiAwareness = SHCORE.SetProcessDpiAwareness",
     ], [k32], False))
 
-    jobs.append(("API-MS-WIN-CORE-WINRT-L1-1-0.DLL", "0x752C0000", make_stub_c({
-        "RoInitialize": "0",
-        "RoUninitialize": "0",
-        "RoActivateInstance": "(LONG)0x80040154L",
-        "RoGetActivationFactory": "(LONG)0x80040154L",
-    }), [
+    winrt_c = """
+#define _ARM64_ 1
+#define _M_ARM64 1
+#include <windows.h>
+int _fltused = 0;
+extern LONG WINAPI CoInitializeEx(LPVOID pvReserved, DWORD dwCoInit);
+extern VOID WINAPI CoUninitialize(void);
+BOOL WINAPI DllMain(PVOID h, DWORD r, PVOID p) { (void)h; (void)r; (void)p; return TRUE; }
+LONG WINAPI RoInitialize(DWORD initType) {
+    return CoInitializeEx(NULL, (initType == 0 /* RO_INIT_SINGLETHREADED */) ? 2UL : 0UL);
+}
+VOID WINAPI RoUninitialize(void) {
+    CoUninitialize();
+}
+LONG WINAPI RoActivateInstance(PVOID a, PVOID *b) { (void)a; if (b) *b = NULL; return (LONG)0x80040154L; }
+LONG WINAPI RoGetActivationFactory(PVOID a, PVOID b, PVOID *c) { (void)a; (void)b; if (c) *c = NULL; return (LONG)0x80040154L; }
+"""
+    ole32_lib = os.path.join(OUT, "ole32.lib")
+    jobs.append(("API-MS-WIN-CORE-WINRT-L1-1-0.DLL", "0x752C0000", winrt_c, [
         "RoActivateInstance", "RoGetActivationFactory", "RoInitialize", "RoUninitialize",
-    ], [k32], False))
+    ], [ole32_lib, k32], False))
 
     winrt_str_c = """
 #define _ARM64_ 1
@@ -756,8 +769,15 @@ LPCWSTR WINAPI WindowsGetStringRawBuffer(PVOID str, UINT *len) {
 
     print(f"=== Building {len(jobs)} Chromium Win32 Compat DLLs in {OUT} ===")
     failed = 0
+    # Build OLE32.DLL first so winrt compat DLLs can link ole32.lib without racing
+    wave1 = [j for j in jobs if j[0] == "OLE32.DLL"]
+    wave2 = [j for j in jobs if j[0] != "OLE32.DLL"]
+    for j in wave1:
+        if not build_dll(*j):
+            print(f"FAILED: {j[0]}")
+            failed += 1
     with concurrent.futures.ThreadPoolExecutor(max_workers=12) as ex:
-        futs = {ex.submit(build_dll, *j): j[0] for j in jobs}
+        futs = {ex.submit(build_dll, *j): j[0] for j in wave2}
         for fut in concurrent.futures.as_completed(futs):
             name = futs[fut]
             if not fut.result():

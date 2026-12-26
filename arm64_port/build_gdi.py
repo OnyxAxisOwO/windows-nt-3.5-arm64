@@ -215,8 +215,17 @@ def compile_rc(rc_path, res_path, inc_dirs, desc):
     cmd = [LLVMRC, "/c", "1252", "/D_ARM64_=1", "/DWIN32=100", "/DWINNT=1"]
     for d in inc_dirs:
         cmd.extend(["/I", d])
-    cmd.extend(["/fo", res_path, rc_path])
+    cmd.extend(["/fo", res_path, "--", rc_path])
     return run_cmd(cmd, desc)
+
+GDI32_COMPAT_EXPORTS = [
+    "AddFontMemResourceEx", "AddFontResourceExA", "AddFontResourceExW",
+    "EnumFontFamiliesExA", "EnumFontFamiliesExW", "GdiAlphaBlend",
+    "GdiTransparentBlt", "GetDCBrushColor", "GetDCPenColor",
+    "GetFontUnicodeRanges", "GetICMProfileW", "GetLayout",
+    "RemoveFontMemResourceEx", "RemoveFontResourceExA", "RemoveFontResourceExW",
+    "SetDCBrushColor", "SetDCPenColor", "SetLayout",
+]
 
 def gen_gdi32_defs_and_libs():
     os.makedirs(OUT, exist_ok=True)
@@ -234,6 +243,9 @@ def gen_gdi32_defs_and_libs():
             continue
         pub_lines.append(l)
         priv_lines.append(l.replace("PRIVATE", ""))
+    for exp in GDI32_COMPAT_EXPORTS:
+        pub_lines.append(f"    {exp}")
+        priv_lines.append(f"    {exp}")
     pub_def = os.path.join(OUT, "gdi32.def")
     priv_def = os.path.join(OUT, "gdi32p.def")
     with open(pub_def, "w") as f:
@@ -408,7 +420,18 @@ def main():
     ], "link FRAMEBUF.DLL")
     print(f"  -> FRAMEBUF.DLL ({os.path.getsize(OUT + '/FRAMEBUF.DLL'):,} bytes)")
 
-    # Link GDI32.DLL
+    # Link GDI32.DLL (+ modern Win32 compat layer)
+    gdi_compat_src = os.path.join(PORT, "user/gdi32_compat.c")
+    gdi_compat_obj = os.path.join(OBJ, "client/gdi32_compat.obj")
+    c99_flags = [f if f != "-std=gnu89" else "-std=gnu99" for f in C_FLAGS]
+    assert run_cmd(
+        c99_flags + [
+            "-D_GDI32_",
+            "-I" + os.path.join(ROOT, "PRIVATE/WINDOWS/GDI/CLIENT"),
+            "-I" + os.path.join(ROOT, "PRIVATE/WINDOWS/GDI/INC"),
+        ] + COMMON_DEFS + BASE_INC + ["-c", gdi_compat_src, "-o", gdi_compat_obj],
+        "compile gdi32_compat.c",
+    )
     gdi_res = os.path.join(OBJ, "client/gdi.res")
     assert compile_rc(
         os.path.join(ROOT, "PRIVATE/WINDOWS/GDI/CLIENT/GDI.RC"),
@@ -422,7 +445,7 @@ def main():
         f"/def:{OUT}/gdi32p.def",
         f"/implib:{OUT}/gdi32p.lib",
         f"/out:{OUT}/GDI32.DLL",
-        gdi_res,
+        gdi_res, gdi_compat_obj,
     ] + comp_objs["CLIENT"] + [
         os.path.join(OUT, "efloat.lib"),
         os.path.join(RT_LIBS, "kernel32.lib"),

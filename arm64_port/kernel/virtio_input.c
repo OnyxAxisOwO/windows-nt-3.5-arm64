@@ -131,6 +131,7 @@ typedef struct _VIRTIO_INPUT_HW {
     BOOLEAN         PendingAbsMove;
     LONG            AccumRelX, AccumRelY;
     BOOLEAN         PendingRelMove;
+    LONG            AccumWheel, AccumHWheel;
     ULONG           CurButtons;
     ULONG           PendingButtonFlags;
 
@@ -340,6 +341,10 @@ static VOID VirtioProcessEvent(IN PVIRTIO_INPUT_HW Dev, IN const VIRTIO_INPUT_EV
             } else if (Ev->Code == REL_Y) {
                 Dev->AccumRelY += (LONG)Ev->Value;
                 Dev->PendingRelMove = TRUE;
+            } else if (Ev->Code == REL_WHEEL) {
+                Dev->AccumWheel += (LONG)Ev->Value;
+            } else if (Ev->Code == REL_HWHEEL) {
+                Dev->AccumHWheel += (LONG)Ev->Value;
             }
         } else if (Ev->Type == EV_KEY) {
             BOOLEAN down = (Ev->Value != 0);
@@ -375,6 +380,32 @@ static VOID VirtioProcessEvent(IN PVIRTIO_INPUT_HW Dev, IN const VIRTIO_INPUT_EV
                 Dev->AccumRelY = 0;
                 Dev->PendingButtonFlags = 0;
                 MouEnqueuePacket(&m);
+            }
+            if (Dev->AccumWheel != 0) {
+                LONG scaled = Dev->AccumWheel * WHEEL_DELTA_NT;
+                if (scaled > 32767) scaled = 32767;
+                if (scaled < -32768) scaled = -32768;
+                MOUSE_INPUT_DATA mw;
+                RtlZeroMemory(&mw, sizeof(mw));
+                mw.UnitId     = 0;
+                mw.Flags      = MOUSE_MOVE_RELATIVE;
+                mw.Buttons    = MOUSE_WHEEL | (((ULONG)(USHORT)(SHORT)scaled) << 16);
+                mw.RawButtons = Dev->CurButtons;
+                Dev->AccumWheel = 0;
+                MouEnqueuePacket(&mw);
+            }
+            if (Dev->AccumHWheel != 0) {
+                LONG scaled = Dev->AccumHWheel * WHEEL_DELTA_NT;
+                if (scaled > 32767) scaled = 32767;
+                if (scaled < -32768) scaled = -32768;
+                MOUSE_INPUT_DATA mhw;
+                RtlZeroMemory(&mhw, sizeof(mhw));
+                mhw.UnitId     = 0;
+                mhw.Flags      = MOUSE_MOVE_RELATIVE;
+                mhw.Buttons    = MOUSE_HWHEEL | (((ULONG)(USHORT)(SHORT)scaled) << 16);
+                mhw.RawButtons = Dev->CurButtons;
+                Dev->AccumHWheel = 0;
+                MouEnqueuePacket(&mhw);
             }
         }
     }

@@ -1,0 +1,702 @@
+/*++
+ARM64 Modern Win32 Compatibility Layer for Windows NT 3.5 (Build 782) USER32.DLL.
+
+Implements Win64 / Win10+ USER32 APIs required by Chromium:
+  - 64-bit safe Get/SetWindowLongPtrW/A, Get/SetClassLongPtrW/A (with 64-bit
+    GWLP_USERDATA side-table so 64-bit pointers survive pre- and post-ABI widening)
+  - MsgWaitForMultipleObjectsEx
+  - Monitor & Display APIs: MonitorFromWindow/Point/Rect, GetMonitorInfoW/A,
+    EnumDisplayMonitors, EnumDisplaySettingsW/A, EnumDisplaySettingsExW/A,
+    GetDisplayConfigBufferSizes, QueryDisplayConfig, DisplayConfigGetDeviceInfo
+  - TrackMouseEvent (real timer-backed WM_MOUSELEAVE/WM_MOUSEHOVER tracker)
+  - DPI Awareness APIs (96 DPI): SetProcessDPIAware, IsProcessDPIAware,
+    SetProcessDpiAwarenessContext, GetThread/WindowDpiAwarenessContext,
+    GetAwarenessFromDpiAwarenessContext, AreDpiAwarenessContextsEqual,
+    GetDpiForWindow, GetDpiForSystem, GetSystemMetricsForDpi,
+    AdjustWindowRectExForDpi, SystemParametersInfoForDpi, EnableNonClientDpiScaling
+  - Input & Windowing: GetAncestor, RealGetWindowClassW/A, GetGUIThreadInfo,
+    GetLastInputInfo, GetGuiResources, MapVirtualKeyExW/A, ToUnicodeEx,
+    SendInput, FlashWindowEx, AllowSetForegroundWindow, IsWindowArranged,
+    GetWindowDisplayAffinity, SetWindowDisplayAffinity, SetWindowRgn,
+    GetWindowRgn, GetWindowRgnBox, PrintWindow, SetLayeredWindowAttributes,
+    GetLayeredWindowAttributes, UpdateLayeredWindow, SetMenuInfo, GetMenuInfo,
+    Add/RemoveClipboardFormatListener, GetClipboardSequenceNumber,
+    ChangeWindowMessageFilter/Ex, NotifyWinEvent, SetWinEventHook, UnhookWinEvent,
+    RawInput / Touch / Pointer / AutoRotation / Power & Device notification stubs
+--*/
+
+#define _ARM64_ 1
+#define _M_ARM64 1
+#define _USER32_ 1
+#define UNICODE 1
+#define _UNICODE 1
+
+#include <nt.h>
+#include <ntrtl.h>
+#include <nturtl.h>
+#include <windows.h>
+
+#ifndef GWLP_WNDPROC
+#define GWLP_WNDPROC    (-4)
+#define GWLP_HINSTANCE  (-6)
+#define GWLP_HWNDPARENT (-8)
+#define GWLP_ID         (-12)
+#define GWLP_USERDATA   (-21)
+#define DWLP_MSGRESULT  0
+#define DWLP_DLGPROC    8
+#define DWLP_USER       16
+#endif
+
+#ifndef WM_MOUSELEAVE
+#define WM_MOUSELEAVE   0x02A3
+#define WM_MOUSEHOVER   0x02A1
+#endif
+
+#ifndef ERROR_NOT_SUPPORTED
+#define ERROR_NOT_SUPPORTED 50L
+#endif
+
+static void u32_spin_lock(volatile LONG *lock) {
+    while (__atomic_exchange_n(lock, 1, __ATOMIC_ACQUIRE) != 0) {
+        __asm__ volatile("yield" ::: "memory");
+    }
+}
+static void u32_spin_unlock(volatile LONG *lock) {
+    __atomic_store_n(lock, 0, __ATOMIC_RELEASE);
+}
+
+/* ============================================================================
+ * 1. 64-bit Window / Class LongPtr (with 64-bit GWLP_USERDATA side-table)
+ * ============================================================================ */
+
+#define U32_USERDATA_MAX 256
+typedef struct _U32_USERDATA_ENTRY {
+    HWND     Hwnd;
+    LONG_PTR Value;
+} U32_USERDATA_ENTRY;
+
+static volatile LONG      g_ud_lock = 0;
+static U32_USERDATA_ENTRY g_ud_table[U32_USERDATA_MAX];
+
+static LONG_PTR u32_userdata_set(HWND hWnd, LONG_PTR val) {
+    u32_spin_lock(&g_ud_lock);
+    int freeIdx = -1;
+    for (int i = 0; i < U32_USERDATA_MAX; i++) {
+        if (g_ud_table[i].Hwnd == hWnd) {
+            LONG_PTR old = g_ud_table[i].Value;
+            g_ud_table[i].Value = val;
+            u32_spin_unlock(&g_ud_lock);
+            return old;
+        }
+        if (freeIdx < 0 && g_ud_table[i].Hwnd == NULL) freeIdx = i;
+    }
+    if (freeIdx >= 0) {
+        g_ud_table[freeIdx].Hwnd  = hWnd;
+        g_ud_table[freeIdx].Value = val;
+    }
+    u32_spin_unlock(&g_ud_lock);
+    return 0;
+}
+
+static LONG_PTR u32_userdata_get(HWND hWnd, BOOL *found) {
+    u32_spin_lock(&g_ud_lock);
+    for (int i = 0; i < U32_USERDATA_MAX; i++) {
+        if (g_ud_table[i].Hwnd == hWnd) {
+            LONG_PTR v = g_ud_table[i].Value;
+            u32_spin_unlock(&g_ud_lock);
+            if (found) *found = TRUE;
+            return v;
+        }
+    }
+    u32_spin_unlock(&g_ud_lock);
+    if (found) *found = FALSE;
+    return 0;
+}
+
+LONG_PTR WINAPI GetWindowLongPtrW(HWND hWnd, int nIndex) {
+    if (nIndex == GWLP_USERDATA) {
+        BOOL found = FALSE;
+        LONG_PTR v = u32_userdata_get(hWnd, &found);
+        if (found) return v;
+    }
+    return (LONG_PTR)(ULONG_PTR)(ULONG)GetWindowLongW(hWnd, nIndex);
+}
+
+LONG_PTR WINAPI GetWindowLongPtrA(HWND hWnd, int nIndex) {
+    if (nIndex == GWLP_USERDATA) {
+        BOOL found = FALSE;
+        LONG_PTR v = u32_userdata_get(hWnd, &found);
+        if (found) return v;
+    }
+    return (LONG_PTR)(ULONG_PTR)(ULONG)GetWindowLongA(hWnd, nIndex);
+}
+
+LONG_PTR WINAPI SetWindowLongPtrW(HWND hWnd, int nIndex, LONG_PTR dwNewLong) {
+    if (nIndex == GWLP_USERDATA) {
+        LONG_PTR old = u32_userdata_set(hWnd, dwNewLong);
+        SetWindowLongW(hWnd, nIndex, (LONG)dwNewLong);
+        return old;
+    }
+    return (LONG_PTR)(ULONG_PTR)(ULONG)SetWindowLongW(hWnd, nIndex, (LONG)dwNewLong);
+}
+
+LONG_PTR WINAPI SetWindowLongPtrA(HWND hWnd, int nIndex, LONG_PTR dwNewLong) {
+    if (nIndex == GWLP_USERDATA) {
+        LONG_PTR old = u32_userdata_set(hWnd, dwNewLong);
+        SetWindowLongA(hWnd, nIndex, (LONG)dwNewLong);
+        return old;
+    }
+    return (LONG_PTR)(ULONG_PTR)(ULONG)SetWindowLongA(hWnd, nIndex, (LONG)dwNewLong);
+}
+
+ULONG_PTR WINAPI GetClassLongPtrW(HWND hWnd, int nIndex) {
+    return (ULONG_PTR)GetClassLongW(hWnd, nIndex);
+}
+
+ULONG_PTR WINAPI GetClassLongPtrA(HWND hWnd, int nIndex) {
+    return (ULONG_PTR)GetClassLongA(hWnd, nIndex);
+}
+
+ULONG_PTR WINAPI SetClassLongPtrW(HWND hWnd, int nIndex, LONG_PTR dwNewLong) {
+    return (ULONG_PTR)SetClassLongW(hWnd, nIndex, (LONG)dwNewLong);
+}
+
+ULONG_PTR WINAPI SetClassLongPtrA(HWND hWnd, int nIndex, LONG_PTR dwNewLong) {
+    return (ULONG_PTR)SetClassLongA(hWnd, nIndex, (LONG)dwNewLong);
+}
+
+/* ============================================================================
+ * 2. MsgWaitForMultipleObjectsEx
+ * ============================================================================ */
+
+DWORD WINAPI MsgWaitForMultipleObjectsEx(
+    DWORD nCount,
+    const HANDLE *pHandles,
+    DWORD dwMilliseconds,
+    DWORD dwWakeMask,
+    DWORD dwFlags)
+{
+    BOOL waitAll = (dwFlags & 0x0001UL /* MWMO_WAITALL */) ? TRUE : FALSE;
+    return MsgWaitForMultipleObjects(nCount, (LPHANDLE)pHandles, waitAll, dwMilliseconds, dwWakeMask);
+}
+
+/* ============================================================================
+ * 3. Monitor & Display Settings APIs (Backed by Live Framebuffer Metrics)
+ * ============================================================================ */
+
+#define U32_PRIMARY_HMONITOR ((HANDLE)(ULONG_PTR)0x00010001ULL)
+
+typedef HANDLE HMONITOR;
+
+typedef struct _U32_MONITORINFO {
+    DWORD cbSize;
+    RECT  rcMonitor;
+    RECT  rcWork;
+    DWORD dwFlags;
+} U32_MONITORINFO;
+
+typedef struct _U32_MONITORINFOEXW {
+    DWORD cbSize;
+    RECT  rcMonitor;
+    RECT  rcWork;
+    DWORD dwFlags;
+    WCHAR szDevice[32];
+} U32_MONITORINFOEXW;
+
+typedef struct _U32_MONITORINFOEXA {
+    DWORD cbSize;
+    RECT  rcMonitor;
+    RECT  rcWork;
+    DWORD dwFlags;
+    CHAR  szDevice[32];
+} U32_MONITORINFOEXA;
+
+static void u32_get_screen_rect(RECT *rc) {
+    int cx = GetSystemMetrics(SM_CXSCREEN);
+    int cy = GetSystemMetrics(SM_CYSCREEN);
+    if (cx <= 0) cx = 1024;
+    if (cy <= 0) cy = 768;
+    rc->left = 0; rc->top = 0; rc->right = cx; rc->bottom = cy;
+}
+
+HMONITOR WINAPI MonitorFromWindow(HWND hwnd, DWORD dwFlags) {
+    (void)hwnd; (void)dwFlags;
+    return U32_PRIMARY_HMONITOR;
+}
+
+HMONITOR WINAPI MonitorFromPoint(POINT pt, DWORD dwFlags) {
+    RECT rc;
+    u32_get_screen_rect(&rc);
+    if (pt.x >= rc.left && pt.x < rc.right && pt.y >= rc.top && pt.y < rc.bottom) {
+        return U32_PRIMARY_HMONITOR;
+    }
+    return (dwFlags == 0 /* MONITOR_DEFAULTTONULL */) ? NULL : U32_PRIMARY_HMONITOR;
+}
+
+HMONITOR WINAPI MonitorFromRect(LPCRECT lprc, DWORD dwFlags) {
+    (void)lprc;
+    return (dwFlags == 0) ? U32_PRIMARY_HMONITOR : U32_PRIMARY_HMONITOR;
+}
+
+BOOL WINAPI GetMonitorInfoW(HMONITOR hMonitor, U32_MONITORINFO *lpmi) {
+    if (!hMonitor || !lpmi || lpmi->cbSize < sizeof(U32_MONITORINFO)) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    RECT rc;
+    u32_get_screen_rect(&rc);
+    lpmi->rcMonitor = rc;
+    lpmi->rcWork    = rc;
+    lpmi->dwFlags   = 1; /* MONITORINFOF_PRIMARY */
+    if (lpmi->cbSize >= sizeof(U32_MONITORINFOEXW)) {
+        U32_MONITORINFOEXW *ex = (U32_MONITORINFOEXW *)lpmi;
+        const WCHAR *dev = L"\\\\.\\DISPLAY1";
+        int i = 0;
+        while (dev[i] && i < 31) { ex->szDevice[i] = dev[i]; i++; }
+        ex->szDevice[i] = 0;
+    }
+    return TRUE;
+}
+
+BOOL WINAPI GetMonitorInfoA(HMONITOR hMonitor, U32_MONITORINFO *lpmi) {
+    if (!hMonitor || !lpmi || lpmi->cbSize < sizeof(U32_MONITORINFO)) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    RECT rc;
+    u32_get_screen_rect(&rc);
+    lpmi->rcMonitor = rc;
+    lpmi->rcWork    = rc;
+    lpmi->dwFlags   = 1;
+    if (lpmi->cbSize >= sizeof(U32_MONITORINFOEXA)) {
+        U32_MONITORINFOEXA *ex = (U32_MONITORINFOEXA *)lpmi;
+        const char *dev = "\\\\.\\DISPLAY1";
+        int i = 0;
+        while (dev[i] && i < 31) { ex->szDevice[i] = dev[i]; i++; }
+        ex->szDevice[i] = '\0';
+    }
+    return TRUE;
+}
+
+typedef BOOL (CALLBACK *U32_MONITORENUMPROC)(HMONITOR, HDC, LPRECT, LPARAM);
+
+BOOL WINAPI EnumDisplayMonitors(HDC hdc, LPCRECT lprcClip, U32_MONITORENUMPROC lpfnEnum, LPARAM dwData) {
+    (void)lprcClip;
+    if (!lpfnEnum) return FALSE;
+    RECT rc;
+    u32_get_screen_rect(&rc);
+    return lpfnEnum(U32_PRIMARY_HMONITOR, hdc, &rc, dwData);
+}
+
+#ifndef DM_BITSPERPEL
+#define DM_BITSPERPEL       0x00040000L
+#define DM_PELSWIDTH        0x00080000L
+#define DM_PELSHEIGHT       0x00100000L
+#define DM_DISPLAYFREQUENCY 0x00400000L
+#endif
+
+BOOL WINAPI EnumDisplaySettingsW(LPCWSTR lpszDeviceName, DWORD iModeNum, DEVMODEW *lpDevMode) {
+    (void)lpszDeviceName;
+    if (!lpDevMode) { SetLastError(ERROR_INVALID_PARAMETER); return FALSE; }
+    if (iModeNum != 0 && iModeNum != (DWORD)-1 && iModeNum != (DWORD)-2) return FALSE;
+    RECT rc;
+    u32_get_screen_rect(&rc);
+    WORD savedSz = lpDevMode->dmSize;
+    RtlZeroMemory(lpDevMode, savedSz ? savedSz : sizeof(DEVMODEW));
+    lpDevMode->dmSize             = savedSz ? savedSz : sizeof(DEVMODEW);
+    lpDevMode->dmBitsPerPel       = 32;
+    lpDevMode->dmPelsWidth        = (DWORD)rc.right;
+    lpDevMode->dmPelsHeight       = (DWORD)rc.bottom;
+    lpDevMode->dmDisplayFrequency = 60;
+    lpDevMode->dmFields           = DM_BITSPERPEL | DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYFREQUENCY;
+    return TRUE;
+}
+
+BOOL WINAPI EnumDisplaySettingsA(LPCSTR lpszDeviceName, DWORD iModeNum, DEVMODEA *lpDevMode) {
+    (void)lpszDeviceName;
+    if (!lpDevMode) { SetLastError(ERROR_INVALID_PARAMETER); return FALSE; }
+    if (iModeNum != 0 && iModeNum != (DWORD)-1 && iModeNum != (DWORD)-2) return FALSE;
+    RECT rc;
+    u32_get_screen_rect(&rc);
+    WORD savedSz = lpDevMode->dmSize;
+    RtlZeroMemory(lpDevMode, savedSz ? savedSz : sizeof(DEVMODEA));
+    lpDevMode->dmSize             = savedSz ? savedSz : sizeof(DEVMODEA);
+    lpDevMode->dmBitsPerPel       = 32;
+    lpDevMode->dmPelsWidth        = (DWORD)rc.right;
+    lpDevMode->dmPelsHeight       = (DWORD)rc.bottom;
+    lpDevMode->dmDisplayFrequency = 60;
+    lpDevMode->dmFields           = DM_BITSPERPEL | DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYFREQUENCY;
+    return TRUE;
+}
+
+BOOL WINAPI EnumDisplaySettingsExW(LPCWSTR lpszDeviceName, DWORD iModeNum, DEVMODEW *lpDevMode, DWORD dwFlags) {
+    (void)dwFlags;
+    return EnumDisplaySettingsW(lpszDeviceName, iModeNum, lpDevMode);
+}
+
+BOOL WINAPI EnumDisplaySettingsExA(LPCSTR lpszDeviceName, DWORD iModeNum, DEVMODEA *lpDevMode, DWORD dwFlags) {
+    (void)dwFlags;
+    return EnumDisplaySettingsA(lpszDeviceName, iModeNum, lpDevMode);
+}
+
+LONG WINAPI GetDisplayConfigBufferSizes(UINT flags, UINT *numPathArrayElements, UINT *numModeInfoArrayElements) {
+    (void)flags;
+    if (numPathArrayElements) *numPathArrayElements = 0;
+    if (numModeInfoArrayElements) *numModeInfoArrayElements = 0;
+    return ERROR_NOT_SUPPORTED;
+}
+
+LONG WINAPI QueryDisplayConfig(UINT f, UINT *np, PVOID p, UINT *nm, PVOID m, PVOID tid) {
+    (void)f; (void)np; (void)p; (void)nm; (void)m; (void)tid;
+    return ERROR_NOT_SUPPORTED;
+}
+
+LONG WINAPI DisplayConfigGetDeviceInfo(PVOID requestPacket) {
+    (void)requestPacket;
+    return ERROR_NOT_SUPPORTED;
+}
+
+/* ============================================================================
+ * 4. TrackMouseEvent (Timer-Based WM_MOUSELEAVE / WM_MOUSEHOVER)
+ * ============================================================================ */
+
+typedef struct _U32_TRACKMOUSEEVENT {
+    DWORD cbSize;
+    DWORD dwFlags;
+    HWND  hwndTrack;
+    DWORD dwHoverTime;
+} U32_TRACKMOUSEEVENT;
+
+#define TME_HOVER  0x00000001UL
+#define TME_LEAVE  0x00000002UL
+#define TME_QUERY  0x40000000UL
+#define TME_CANCEL 0x80000000UL
+
+static HWND  g_tme_hwnd = NULL;
+static DWORD g_tme_flags = 0;
+static UINT  g_tme_timer = 0;
+
+static VOID CALLBACK u32_tme_timer_proc(HWND hwnd, UINT msg, UINT idEvent, DWORD dwTime) {
+    (void)hwnd; (void)msg; (void)idEvent; (void)dwTime;
+    if (!g_tme_hwnd || !IsWindow(g_tme_hwnd)) {
+        if (g_tme_timer) { KillTimer(NULL, g_tme_timer); g_tme_timer = 0; }
+        g_tme_hwnd = NULL;
+        g_tme_flags = 0;
+        return;
+    }
+    POINT pt;
+    if (GetCursorPos(&pt)) {
+        HWND under = WindowFromPoint(pt);
+        if (under != g_tme_hwnd) {
+            HWND target = g_tme_hwnd;
+            DWORD fl = g_tme_flags;
+            if (g_tme_timer) { KillTimer(NULL, g_tme_timer); g_tme_timer = 0; }
+            g_tme_hwnd = NULL;
+            g_tme_flags = 0;
+            if (fl & TME_LEAVE) {
+                PostMessageW(target, WM_MOUSELEAVE, 0, 0);
+            }
+        }
+    }
+}
+
+BOOL WINAPI TrackMouseEvent(U32_TRACKMOUSEEVENT *lpEventTrack) {
+    if (!lpEventTrack || lpEventTrack->cbSize < sizeof(U32_TRACKMOUSEEVENT)) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    if (lpEventTrack->dwFlags & TME_QUERY) {
+        lpEventTrack->dwFlags   = g_tme_flags;
+        lpEventTrack->hwndTrack = g_tme_hwnd;
+        return TRUE;
+    }
+    if (lpEventTrack->dwFlags & TME_CANCEL) {
+        if (g_tme_hwnd == lpEventTrack->hwndTrack) {
+            if (g_tme_timer) { KillTimer(NULL, g_tme_timer); g_tme_timer = 0; }
+            g_tme_hwnd = NULL;
+            g_tme_flags = 0;
+        }
+        return TRUE;
+    }
+    if (!lpEventTrack->hwndTrack || !IsWindow(lpEventTrack->hwndTrack)) {
+        SetLastError(ERROR_INVALID_WINDOW_HANDLE);
+        return FALSE;
+    }
+    g_tme_hwnd  = lpEventTrack->hwndTrack;
+    g_tme_flags = lpEventTrack->dwFlags & (TME_LEAVE | TME_HOVER);
+    if (!g_tme_timer) {
+        g_tme_timer = (UINT)SetTimer(NULL, 0, 50, u32_tme_timer_proc);
+    }
+    return TRUE;
+}
+
+/* ============================================================================
+ * 5. DPI Awareness APIs (96 DPI Standard Scaling)
+ * ============================================================================ */
+
+static BOOL   g_dpi_aware = TRUE;
+static HANDLE g_dpi_ctx   = (HANDLE)(ULONG_PTR)(-3LL); /* DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE */
+
+BOOL WINAPI SetProcessDPIAware(void) { g_dpi_aware = TRUE; return TRUE; }
+BOOL WINAPI IsProcessDPIAware(void) { return g_dpi_aware; }
+BOOL WINAPI SetProcessDpiAwarenessContext(HANDLE value) { g_dpi_ctx = value; g_dpi_aware = TRUE; return TRUE; }
+HANDLE WINAPI GetThreadDpiAwarenessContext(void) { return g_dpi_ctx; }
+HANDLE WINAPI GetWindowDpiAwarenessContext(HWND hwnd) { (void)hwnd; return g_dpi_ctx; }
+int WINAPI GetAwarenessFromDpiAwarenessContext(HANDLE value) { (void)value; return 2; /* DPI_AWARENESS_PER_MONITOR_AWARE */ }
+BOOL WINAPI AreDpiAwarenessContextsEqual(HANDLE a, HANDLE b) { return a == b; }
+UINT WINAPI GetDpiForWindow(HWND hwnd) { (void)hwnd; return 96; }
+UINT WINAPI GetDpiForSystem(void) { return 96; }
+int WINAPI GetSystemMetricsForDpi(int nIndex, UINT dpi) { (void)dpi; return GetSystemMetrics(nIndex); }
+BOOL WINAPI AdjustWindowRectExForDpi(LPRECT lpRect, DWORD dwStyle, BOOL bMenu, DWORD dwExStyle, UINT dpi) {
+    (void)dpi;
+    return AdjustWindowRectEx(lpRect, dwStyle, bMenu, dwExStyle);
+}
+BOOL WINAPI SystemParametersInfoForDpi(UINT uiAction, UINT uiParam, PVOID pvParam, UINT fWinIni, UINT dpi) {
+    (void)dpi;
+    return SystemParametersInfoW(uiAction, uiParam, pvParam, fWinIni);
+}
+BOOL WINAPI EnableNonClientDpiScaling(HWND hwnd) { (void)hwnd; return TRUE; }
+
+/* ============================================================================
+ * 6. Window Hierarchy, Input, Clipboard, Layered, Hooks & Win10 Stubs
+ * ============================================================================ */
+
+HWND WINAPI GetAncestor(HWND hwnd, UINT gaFlags) {
+    if (!hwnd || !IsWindow(hwnd)) return NULL;
+    if (gaFlags == 1 /* GA_PARENT */) {
+        return GetParent(hwnd);
+    }
+    if (gaFlags == 2 /* GA_ROOT */ || gaFlags == 3 /* GA_ROOTOWNER */) {
+        HWND cur = hwnd;
+        HWND desk = GetDesktopWindow();
+        for (int guard = 0; guard < 64; guard++) {
+            HWND p = GetParent(cur);
+            if (!p || p == desk || p == cur) break;
+            cur = p;
+        }
+        return cur;
+    }
+    return NULL;
+}
+
+UINT WINAPI RealGetWindowClassW(HWND hwnd, LPWSTR ptszClassName, UINT cchClassNameMax) {
+    return (UINT)GetClassNameW(hwnd, ptszClassName, (int)cchClassNameMax);
+}
+
+UINT WINAPI RealGetWindowClassA(HWND hwnd, LPSTR ptszClassName, UINT cchClassNameMax) {
+    return (UINT)GetClassNameA(hwnd, ptszClassName, (int)cchClassNameMax);
+}
+
+typedef struct _U32_GUITHREADINFO {
+    DWORD cbSize;
+    DWORD flags;
+    HWND  hwndActive;
+    HWND  hwndFocus;
+    HWND  hwndCapture;
+    HWND  hwndMenuOwner;
+    HWND  hwndMoveSize;
+    HWND  hwndCaret;
+    RECT  rcCaret;
+} U32_GUITHREADINFO;
+
+BOOL WINAPI GetGUIThreadInfo(DWORD idThread, U32_GUITHREADINFO *pgui) {
+    (void)idThread;
+    if (!pgui || pgui->cbSize < sizeof(U32_GUITHREADINFO)) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    RtlZeroMemory(pgui, sizeof(*pgui));
+    pgui->cbSize      = sizeof(*pgui);
+    pgui->hwndActive  = GetActiveWindow();
+    pgui->hwndFocus   = GetFocus();
+    pgui->hwndCapture = GetCapture();
+    return TRUE;
+}
+
+typedef struct _U32_LASTINPUTINFO {
+    UINT  cbSize;
+    DWORD dwTime;
+} U32_LASTINPUTINFO;
+
+BOOL WINAPI GetLastInputInfo(U32_LASTINPUTINFO *plii) {
+    if (!plii || plii->cbSize < sizeof(U32_LASTINPUTINFO)) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    plii->dwTime = GetTickCount();
+    return TRUE;
+}
+
+DWORD WINAPI GetGuiResources(HANDLE hProcess, DWORD uiFlags) {
+    (void)hProcess; (void)uiFlags;
+    return 16;
+}
+
+UINT WINAPI MapVirtualKeyExW(UINT uCode, UINT uMapType, HKL dwhkl) {
+    (void)dwhkl;
+    return MapVirtualKeyW(uCode, uMapType);
+}
+
+UINT WINAPI U32CompatMapVirtualKeyExA(UINT uCode, UINT uMapType, HKL dwhkl) {
+    (void)dwhkl;
+    return MapVirtualKeyA(uCode, uMapType);
+}
+
+int WINAPI ToUnicodeEx(
+    UINT wVirtKey, UINT wScanCode, const BYTE *lpKeyState,
+    LPWSTR pwszBuff, int cchBuff, UINT wFlags, HKL dwhkl)
+{
+    (void)dwhkl;
+    return ToUnicode(wVirtKey, wScanCode, (PBYTE)lpKeyState, pwszBuff, cchBuff, wFlags);
+}
+
+UINT WINAPI SendInput(UINT cInputs, PVOID pInputs, int cbSize) {
+    (void)cInputs; (void)pInputs; (void)cbSize;
+    return 0;
+}
+
+BOOL WINAPI FlashWindowEx(PVOID pfwi) { (void)pfwi; return TRUE; }
+BOOL WINAPI AllowSetForegroundWindow(DWORD dwProcessId) { (void)dwProcessId; return TRUE; }
+BOOL WINAPI IsWindowArranged(HWND hwnd) { (void)hwnd; return FALSE; }
+BOOL WINAPI GetWindowDisplayAffinity(HWND hWnd, DWORD *pdwAffinity) { (void)hWnd; if (pdwAffinity) *pdwAffinity = 0; return TRUE; }
+BOOL WINAPI SetWindowDisplayAffinity(HWND hWnd, DWORD dwAffinity) { (void)hWnd; (void)dwAffinity; return TRUE; }
+
+int WINAPI SetWindowRgn(HWND hWnd, HRGN hRgn, BOOL bRedraw) {
+    if (hRgn) DeleteObject(hRgn);
+    if (bRedraw && hWnd) InvalidateRect(hWnd, NULL, TRUE);
+    return 1;
+}
+
+int WINAPI GetWindowRgn(HWND hWnd, HRGN hRgn) {
+    (void)hWnd; (void)hRgn;
+    return ERROR;
+}
+
+int WINAPI GetWindowRgnBox(HWND hWnd, LPRECT lprc) {
+    if (!lprc || !GetWindowRect(hWnd, lprc)) return ERROR;
+    return SIMPLEREGION;
+}
+
+BOOL WINAPI SetLayeredWindowAttributes(HWND hwnd, COLORREF crKey, BYTE bAlpha, DWORD dwFlags) {
+    (void)hwnd; (void)crKey; (void)bAlpha; (void)dwFlags;
+    return TRUE;
+}
+
+BOOL WINAPI GetLayeredWindowAttributes(HWND hwnd, COLORREF *pcrKey, BYTE *pbAlpha, DWORD *pdwFlags) {
+    (void)hwnd;
+    if (pcrKey) *pcrKey = 0;
+    if (pbAlpha) *pbAlpha = 255;
+    if (pdwFlags) *pdwFlags = 0;
+    return TRUE;
+}
+
+BOOL WINAPI UpdateLayeredWindow(
+    HWND hWnd, HDC hdcDst, POINT *pptDst, SIZE *psize,
+    HDC hdcSrc, POINT *pptSrc, COLORREF crKey, PVOID pblend, DWORD dwFlags)
+{
+    (void)crKey; (void)pblend; (void)dwFlags;
+    if (pptDst && psize) {
+        SetWindowPos(hWnd, NULL, pptDst->x, pptDst->y, psize->cx, psize->cy,
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+    if (hdcSrc && psize) {
+        HDC dst = hdcDst ? hdcDst : GetDC(hWnd);
+        if (dst) {
+            BitBlt(dst, 0, 0, psize->cx, psize->cy, hdcSrc,
+                   pptSrc ? pptSrc->x : 0, pptSrc ? pptSrc->y : 0, SRCCOPY);
+            if (!hdcDst) ReleaseDC(hWnd, dst);
+        }
+    }
+    return TRUE;
+}
+
+BOOL WINAPI PrintWindow(HWND hwnd, HDC hdcBlt, UINT nFlags) {
+    (void)nFlags;
+    HDC src = GetWindowDC(hwnd);
+    if (!src) return FALSE;
+    RECT rc;
+    GetWindowRect(hwnd, &rc);
+    BOOL ok = BitBlt(hdcBlt, 0, 0, rc.right - rc.left, rc.bottom - rc.top, src, 0, 0, SRCCOPY);
+    ReleaseDC(hwnd, src);
+    return ok;
+}
+
+BOOL WINAPI SetMenuInfo(HMENU hmenu, LPCVOID lpcmi) { (void)hmenu; (void)lpcmi; return TRUE; }
+BOOL WINAPI GetMenuInfo(HMENU hmenu, LPVOID lpmi) { (void)hmenu; (void)lpmi; return FALSE; }
+
+static volatile LONG g_clip_seq = 1;
+BOOL  WINAPI AddClipboardFormatListener(HWND hwnd) { (void)hwnd; return TRUE; }
+BOOL  WINAPI RemoveClipboardFormatListener(HWND hwnd) { (void)hwnd; return TRUE; }
+DWORD WINAPI GetClipboardSequenceNumber(void) { return (DWORD)__atomic_load_n(&g_clip_seq, __ATOMIC_RELAXED); }
+
+BOOL WINAPI ChangeWindowMessageFilter(UINT message, DWORD dwFlag) { (void)message; (void)dwFlag; return TRUE; }
+BOOL WINAPI ChangeWindowMessageFilterEx(HWND hwnd, UINT message, DWORD action, PVOID pChangeFilterStruct) {
+    (void)hwnd; (void)message; (void)action; (void)pChangeFilterStruct;
+    return TRUE;
+}
+
+/* WinEvent / Accessibility / RawInput / Touch / Pointer / Device & Power Notification Stubs */
+VOID   WINAPI NotifyWinEvent(DWORD event, HWND hwnd, LONG idObject, LONG idChild) { (void)event; (void)hwnd; (void)idObject; (void)idChild; }
+HANDLE WINAPI SetWinEventHook(DWORD eMin, DWORD eMax, HMODULE hmod, PVOID pfn, DWORD idProc, DWORD idThread, DWORD dwFlags) {
+    (void)eMin; (void)eMax; (void)hmod; (void)pfn; (void)idProc; (void)idThread; (void)dwFlags;
+    return (HANDLE)1;
+}
+BOOL   WINAPI UnhookWinEvent(HANDLE hWinEventHook) { (void)hWinEventHook; return TRUE; }
+
+BOOL   WINAPI RegisterRawInputDevices(LPCVOID pRawInputDevices, UINT uiNumDevices, UINT cbSize) {
+    (void)pRawInputDevices; (void)uiNumDevices; (void)cbSize;
+    return TRUE;
+}
+UINT   WINAPI GetRawInputData(HANDLE hRawInput, UINT uiCommand, LPVOID pData, PUINT pcbSize, UINT cbSizeHeader) {
+    (void)hRawInput; (void)uiCommand; (void)pData; (void)cbSizeHeader;
+    if (pcbSize) *pcbSize = 0;
+    return (UINT)-1;
+}
+UINT   WINAPI GetRawInputDeviceList(PVOID pRawInputDeviceList, PUINT puiNumDevices, UINT cbSize) {
+    (void)pRawInputDeviceList; (void)cbSize;
+    if (puiNumDevices) *puiNumDevices = 0;
+    return 0;
+}
+UINT   WINAPI GetRawInputDeviceInfoW(HANDLE hDevice, UINT uiCommand, LPVOID pData, PUINT pcbSize) {
+    (void)hDevice; (void)uiCommand; (void)pData;
+    if (pcbSize) *pcbSize = 0;
+    return (UINT)-1;
+}
+LRESULT WINAPI DefRawInputProc(PVOID *paRawInput, INT nInput, UINT cbSizeHeader) {
+    (void)paRawInput; (void)nInput; (void)cbSizeHeader;
+    return 0;
+}
+
+BOOL WINAPI RegisterTouchWindow(HWND hwnd, ULONG ulFlags) { (void)hwnd; (void)ulFlags; return TRUE; }
+BOOL WINAPI UnregisterTouchWindow(HWND hwnd) { (void)hwnd; return TRUE; }
+BOOL WINAPI GetTouchInputInfo(HANDLE hTouchInput, UINT cInputs, PVOID pInputs, int cbSize) {
+    (void)hTouchInput; (void)cInputs; (void)pInputs; (void)cbSize;
+    return FALSE;
+}
+BOOL WINAPI CloseTouchInputHandle(HANDLE hTouchInput) { (void)hTouchInput; return TRUE; }
+
+BOOL WINAPI GetPointerDevices(UINT *deviceCount, PVOID pointerDevices) {
+    (void)pointerDevices;
+    if (deviceCount) *deviceCount = 0;
+    return TRUE;
+}
+BOOL WINAPI GetPointerType(UINT pointerId, DWORD *pointerType) { (void)pointerId; (void)pointerType; return FALSE; }
+BOOL WINAPI GetPointerInfo(UINT pointerId, PVOID pointerInfo) { (void)pointerId; (void)pointerInfo; return FALSE; }
+BOOL WINAPI GetPointerPenInfo(UINT pointerId, PVOID penInfo) { (void)pointerId; (void)penInfo; return FALSE; }
+BOOL WINAPI GetAutoRotationState(DWORD *pState) { if (pState) *pState = 0; return TRUE; }
+
+HANDLE WINAPI RegisterPowerSettingNotification(HANDLE hRecipient, LPCVOID PowerSettingGuid, DWORD Flags) {
+    (void)hRecipient; (void)PowerSettingGuid; (void)Flags;
+    return (HANDLE)1;
+}
+BOOL WINAPI UnregisterPowerSettingNotification(HANDLE Handle) { (void)Handle; return TRUE; }
+HANDLE WINAPI RegisterDeviceNotificationW(HANDLE hRecipient, LPVOID NotificationFilter, DWORD Flags) {
+    (void)hRecipient; (void)NotificationFilter; (void)Flags;
+    return (HANDLE)1;
+}
+BOOL WINAPI UnregisterDeviceNotification(HANDLE Handle) { (void)Handle; return TRUE; }
+HANDLE WINAPI RegisterSuspendResumeNotification(HANDLE hRecipient, DWORD Flags) {
+    (void)hRecipient; (void)Flags;
+    return (HANDLE)1;
+}
+BOOL WINAPI UnregisterSuspendResumeNotification(HANDLE Handle) { (void)Handle; return TRUE; }

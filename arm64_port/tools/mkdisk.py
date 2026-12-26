@@ -184,6 +184,66 @@ class Fat32Builder:
         first_c = self.write_chain(data)
         self.dir_entries[parent] += self.make_dirent_with_lfn(parent, parts[-1], 0x20, first_c, len(data))
 
+    def write_to_file(self, f, part_start_offset: int):
+        """Stream FAT32 partition directly into disk file at part_start_offset (handles multi-GB fast!)."""
+        csz = self.spc * SECTOR
+        for start_c, blob in self.dir_entries.items():
+            off = 0
+            cur = start_c
+            while True:
+                chunk = blob[off:off + csz]
+                self.clusters[cur][:len(chunk)] = chunk
+                off += csz
+                if off >= len(blob):
+                    break
+                nxt = self.alloc_cluster()
+                self.fat[cur] = nxt
+                cur = nxt
+
+        # Boot Sector (BPB)
+        bpb = bytearray(SECTOR)
+        bpb[0:3] = b"\xEB\x58\x90"
+        bpb[3:11] = b"MSDOS5.0"
+        struct.pack_into("<HBHBHHBHHHII", bpb, 11,
+            SECTOR, self.spc, self.reserved_sectors, self.num_fats,
+            0, 0, 0xF8, 0, 63, 255, 2048, self.total_sectors)
+        struct.pack_into("<IHHIHH12sBBBI11s8s", bpb, 36,
+            self.fat_sectors, 0, 0, self.root_cluster, 1, 6,
+            b"\x00" * 12, 0x80, 0, 0x29, 0x19940921,
+            self.label, b"FAT32   ")
+        bpb[510:512] = b"\x55\xAA"
+        f.seek(part_start_offset)
+        f.write(bpb)
+        f.seek(part_start_offset + 6 * SECTOR)
+        f.write(bpb)
+
+        # FSInfo Sector
+        fsi = bytearray(SECTOR)
+        struct.pack_into("<I", fsi, 0, 0x41615252)
+        struct.pack_into("<I", fsi, 484, 0x61417272)
+        free_cnt = (self.total_clusters + 2) - self.next_cluster
+        struct.pack_into("<II", fsi, 488, free_cnt, self.next_cluster)
+        fsi[510:512] = b"\x55\xAA"
+        f.seek(part_start_offset + SECTOR)
+        f.write(fsi)
+        f.seek(part_start_offset + 7 * SECTOR)
+        f.write(fsi)
+
+        # FAT tables
+        fat_bytes = bytearray(self.fat_sectors * SECTOR)
+        for i, val in enumerate(self.fat):
+            struct.pack_into("<I", fat_bytes, i * 4, val)
+        for fidx in range(self.num_fats):
+            off = (self.reserved_sectors + fidx * self.fat_sectors) * SECTOR
+            f.seek(part_start_offset + off)
+            f.write(fat_bytes)
+
+        # Data clusters (written in sorted order for sequential host I/O)
+        for c in sorted(self.clusters.keys()):
+            sec = self.data_start_sector + (c - 2) * self.spc
+            f.seek(part_start_offset + sec * SECTOR)
+            f.write(self.clusters[c])
+
     def finalize(self) -> bytearray:
         csz = self.spc * SECTOR
         for start_c, blob in self.dir_entries.items():
@@ -242,14 +302,26 @@ class Fat32Builder:
 
         return img
 
-def build_gpt_disk(out_path: str, size_mb: int, files: list, dirs: list = None):
+def choose_fat32_spc(size_mb: int) -> int:
+    # Ensure total_clusters >= 65525 (strict FAT32 threshold for UEFI/NT) while keeping
+    # the FAT table compact (<= 2 MB) even for 512 MB - 4 GB Chromium disk images.
+    if size_mb >= 2048:
+        return 16  # 8 KB clusters (2 GB -> ~261k clusters, 1 MB FAT; 4 GB -> 2 MB FAT)
+    if size_mb >= 300:
+        return 8   # 4 KB clusters (512 MB -> ~130k clusters, 512 KB FAT; 1 GB -> 1 MB FAT)
+    if size_mb >= 140:
+        return 4   # 2 KB clusters (256 MB -> ~130k clusters, 512 KB FAT)
+    if size_mb >= 80:
+        return 2   # 1 KB clusters (128 MB -> ~129k clusters, 512 KB FAT)
+    return 1
+
+def build_gpt_disk(out_path: str, size_mb: int, files: list, dirs: list = None, extra_dirs: list = None):
     total_sectors = (size_mb * 1024 * 1024) // SECTOR
     part_start = 2048
     part_end = total_sectors - 34
     part_sectors = part_end - part_start + 1
 
-    # Choose spc so total_clusters >= 65525 (strictly valid FAT32 for UEFI/Windows/macOS)
-    spc = 2 if size_mb >= 80 else 1
+    spc = choose_fat32_spc(size_mb)
     fat = Fat32Builder(part_sectors, spc=spc, label=b"NT35_ARM64 ")
 
     # Always ensure standard Windows NT TEMP directory exists on C:\
@@ -259,13 +331,31 @@ def build_gpt_disk(out_path: str, size_mb: int, files: list, dirs: list = None):
         if parts:
             fat.ensure_dir(parts)
 
-    for rel_path, src_path in files:
+    staged_files = list(files)
+    for dst_prefix, src_dir in (extra_dirs or []):
+        if not os.path.isdir(src_dir):
+            raise FileNotFoundError(f"TREE source directory not found: {src_dir}")
+        dst_prefix_clean = dst_prefix.replace("\\", "/").strip("/")
+        for root, subdirs, fnames in os.walk(src_dir):
+            subdirs.sort()
+            fnames.sort()
+            rel_dir = os.path.relpath(root, src_dir)
+            if rel_dir == ".":
+                rel_dir = ""
+            parts = [p for p in (dst_prefix_clean + "/" + rel_dir).replace("\\", "/").split("/") if p]
+            if parts:
+                fat.ensure_dir(parts)
+            for fn in fnames:
+                src_p = os.path.join(root, fn)
+                if not os.path.isfile(src_p):
+                    continue
+                rel_dst = "/".join(parts + [fn])
+                staged_files.append((rel_dst, src_p))
+
+    for rel_path, src_path in staged_files:
         with open(src_path, "rb") as f:
             data = f.read()
         fat.add_file(rel_path, data)
-    part_img = fat.finalize()
-
-    disk = bytearray(total_sectors * SECTOR)
 
     # Protective MBR (LBA 0)
     mbr = bytearray(SECTOR)
@@ -274,7 +364,6 @@ def build_gpt_disk(out_path: str, size_mb: int, files: list, dirs: list = None):
         0xEE, 0xFF, 0xFF, 0xFF,
         1, min(total_sectors - 1, 0xFFFFFFFF))
     mbr[510:512] = b"\x55\xAA"
-    disk[0:SECTOR] = mbr
 
     # GPT Partition Entries (128 entries x 128 bytes = 16384 bytes = 32 sectors)
     entries = bytearray(128 * 128)
@@ -296,27 +385,36 @@ def build_gpt_disk(out_path: str, size_mb: int, files: list, dirs: list = None):
         struct.pack_into("<I", hdr, 16, hcrc)
         return hdr
 
-    disk[1 * SECTOR:2 * SECTOR] = make_gpt_hdr(1, total_sectors - 1, 2)
-    disk[2 * SECTOR:34 * SECTOR] = entries
-    disk[(total_sectors - 33) * SECTOR:(total_sectors - 1) * SECTOR] = entries
-    disk[(total_sectors - 1) * SECTOR:total_sectors * SECTOR] = make_gpt_hdr(total_sectors - 1, 1, total_sectors - 33)
-    disk[part_start * SECTOR:part_start * SECTOR + len(part_img)] = part_img
-
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
     with open(out_path, "wb") as f:
-        f.write(disk)
-    print(f"Created GPT+FAT32 disk image: {out_path} ({size_mb} MB, spc={spc}, {len(files)} files)")
+        f.truncate(total_sectors * SECTOR)
+        f.seek(0)
+        f.write(mbr)
+        f.seek(1 * SECTOR)
+        f.write(make_gpt_hdr(1, total_sectors - 1, 2))
+        f.seek(2 * SECTOR)
+        f.write(entries)
+        fat.write_to_file(f, part_start * SECTOR)
+        f.seek((total_sectors - 33) * SECTOR)
+        f.write(entries)
+        f.seek((total_sectors - 1) * SECTOR)
+        f.write(make_gpt_hdr(total_sectors - 1, 1, total_sectors - 33))
+    print(f"Created GPT+FAT32 disk image: {out_path} ({size_mb} MB, spc={spc}, {len(staged_files)} files)")
 
 if __name__ == "__main__":
-    # Usage: mkdisk.py <out.img> <size_mb> [DIR:path ...] [dest_path=src_path ...]
+    # Usage: mkdisk.py <out.img> <size_mb> [DIR:path ...] [TREE:dest_dir=host_dir ...] [dest_path=src_path ...]
     out_img = sys.argv[1]
     size_mb = int(sys.argv[2])
     files = []
     dirs = []
+    extra_dirs = []
     for arg in sys.argv[3:]:
         if arg.startswith("DIR:"):
             dirs.append(arg[4:])
+        elif arg.startswith("TREE:"):
+            dst, src = arg[5:].split("=", 1)
+            extra_dirs.append((dst, src))
         else:
             dst, src = arg.split("=", 1)
             files.append((dst, src))
-    build_gpt_disk(out_img, size_mb, files, dirs)
+    build_gpt_disk(out_img, size_mb, files, dirs, extra_dirs)

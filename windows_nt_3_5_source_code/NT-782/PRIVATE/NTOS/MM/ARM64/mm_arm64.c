@@ -10,16 +10,24 @@ Module Name:
 Abstract:
 
     Native ARM64 (AArch64) 3-level 4KB-granule Memory Manager implementing
-    the Windows NT 3.5 MM kernel contract:
-    - Physical page frame allocator initialized from LoaderBlock memory descriptors
-    - Pool page provider for real NT 3.5 EX/POOL.C (MiAllocatePoolPages/MiFreePoolPages)
-    - Per-process AArch64 TTBR0_EL1 page tables (EL0 user 0x00010000..0x7FFDFFFF,
-      SharedUserData EL0 RO at 0x7FFE0000, EL1-only kernel 0x80000000..0xFFFFFFFF)
-    - Real ObCreateObjectType("Section") for pagefile & PE32+ SEC_IMAGE sections
-    - NtAllocateVirtualMemory / NtFreeVirtualMemory / NtProtectVirtualMemory / NtQueryVirtualMemory
-    - NtCreateSection / NtMapViewOfSection / NtUnmapViewOfSection / MmMapViewOfSection
-    - MmCreateProcessAddressSpace / MmInitializeProcessAddressSpace / MmCreatePeb / MmCreateTeb
-    - MmCreateKernelStack / MmDeleteKernelStack / MDL helpers / MmZeroPageThread
+    the Windows NT 3.5 MM kernel contract with 64-bit Chromium-grade extensions:
+    - Physical frame allocator up to 4 GB RAM (1,048,576 4KB pages):
+        * Low 512 MB (KSEG0 0x80000000..0x9FFFFFFF) for 32-bit-safe kernel pools,
+          page tables, DMA buffers, and kernel stacks
+        * High RAM (512 MB..4 GB) for user-mode pages, PE images, and sections,
+          accessed from EL1 via fast temporary kmap slots at 0xC4000000
+    - Split 39-bit TTBR0_EL1 address space (512 GB total):
+        * Low User VA:  0x00010000..0x7FFDFFFF (legacy DLLs, PEB, 2-page TEBs)
+        * SharedUser:   0x7FFE0000 (EL0 RO)
+        * Kernel Space: 0x80000000..0xFFFFFFFF (EL1 only)
+        * High User VA: 0x0000000100000000..0x0000007FFFFF0000 (508 GB user VA)
+    - Per-process sorted VAD table with true MEM_RESERVE (zero RAM), MEM_COMMIT,
+      demand-zero page faults, one-shot PAGE_GUARD + transparent stack growth,
+      lossless PAGE_NOACCESS, MEM_DECOMMIT/MEM_RELEASE frame reclamation, and
+      accurate NtQueryVirtualMemory(MemoryBasicInformation)
+    - Streaming non-contiguous shared-RO + COW PE32+ SEC_IMAGE loader (no 3x
+      contiguous copy, no 64 MB cap, relocated EXE TransferAddress fix)
+    - 2-page (8 KB) TEB allocation (fixing sizeof(TEB)=7088 / TlsSlots overflow)
 
 --*/
 
@@ -136,19 +144,32 @@ ULONG MmProductType = 0;
 BOOLEAN MmDisablePagingExecutive = TRUE;
 
 /* ============================================================================
- * Physical Frame Allocator (bitmap over up to 512MB KSEG0 = 131072 4KB pages)
+ * Physical Frame Allocator (up to 4 GB = 1,048,576 4KB pages)
+ *   - Low KSEG0 zone [0 .. 131071]: directly mapped at 0x80000000..0x9FFFFFFF
+ *   - High RAM zone [131072 .. 1048575]: accessed from EL1 via kmap @ 0xC4000000
  * ============================================================================ */
 
-#define MAX_KSEG_PAGES   (512 * 1024 / 4) /* 131072 pages = 512MB */
+#define MAX_PHYS_PAGES   MM_ARM64_MAX_PHYS_PAGES   /* 1,048,576 pages = 4 GB */
+#define KSEG0_MAX_PAGES  MM_ARM64_KSEG0_MAX_PAGES  /* 131,072 pages = 512 MB */
+#define MAX_PHYS_WORDS   (MAX_PHYS_PAGES / 32UL)
+#define KSEG0_WORDS      (KSEG0_MAX_PAGES / 32UL)
+
 static ULONGLONG gRamBase = 0x40000000ULL;
 static ULONGLONG gKernelL1Phys = 0;
 static ULONGLONG gSharedDataPhys = 0;
 static ULONG gMaxPages = 0;
-static ULONG gFreeBitmap[MAX_KSEG_PAGES / 32];     /* 1 = FREE, 0 = USED */
-static UCHAR gPoolTypeTag[MAX_KSEG_PAGES];         /* 0=none, 1=NonPaged, 2=Paged */
-static USHORT gAllocRunLen[MAX_KSEG_PAGES];        /* Run length at start page */
+static ULONG gLowMaxPages = 0;
+static ULONG gHintLowWord = 0;
+static ULONG gHintHighWord = KSEG0_WORDS;
+static ULONG gFreeBitmap[MAX_PHYS_WORDS];          /* 1 = FREE, 0 = USED (128 KB) */
+static UCHAR gPoolTypeTag[KSEG0_MAX_PAGES];        /* 0=none, 1=NonPaged, 2=Paged (128 KB) */
+static ULONG gAllocRunLen[KSEG0_MAX_PAGES];        /* Run length at start page (512 KB) */
 static KSPIN_LOCK gPfnSpinLock = 0;
 static KSPIN_LOCK gMmPtLock = 0;
+static KSPIN_LOCK gKmapZeroLock = 0;
+static KSPIN_LOCK gKmapIoLock = 0;
+static ULONGLONG *gKmapL3 = NULL;
+static volatile NTSTATUS gLastFaultStatus = STATUS_ACCESS_VIOLATION;
 
 static __inline PVOID pfn_to_kseg0(ULONG pfn) {
     return (PVOID)(ULONG_PTR)(0x80000000ULL + ((ULONGLONG)pfn << PAGE_SHIFT));
@@ -178,58 +199,8 @@ static __inline VOID bit_set_used(ULONG pfn) {
     gFreeBitmap[pfn >> 5] &= ~(1UL << (pfn & 31));
 }
 
-static ULONG alloc_phys_pages(ULONG count, UCHAR pool_tag) {
-    KIRQL OldIrql;
-    if (count == 0 || count > gMaxPages) return 0xFFFFFFFF;
-    KeAcquireSpinLock(&gPfnSpinLock, &OldIrql);
-
-    ULONG run = 0;
-    ULONG start = 0;
-    /* Search from page 16 upwards to avoid low reserved pages */
-    for (ULONG p = 16; p < gMaxPages; p++) {
-        if (bit_is_free(p)) {
-            if (run == 0) start = p;
-            run++;
-            if (run == count) {
-                for (ULONG k = 0; k < count; k++) {
-                    bit_set_used(start + k);
-                    gPoolTypeTag[start + k] = pool_tag;
-                }
-                gAllocRunLen[start] = (USHORT)(count > 65535 ? 65535 : count);
-                if (MmAvailablePages >= count) MmAvailablePages -= count;
-                MmTotalCommittedPages += count;
-                KeReleaseSpinLock(&gPfnSpinLock, OldIrql);
-                RtlZeroMemory(pfn_to_kseg0(start), count * PAGE_SIZE);
-                return start;
-            }
-        } else {
-            run = 0;
-        }
-    }
-
-    KeReleaseSpinLock(&gPfnSpinLock, OldIrql);
-    return 0xFFFFFFFF;
-}
-
-static ULONG free_phys_pages(ULONG start_pfn) {
-    KIRQL OldIrql;
-    if (start_pfn >= gMaxPages) return 0;
-    KeAcquireSpinLock(&gPfnSpinLock, &OldIrql);
-    ULONG count = gAllocRunLen[start_pfn];
-    if (count == 0) count = 1;
-    gAllocRunLen[start_pfn] = 0;
-    for (ULONG k = 0; k < count && (start_pfn + k) < gMaxPages; k++) {
-        bit_set_free(start_pfn + k);
-        gPoolTypeTag[start_pfn + k] = 0;
-    }
-    MmAvailablePages += count;
-    if (MmTotalCommittedPages >= count) MmTotalCommittedPages -= count;
-    KeReleaseSpinLock(&gPfnSpinLock, OldIrql);
-    return count;
-}
-
 /* ============================================================================
- * AArch64 3-Level 4KB Page Table Manager (T0SZ=25)
+ * AArch64 3-Level 4KB Page Table Definitions (T0SZ=25, 39-bit VA = 512 GB)
  * ============================================================================ */
 
 #define PT_VALID        (1ULL << 0)
@@ -246,21 +217,284 @@ static ULONG free_phys_pages(ULONG start_pfn) {
 #define PT_ATTR_NC      (2ULL << 2)
 #define PT_PXN          (1ULL << 53)
 #define PT_UXN          (1ULL << 54)
-#define PT_SW_PRIVATE   (1ULL << 55) /* Free underlying physical run on unmap */
-#define PT_SW_ALLOC_HEAD (1ULL << 56) /* Start of NtAllocateVirtualMemory region */
-#define PT_SW_ALLOC_CONT (1ULL << 57) /* Continuation page of NtAllocateVirtualMemory region */
-#define PT_SW_VIEW_HEAD  (1ULL << 58) /* Start of MmMapViewOfSection view */
-#define PT_SW_VIEW_CONT  (1ULL << 59) /* Continuation page of MmMapViewOfSection view */
-#define PT_SW_MASK       (0x1FULL << 55)
+#define PT_SW_PRIVATE   (1ULL << 55) /* Free underlying physical page on unmap/exit */
+#define PT_SW_BACKED    (1ULL << 56) /* PFN retained in PTE even when PT_VALID==0 (NOACCESS/GUARD) */
+#define PT_PA_MASK      0x0000FFFFFFFFF000ULL
 
-static ULONGLONG *pa_to_pt_va(ULONGLONG pa) {
+static __inline VOID pt_flush_va(ULONG_PTR va) {
+    ULONG_PTR arg = (va >> PAGE_SHIFT) & 0x00000FFFFFFFFFFFULL;
+    __asm__ volatile(
+        "dsb ishst\n\t"
+        "tlbi vaae1, %0\n\t"
+        "dsb ish\n\t"
+        "isb\n\t"
+        :: "r"(arg) : "memory"
+    );
+}
+
+/* ============================================================================
+ * Fast Temporary High-RAM Kernel Mapping Window (0xC4000000..0xC4007FFF)
+ *   Slot 0: zeroing freshly allocated high-RAM pages (under gKmapZeroLock)
+ *   Slot 1, 2: kernel read/write/copy of high-RAM pages (under gKmapIoLock)
+ * ============================================================================ */
+
+static __inline PVOID kmap_map_slot_raw(ULONG slot, ULONG pfn) {
+    if (pfn < KSEG0_MAX_PAGES) {
+        return pfn_to_kseg0(pfn);
+    }
+    ULONG_PTR kva = MM_ARM64_KMAP_BASE + ((ULONG_PTR)slot << PAGE_SHIFT);
+    gKmapL3[slot] = pfn_to_pa(pfn) | PT_VALID | PT_PAGE | PT_AF |
+                    PT_ATTR_NORMAL | PT_SH_INNER | PT_AP_EL1_RW | PT_PXN | PT_UXN;
+    pt_flush_va(kva);
+    return (PVOID)kva;
+}
+
+static __inline VOID kmap_unmap_slot_raw(ULONG slot, ULONG pfn) {
+    if (pfn < KSEG0_MAX_PAGES) {
+        return;
+    }
+    ULONG_PTR kva = MM_ARM64_KMAP_BASE + ((ULONG_PTR)slot << PAGE_SHIFT);
+    gKmapL3[slot] = 0;
+    pt_flush_va(kva);
+}
+
+static VOID kmap_zero_page(ULONG pfn) {
+    if (pfn < KSEG0_MAX_PAGES) {
+        RtlZeroMemory(pfn_to_kseg0(pfn), PAGE_SIZE);
+        return;
+    }
+    KIRQL OldIrql;
+    KeAcquireSpinLock(&gKmapZeroLock, &OldIrql);
+    PVOID p = kmap_map_slot_raw(0, pfn);
+    RtlZeroMemory(p, PAGE_SIZE);
+    kmap_unmap_slot_raw(0, pfn);
+    KeReleaseSpinLock(&gKmapZeroLock, OldIrql);
+}
+
+static VOID kmap_read_pfn(ULONG pfn, ULONG offset, OUT PVOID dst, ULONG len) {
+    if (len == 0) return;
+    if (pfn < KSEG0_MAX_PAGES) {
+        RtlMoveMemory(dst, (PUCHAR)pfn_to_kseg0(pfn) + offset, len);
+        return;
+    }
+    KIRQL OldIrql;
+    KeAcquireSpinLock(&gKmapIoLock, &OldIrql);
+    PUCHAR p = (PUCHAR)kmap_map_slot_raw(1, pfn);
+    RtlMoveMemory(dst, p + offset, len);
+    kmap_unmap_slot_raw(1, pfn);
+    KeReleaseSpinLock(&gKmapIoLock, OldIrql);
+}
+
+static VOID kmap_write_pfn(ULONG pfn, ULONG offset, IN const VOID *src, ULONG len, BOOLEAN flush_icache) {
+    if (len == 0) return;
+    if (pfn < KSEG0_MAX_PAGES) {
+        PUCHAR dst = (PUCHAR)pfn_to_kseg0(pfn) + offset;
+        RtlMoveMemory(dst, src, len);
+        if (flush_icache) HalSweepIcacheRange(dst, len);
+        return;
+    }
+    KIRQL OldIrql;
+    KeAcquireSpinLock(&gKmapIoLock, &OldIrql);
+    PUCHAR p = (PUCHAR)kmap_map_slot_raw(1, pfn);
+    RtlMoveMemory(p + offset, src, len);
+    if (flush_icache) HalSweepIcacheRange(p + offset, len);
+    kmap_unmap_slot_raw(1, pfn);
+    KeReleaseSpinLock(&gKmapIoLock, OldIrql);
+}
+
+static VOID kmap_copy_page(ULONG dst_pfn, ULONG src_pfn, BOOLEAN flush_icache) {
+    if (dst_pfn < KSEG0_MAX_PAGES && src_pfn < KSEG0_MAX_PAGES) {
+        PVOID d = pfn_to_kseg0(dst_pfn);
+        RtlMoveMemory(d, pfn_to_kseg0(src_pfn), PAGE_SIZE);
+        if (flush_icache) HalSweepIcacheRange(d, PAGE_SIZE);
+        return;
+    }
+    KIRQL OldIrql;
+    KeAcquireSpinLock(&gKmapIoLock, &OldIrql);
+    PVOID d = kmap_map_slot_raw(1, dst_pfn);
+    PVOID s = kmap_map_slot_raw(2, src_pfn);
+    RtlMoveMemory(d, s, PAGE_SIZE);
+    if (flush_icache) HalSweepIcacheRange(d, PAGE_SIZE);
+    kmap_unmap_slot_raw(2, src_pfn);
+    kmap_unmap_slot_raw(1, dst_pfn);
+    KeReleaseSpinLock(&gKmapIoLock, OldIrql);
+}
+
+static VOID kmap_copy_slice(ULONG dst_pfn, ULONG dst_off, ULONG src_pfn, ULONG src_off, ULONG len) {
+    if (len == 0) return;
+    if (dst_pfn < KSEG0_MAX_PAGES && src_pfn < KSEG0_MAX_PAGES) {
+        RtlMoveMemory((PUCHAR)pfn_to_kseg0(dst_pfn) + dst_off,
+                      (PUCHAR)pfn_to_kseg0(src_pfn) + src_off, len);
+        return;
+    }
+    KIRQL OldIrql;
+    KeAcquireSpinLock(&gKmapIoLock, &OldIrql);
+    PUCHAR d = (PUCHAR)kmap_map_slot_raw(1, dst_pfn);
+    PUCHAR s = (PUCHAR)kmap_map_slot_raw(2, src_pfn);
+    RtlMoveMemory(d + dst_off, s + src_off, len);
+    kmap_unmap_slot_raw(2, src_pfn);
+    kmap_unmap_slot_raw(1, dst_pfn);
+    KeReleaseSpinLock(&gKmapIoLock, OldIrql);
+}
+
+/* ============================================================================
+ * Physical Page Allocator (Low KSEG0 contiguous + High-RAM single-page)
+ * ============================================================================ */
+
+static ULONG alloc_single_from_word_range(ULONG start_word, ULONG end_word, PULONG hint_word, ULONG min_pfn, ULONG max_pfn) {
+    if (start_word >= end_word) return 0xFFFFFFFF;
+    ULONG h = *hint_word;
+    if (h < start_word || h >= end_word) h = start_word;
+
+    for (ULONG pass = 0; pass < 2; pass++) {
+        ULONG lo = (pass == 0) ? h : start_word;
+        ULONG hi = (pass == 0) ? end_word : h;
+        for (ULONG w = lo; w < hi; w++) {
+            ULONG bits = gFreeBitmap[w];
+            if (bits == 0) continue;
+            if ((w << 5) < min_pfn) {
+                ULONG skip = min_pfn - (w << 5);
+                if (skip >= 32) continue;
+                bits &= ~((1UL << skip) - 1UL);
+                if (bits == 0) continue;
+            }
+            ULONG b = (ULONG)__builtin_ctz(bits);
+            ULONG pfn = (w << 5) | b;
+            if (pfn >= max_pfn) continue;
+            bit_set_used(pfn);
+            *hint_word = w;
+            return pfn;
+        }
+    }
+    return 0xFFFFFFFF;
+}
+
+/* Allocate physically contiguous pages strictly inside LOW 512 MB KSEG0 (for kernel pools, PTs, DMA, stacks) */
+static ULONG alloc_kseg_pages(ULONG count, UCHAR pool_tag) {
+    KIRQL OldIrql;
+    if (count == 0 || count > gLowMaxPages) return 0xFFFFFFFF;
+    KeAcquireSpinLock(&gPfnSpinLock, &OldIrql);
+
+    if (count == 1) {
+        ULONG max_w = (gLowMaxPages + 31UL) >> 5;
+        ULONG pfn = alloc_single_from_word_range(0, max_w, &gHintLowWord, 16, gLowMaxPages);
+        if (pfn == 0xFFFFFFFF) {
+            KeReleaseSpinLock(&gPfnSpinLock, OldIrql);
+            return 0xFFFFFFFF;
+        }
+        gPoolTypeTag[pfn] = pool_tag;
+        gAllocRunLen[pfn] = 1;
+        if (MmAvailablePages >= 1) MmAvailablePages -= 1;
+        MmTotalCommittedPages += 1;
+        KeReleaseSpinLock(&gPfnSpinLock, OldIrql);
+        RtlZeroMemory(pfn_to_kseg0(pfn), PAGE_SIZE);
+        return pfn;
+    }
+
+    ULONG run = 0;
+    ULONG start = 0;
+    for (ULONG p = 16; p < gLowMaxPages; p++) {
+        if (bit_is_free(p)) {
+            if (run == 0) start = p;
+            run++;
+            if (run == count) {
+                for (ULONG k = 0; k < count; k++) {
+                    bit_set_used(start + k);
+                    gPoolTypeTag[start + k] = pool_tag;
+                }
+                gAllocRunLen[start] = count;
+                if (MmAvailablePages >= count) MmAvailablePages -= count;
+                MmTotalCommittedPages += count;
+                KeReleaseSpinLock(&gPfnSpinLock, OldIrql);
+                RtlZeroMemory(pfn_to_kseg0(start), count * PAGE_SIZE);
+                return start;
+            }
+        } else {
+            run = 0;
+        }
+    }
+
+    KeReleaseSpinLock(&gPfnSpinLock, OldIrql);
+    return 0xFFFFFFFF;
+}
+
+/* Allocate 1 zeroed 4KB page for user memory / sections: prefers HIGH RAM (>512 MB), falls back to LOW KSEG0 */
+static ULONG alloc_user_page(VOID) {
+    KIRQL OldIrql;
+    ULONG pfn = 0xFFFFFFFF;
+    KeAcquireSpinLock(&gPfnSpinLock, &OldIrql);
+
+    if (gMaxPages > KSEG0_MAX_PAGES) {
+        ULONG hi_end_w = (gMaxPages + 31UL) >> 5;
+        pfn = alloc_single_from_word_range(KSEG0_WORDS, hi_end_w, &gHintHighWord, KSEG0_MAX_PAGES, gMaxPages);
+    }
+    if (pfn == 0xFFFFFFFF) {
+        ULONG lo_end_w = (gLowMaxPages + 31UL) >> 5;
+        pfn = alloc_single_from_word_range(0, lo_end_w, &gHintLowWord, 16, gLowMaxPages);
+        if (pfn != 0xFFFFFFFF) {
+            gPoolTypeTag[pfn] = 0;
+            gAllocRunLen[pfn] = 1;
+        }
+    }
+    if (pfn != 0xFFFFFFFF) {
+        if (MmAvailablePages >= 1) MmAvailablePages -= 1;
+        MmTotalCommittedPages += 1;
+    }
+    KeReleaseSpinLock(&gPfnSpinLock, OldIrql);
+
+    if (pfn != 0xFFFFFFFF) {
+        kmap_zero_page(pfn);
+    }
+    return pfn;
+}
+
+static ULONG free_phys_pages(ULONG start_pfn) {
+    KIRQL OldIrql;
+    if (start_pfn >= gMaxPages) return 0;
+    KeAcquireSpinLock(&gPfnSpinLock, &OldIrql);
+
+    ULONG count = 1;
+    if (start_pfn < KSEG0_MAX_PAGES) {
+        count = gAllocRunLen[start_pfn];
+        if (count == 0) count = 1;
+        gAllocRunLen[start_pfn] = 0;
+        for (ULONG k = 0; k < count && (start_pfn + k) < gLowMaxPages; k++) {
+            bit_set_free(start_pfn + k);
+            gPoolTypeTag[start_pfn + k] = 0;
+        }
+        ULONG w = start_pfn >> 5;
+        if (w < gHintLowWord) gHintLowWord = w;
+    } else {
+        bit_set_free(start_pfn);
+        ULONG w = start_pfn >> 5;
+        if (w < gHintHighWord) gHintHighWord = w;
+    }
+
+    MmAvailablePages += count;
+    if (MmTotalCommittedPages >= count) MmTotalCommittedPages -= count;
+    KeReleaseSpinLock(&gPfnSpinLock, OldIrql);
+    return count;
+}
+
+/* ============================================================================
+ * AArch64 3-Level Page Table Manipulation (Page tables always in LOW KSEG0)
+ * ============================================================================ */
+
+static __inline ULONGLONG *pa_to_pt_va(ULONGLONG pa) {
     return (ULONGLONG *)pfn_to_kseg0(pa_to_pfn(pa));
 }
 
 static ULONGLONG protect_to_arm64_attrs(ULONG Protect, BOOLEAN UserAccessible) {
-    ULONGLONG attrs = PT_ATTR_NORMAL | PT_SH_INNER;
+    ULONGLONG attrs = PT_SH_INNER;
+    if (Protect & PAGE_NOCACHE) {
+        attrs |= PT_ATTR_NC;
+    } else {
+        attrs |= PT_ATTR_NORMAL;
+    }
     ULONG base = Protect & 0xFF;
-    BOOLEAN ro = (base == PAGE_READONLY || base == PAGE_EXECUTE_READ || base == PAGE_EXECUTE);
+    BOOLEAN ro = (base == PAGE_READONLY || base == PAGE_EXECUTE_READ ||
+                  base == PAGE_EXECUTE || base == PAGE_WRITECOPY ||
+                  base == PAGE_EXECUTE_WRITECOPY);
     BOOLEAN exec = (base == PAGE_EXECUTE || base == PAGE_EXECUTE_READ ||
                     base == PAGE_EXECUTE_READWRITE || base == PAGE_EXECUTE_WRITECOPY);
     if (UserAccessible) {
@@ -275,19 +509,41 @@ static ULONGLONG protect_to_arm64_attrs(ULONG Protect, BOOLEAN UserAccessible) {
     return attrs;
 }
 
+static BOOLEAN protect_is_writable(ULONG Protect) {
+    ULONG base = Protect & 0xFF;
+    return (BOOLEAN)(base == PAGE_READWRITE || base == PAGE_EXECUTE_READWRITE ||
+                     base == PAGE_WRITECOPY || base == PAGE_EXECUTE_WRITECOPY);
+}
+
+static BOOLEAN protect_is_executable(ULONG Protect) {
+    ULONG base = Protect & 0xFF;
+    return (BOOLEAN)(base == PAGE_EXECUTE || base == PAGE_EXECUTE_READ ||
+                     base == PAGE_EXECUTE_READWRITE || base == PAGE_EXECUTE_WRITECOPY);
+}
+
+static BOOLEAN protect_is_copy_on_write(ULONG Protect) {
+    ULONG base = Protect & 0xFF;
+    return (BOOLEAN)(base == PAGE_WRITECOPY || base == PAGE_EXECUTE_WRITECOPY);
+}
+
+static BOOLEAN protect_needs_inaccessible_pte(ULONG Protect) {
+    ULONG base = Protect & 0xFF;
+    return (BOOLEAN)(base == PAGE_NOACCESS || base == 0 || (Protect & PAGE_GUARD) != 0);
+}
+
 static ULONGLONG *pt_get_or_alloc(ULONGLONG *parent, ULONG idx) {
     ULONGLONG e = parent[idx];
     if ((e & (PT_VALID | PT_TABLE)) == (PT_VALID | PT_TABLE)) {
-        return pa_to_pt_va(e & 0x0000FFFFFFFFF000ULL);
+        return pa_to_pt_va(e & PT_PA_MASK);
     }
-    ULONG pfn = alloc_phys_pages(1, 1);
+    ULONG pfn = alloc_kseg_pages(1, 1);
     if (pfn == 0xFFFFFFFF) return NULL;
     ULONGLONG child_pa = pfn_to_pa(pfn);
     ULONGLONG *child = (ULONGLONG *)pfn_to_kseg0(pfn);
     if ((e & PT_VALID) && !(e & PT_TABLE)) {
         /* Split 2MB block */
         ULONGLONG blk_pa = e & 0x0000FFFFFFE00000ULL;
-        ULONGLONG flags = (e & ~0x0000FFFFFFFFF000ULL) | PT_PAGE;
+        ULONGLONG flags = (e & ~PT_PA_MASK) | PT_PAGE;
         for (ULONG i = 0; i < 512; i++) {
             child[i] = (blk_pa + ((ULONGLONG)i << PAGE_SHIFT)) | flags;
         }
@@ -296,7 +552,7 @@ static ULONGLONG *pt_get_or_alloc(ULONGLONG *parent, ULONG idx) {
     return child;
 }
 
-static BOOLEAN pt_map_4kb(ULONGLONG l1_phys, ULONG_PTR va, ULONGLONG pa, ULONGLONG attrs) {
+static BOOLEAN pt_set_raw_pte(ULONGLONG l1_phys, ULONG_PTR va, ULONGLONG pte_val) {
     ULONGLONG *l1 = pa_to_pt_va(l1_phys);
     ULONG i1 = (ULONG)((va >> 30) & 0x1FF);
     ULONG i2 = (ULONG)((va >> 21) & 0x1FF);
@@ -305,18 +561,22 @@ static BOOLEAN pt_map_4kb(ULONGLONG l1_phys, ULONG_PTR va, ULONGLONG pa, ULONGLO
     if (!l2) return FALSE;
     ULONGLONG *l3 = pt_get_or_alloc(l2, i2);
     if (!l3) return FALSE;
-    l3[i3] = (pa & 0x0000FFFFFFFFF000ULL) | PT_VALID | PT_PAGE | PT_AF | attrs;
+    l3[i3] = pte_val;
     return TRUE;
+}
+
+static BOOLEAN pt_map_4kb(ULONGLONG l1_phys, ULONG_PTR va, ULONGLONG pa, ULONGLONG attrs) {
+    return pt_set_raw_pte(l1_phys, va, (pa & PT_PA_MASK) | PT_VALID | PT_PAGE | PT_AF | attrs);
 }
 
 static ULONGLONG pt_lookup_pte(ULONGLONG l1_phys, ULONG_PTR va) {
     ULONGLONG *l1 = pa_to_pt_va(l1_phys);
     ULONGLONG e1 = l1[(va >> 30) & 0x1FF];
     if ((e1 & (PT_VALID | PT_TABLE)) != (PT_VALID | PT_TABLE)) return 0;
-    ULONGLONG *l2 = pa_to_pt_va(e1 & 0x0000FFFFFFFFF000ULL);
+    ULONGLONG *l2 = pa_to_pt_va(e1 & PT_PA_MASK);
     ULONGLONG e2 = l2[(va >> 21) & 0x1FF];
     if ((e2 & (PT_VALID | PT_TABLE)) != (PT_VALID | PT_TABLE)) return 0;
-    ULONGLONG *l3 = pa_to_pt_va(e2 & 0x0000FFFFFFFFF000ULL);
+    ULONGLONG *l3 = pa_to_pt_va(e2 & PT_PA_MASK);
     return l3[(va >> 12) & 0x1FF];
 }
 
@@ -324,10 +584,10 @@ static VOID pt_unmap_4kb(ULONGLONG l1_phys, ULONG_PTR va) {
     ULONGLONG *l1 = pa_to_pt_va(l1_phys);
     ULONGLONG e1 = l1[(va >> 30) & 0x1FF];
     if ((e1 & (PT_VALID | PT_TABLE)) != (PT_VALID | PT_TABLE)) return;
-    ULONGLONG *l2 = pa_to_pt_va(e1 & 0x0000FFFFFFFFF000ULL);
+    ULONGLONG *l2 = pa_to_pt_va(e1 & PT_PA_MASK);
     ULONGLONG e2 = l2[(va >> 21) & 0x1FF];
     if ((e2 & (PT_VALID | PT_TABLE)) != (PT_VALID | PT_TABLE)) return;
-    ULONGLONG *l3 = pa_to_pt_va(e2 & 0x0000FFFFFFFFF000ULL);
+    ULONGLONG *l3 = pa_to_pt_va(e2 & PT_PA_MASK);
     l3[(va >> 12) & 0x1FF] = 0;
 }
 
@@ -338,28 +598,444 @@ static ULONGLONG get_process_l1_phys(PEPROCESS Process) {
     return gKernelL1Phys;
 }
 
-/* Validate that a user-mode virtual range [Address, Address+Length) is strictly below
- * MM_USER_PROBE_ADDRESS and every page is mapped EL0-accessible (and writable if WriteAccess). */
+/* Check whether [start, end) lies strictly in valid low OR high user VA space (never touching kernel 0x80000000..0xFFFFFFFF!) */
+static BOOLEAN is_valid_user_va_range(ULONG_PTR start, ULONG_PTR end, BOOLEAN allow_shared_ro) {
+    if (end < start) return FALSE;
+    ULONG_PTR low_end = allow_shared_ro ? MM_ARM64_LOW_USER_READ_END : MM_ARM64_LOW_USER_END;
+    if (start >= MM_ARM64_LOW_USER_START && end <= low_end) return TRUE;
+    if (start >= MM_ARM64_HIGH_USER_START && end <= MM_ARM64_HIGH_USER_END) return TRUE;
+    return FALSE;
+}
+
+/* ============================================================================
+ * Section Object & Per-Process VAD Structures
+ * ============================================================================ */
+
+static FILE_OBJECT gDummySectionFileObj;
+
+#define IMG_PG_READ    (1U << 0)
+#define IMG_PG_WRITE   (1U << 1)
+#define IMG_PG_EXEC    (1U << 2)
+#define IMG_PG_SHARED  (1U << 3)
+
+#define MAX_IMAGE_SECTION_PAGES  (262144UL) /* 1 GB max PE32+ image */
+#define MAX_DATA_SECTION_PAGES   (131072UL) /* 512 MB max data/shared section */
+
+typedef struct _ARM64_SECTION {
+    SECTION NtSection;
+    SEGMENT NtSegment;
+    CONTROL_AREA NtControlArea;
+    PFILE_OBJECT FileObj;
+    ULONG SizeInBytes;
+    ULONG NumPages;
+    BOOLEAN IsImage;
+    BOOLEAN IsBased;
+    BOOLEAN WritableFile;
+    ULONG FileDataBytes;
+    ULONG_PTR PreferredBase;
+    ULONG_PTR LastMappedBase;  /* Actual mapped/relocated base for SectionImageInformation */
+    ULONG EntryPointRva;
+    ULONG RelocRva;
+    ULONG RelocSize;
+    ULONG StackReserve;
+    ULONG StackCommit;
+    USHORT SubSystemType;
+    USHORT ImageCharacteristics;
+    USHORT Machine;
+    ULONG FirstPfn;            /* Optional contiguous low-KSEG0 run for small data/NLS sections */
+    PULONG PagePfns;           /* Non-contiguous per-page PFNs (0xFFFFFFFF = sparse demand-zero .bss) */
+    PUCHAR PageFlags;          /* Per-page IMG_PG_* flags for SEC_IMAGE */
+} ARM64_SECTION, *PARM64_SECTION;
+
+#define VAD_TYPE_PRIVATE  1
+#define VAD_TYPE_MAPPED   2
+#define VAD_TYPE_IMAGE    3
+#define VAD_TYPE_PHYS     4
+#define VAD_TYPE_SPECIAL  5
+
+typedef struct _ARM64_VAD {
+    ULONG_PTR StartVa;         /* Inclusive, page-aligned */
+    ULONG_PTR EndVa;           /* Exclusive, page-aligned */
+    ULONG_PTR AllocBase;       /* Original AllocationBase */
+    ULONG     AllocProtect;    /* Original AllocationProtect */
+    ULONG     Protect;         /* Current Win32 protection (incl. PAGE_GUARD, PAGE_NOACCESS) */
+    ULONG     State;           /* MEM_RESERVE or MEM_COMMIT */
+    UCHAR     Type;            /* VAD_TYPE_* */
+    UCHAR     Reserved[3];
+    PARM64_SECTION Section;    /* Backing section for MAPPED/IMAGE views */
+    ULONG     SectionPageOff;  /* Starting page index in Section */
+} ARM64_VAD, *PARM64_VAD;
+
+typedef struct _ARM64_MAPPED_VIEW {
+    struct _ARM64_MAPPED_VIEW *Next;
+    ULONG_PTR BaseVa;
+    ULONG_PTR EndVa;
+    PARM64_SECTION Section;
+} ARM64_MAPPED_VIEW, *PARM64_MAPPED_VIEW;
+
+typedef struct _ARM64_PROC_MM {
+    struct _ARM64_PROC_MM *Next;
+    ULONGLONG L1Phys;
+    PARM64_VAD Vads;
+    ULONG VadCount;
+    ULONG VadCap;
+    PARM64_MAPPED_VIEW Views;
+} ARM64_PROC_MM, *PARM64_PROC_MM;
+
+static PARM64_PROC_MM gProcMmHead = NULL;
+
+extern BOOLEAN BootVolGetFileSizeForSection(IN PFILE_OBJECT FileObject, OUT PULONG OutSize);
+extern NTSTATUS BootVolReadFileForSection(IN PFILE_OBJECT FileObject, IN ULONG Offset, OUT PVOID Buffer, IN ULONG Length, OUT PULONG BytesRead OPTIONAL);
+extern NTSTATUS BootVolWriteFileFromSection(IN PFILE_OBJECT FileObject, IN ULONG Offset, IN const VOID *Buffer, IN ULONG Length);
+extern VOID BootVolFlushAll(VOID);
+
+static ULONG section_get_pfn(IN PARM64_SECTION Sec, IN ULONG PageIndex) {
+    if (!Sec || PageIndex >= Sec->NumPages) return 0xFFFFFFFF;
+    if (Sec->PagePfns) return Sec->PagePfns[PageIndex];
+    if (Sec->FirstPfn != 0xFFFFFFFF) return Sec->FirstPfn + PageIndex;
+    return 0xFFFFFFFF;
+}
+
+/* ============================================================================
+ * Per-Process Sorted VAD Engine (all helpers called under gMmPtLock)
+ * ============================================================================ */
+
+static BOOLEAN vad_ensure_cap(PARM64_PROC_MM pmm, ULONG need) {
+    if (need <= pmm->VadCap) return TRUE;
+    ULONG newCap = pmm->VadCap ? (pmm->VadCap * 2UL) : 64UL;
+    while (newCap < need) newCap *= 2UL;
+    PARM64_VAD nbuf = (PARM64_VAD)ExAllocatePoolWithTag(NonPagedPool, newCap * sizeof(ARM64_VAD), 'daVM');
+    if (!nbuf) return FALSE;
+    if (pmm->Vads && pmm->VadCount > 0) {
+        RtlMoveMemory(nbuf, pmm->Vads, pmm->VadCount * sizeof(ARM64_VAD));
+    }
+    if (pmm->Vads) ExFreePool(pmm->Vads);
+    pmm->Vads = nbuf;
+    pmm->VadCap = newCap;
+    return TRUE;
+}
+
+static ULONG vad_lower_bound(PARM64_PROC_MM pmm, ULONG_PTR va) {
+    ULONG lo = 0, hi = pmm->VadCount;
+    while (lo < hi) {
+        ULONG mid = lo + ((hi - lo) >> 1);
+        if (pmm->Vads[mid].EndVa <= va) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    return lo;
+}
+
+static LONG vad_find_index(PARM64_PROC_MM pmm, ULONG_PTR va) {
+    if (!pmm || pmm->VadCount == 0) return -1;
+    ULONG idx = vad_lower_bound(pmm, va);
+    if (idx < pmm->VadCount && pmm->Vads[idx].StartVa <= va && va < pmm->Vads[idx].EndVa) {
+        return (LONG)idx;
+    }
+    return -1;
+}
+
+static BOOLEAN vad_range_is_free(PARM64_PROC_MM pmm, ULONG_PTR start, ULONG_PTR end) {
+    if (!pmm || start >= end) return FALSE;
+    ULONG idx = vad_lower_bound(pmm, start);
+    if (idx < pmm->VadCount && pmm->Vads[idx].StartVa < end) {
+        return FALSE;
+    }
+    return TRUE;
+}
+
+static BOOLEAN vad_can_merge(const ARM64_VAD *a, const ARM64_VAD *b) {
+    if (a->EndVa != b->StartVa) return FALSE;
+    if (a->AllocBase != b->AllocBase || a->AllocProtect != b->AllocProtect) return FALSE;
+    if (a->Protect != b->Protect || a->State != b->State || a->Type != b->Type) return FALSE;
+    if (a->Section != b->Section) return FALSE;
+    if (a->Section != NULL) {
+        ULONG a_pages = (ULONG)((a->EndVa - a->StartVa) >> PAGE_SHIFT);
+        if (a->SectionPageOff + a_pages != b->SectionPageOff) return FALSE;
+    }
+    return TRUE;
+}
+
+static VOID vad_coalesce_from(PARM64_PROC_MM pmm, ULONG idx) {
+    if (!pmm || pmm->VadCount < 2) return;
+    if (idx > 0 && idx < pmm->VadCount && vad_can_merge(&pmm->Vads[idx - 1], &pmm->Vads[idx])) {
+        pmm->Vads[idx - 1].EndVa = pmm->Vads[idx].EndVa;
+        if (idx + 1 < pmm->VadCount) {
+            RtlMoveMemory(&pmm->Vads[idx], &pmm->Vads[idx + 1],
+                          (pmm->VadCount - idx - 1) * sizeof(ARM64_VAD));
+        }
+        pmm->VadCount--;
+        idx--;
+    }
+    while (idx + 1 < pmm->VadCount && vad_can_merge(&pmm->Vads[idx], &pmm->Vads[idx + 1])) {
+        pmm->Vads[idx].EndVa = pmm->Vads[idx + 1].EndVa;
+        if (idx + 2 < pmm->VadCount) {
+            RtlMoveMemory(&pmm->Vads[idx + 1], &pmm->Vads[idx + 2],
+                          (pmm->VadCount - idx - 2) * sizeof(ARM64_VAD));
+        }
+        pmm->VadCount--;
+    }
+}
+
+static BOOLEAN vad_insert(PARM64_PROC_MM pmm, const ARM64_VAD *v) {
+    if (!pmm || !v || v->StartVa >= v->EndVa) return FALSE;
+    ULONG idx = vad_lower_bound(pmm, v->StartVa);
+    if (idx < pmm->VadCount && pmm->Vads[idx].StartVa < v->EndVa) {
+        return FALSE;
+    }
+    if (!vad_ensure_cap(pmm, pmm->VadCount + 1)) return FALSE;
+    if (idx < pmm->VadCount) {
+        RtlMoveMemory(&pmm->Vads[idx + 1], &pmm->Vads[idx],
+                      (pmm->VadCount - idx) * sizeof(ARM64_VAD));
+    }
+    pmm->Vads[idx] = *v;
+    pmm->VadCount++;
+    vad_coalesce_from(pmm, idx);
+    return TRUE;
+}
+
+static BOOLEAN vad_split_at(PARM64_PROC_MM pmm, ULONG_PTR split_va) {
+    LONG idx = vad_find_index(pmm, split_va);
+    if (idx < 0) return TRUE;
+    ARM64_VAD *v = &pmm->Vads[idx];
+    if (split_va <= v->StartVa || split_va >= v->EndVa) return TRUE;
+    if (!vad_ensure_cap(pmm, pmm->VadCount + 1)) return FALSE;
+    v = &pmm->Vads[idx]; /* Re-fetch after potential realloc */
+    if ((ULONG)idx + 1 < pmm->VadCount) {
+        RtlMoveMemory(&pmm->Vads[idx + 2], &pmm->Vads[idx + 1],
+                      (pmm->VadCount - (ULONG)idx - 1) * sizeof(ARM64_VAD));
+    }
+    ARM64_VAD right = *v;
+    ULONG left_pages = (ULONG)((split_va - v->StartVa) >> PAGE_SHIFT);
+    v->EndVa = split_va;
+    right.StartVa = split_va;
+    if (right.Section != NULL) {
+        right.SectionPageOff += left_pages;
+    }
+    pmm->Vads[idx + 1] = right;
+    pmm->VadCount++;
+    return TRUE;
+}
+
+static VOID vad_remove_range(PARM64_PROC_MM pmm, ULONG_PTR start, ULONG_PTR end) {
+    if (!pmm || start >= end) return;
+    vad_split_at(pmm, start);
+    vad_split_at(pmm, end);
+    ULONG first = vad_lower_bound(pmm, start);
+    ULONG last = first;
+    while (last < pmm->VadCount && pmm->Vads[last].StartVa < end) {
+        last++;
+    }
+    if (last > first) {
+        if (last < pmm->VadCount) {
+            RtlMoveMemory(&pmm->Vads[first], &pmm->Vads[last],
+                          (pmm->VadCount - last) * sizeof(ARM64_VAD));
+        }
+        pmm->VadCount -= (last - first);
+    }
+}
+
+/* Fast O(N_vads) free-gap search supporting both bottom-up and top-down across 508 GB! */
+static ULONG_PTR vad_find_free_va(
+    PARM64_PROC_MM pmm,
+    ULONG_PTR min_va,
+    ULONG_PTR max_va,
+    SIZE_T size_bytes,
+    ULONG_PTR align_bytes,
+    BOOLEAN top_down
+    )
+{
+    if (!pmm || size_bytes == 0 || min_va >= max_va || (max_va - min_va) < size_bytes) {
+        return 0;
+    }
+    if (align_bytes < PAGE_SIZE) align_bytes = PAGE_SIZE;
+
+    if (!top_down) {
+        ULONG_PTR cur = (min_va + align_bytes - 1ULL) & ~(align_bytes - 1ULL);
+        ULONG idx = vad_lower_bound(pmm, cur);
+        while (cur < max_va && (max_va - cur) >= size_bytes) {
+            if (idx >= pmm->VadCount || pmm->Vads[idx].StartVa >= cur + size_bytes) {
+                return cur;
+            }
+            if (pmm->Vads[idx].EndVa > cur) {
+                cur = (pmm->Vads[idx].EndVa + align_bytes - 1ULL) & ~(align_bytes - 1ULL);
+            }
+            idx++;
+        }
+        return 0;
+    } else {
+        ULONG_PTR hi = max_va;
+        LONG idx = (LONG)pmm->VadCount - 1;
+        while (idx >= 0 && pmm->Vads[idx].StartVa >= hi) idx--;
+        while (hi > min_va && (hi - min_va) >= size_bytes) {
+            ULONG_PTR cand = (hi - size_bytes) & ~(align_bytes - 1ULL);
+            if (cand < min_va) return 0;
+            if (idx < 0 || pmm->Vads[idx].EndVa <= cand) {
+                return cand;
+            }
+            hi = pmm->Vads[idx].StartVa;
+            idx--;
+        }
+        return 0;
+    }
+}
+
+static PARM64_PROC_MM proc_mm_get(ULONGLONG l1_phys, BOOLEAN create) {
+    for (PARM64_PROC_MM p = gProcMmHead; p; p = p->Next) {
+        if (p->L1Phys == l1_phys) return p;
+    }
+    if (!create) return NULL;
+    PARM64_PROC_MM p = (PARM64_PROC_MM)ExAllocatePoolWithTag(NonPagedPool, sizeof(ARM64_PROC_MM), 'mMpP');
+    if (!p) return NULL;
+    RtlZeroMemory(p, sizeof(*p));
+    p->L1Phys = l1_phys;
+    p->Next = gProcMmHead;
+    gProcMmHead = p;
+
+    /* Record SharedUserData RO page at 0x7FFE0000 */
+    ARM64_VAD sv;
+    RtlZeroMemory(&sv, sizeof(sv));
+    sv.StartVa      = 0x7FFE0000ULL;
+    sv.EndVa        = 0x7FFE1000ULL;
+    sv.AllocBase    = 0x7FFE0000ULL;
+    sv.AllocProtect = PAGE_READONLY;
+    sv.Protect      = PAGE_READONLY;
+    sv.State        = MEM_COMMIT;
+    sv.Type         = VAD_TYPE_SPECIAL;
+    vad_insert(p, &sv);
+    return p;
+}
+
+/* ============================================================================
+ * Demand-Zero & COW Materialization Helper (called under gMmPtLock)
+ * ============================================================================ */
+
+static BOOLEAN mm_materialize_page_locked(
+    ULONGLONG l1_phys,
+    PARM64_PROC_MM pmm,
+    ULONG_PTR page_va,
+    BOOLEAN for_write,
+    OUT PBOOLEAN OutWasGuard OPTIONAL
+    )
+{
+    if (OutWasGuard) *OutWasGuard = FALSE;
+    LONG idx = vad_find_index(pmm, page_va);
+    if (idx < 0) return FALSE;
+    ARM64_VAD *vad = &pmm->Vads[idx];
+    if (vad->State != MEM_COMMIT) return FALSE;
+
+    ULONG prot = vad->Protect;
+    ULONG base_prot = prot & 0xFF;
+    if (base_prot == PAGE_NOACCESS || base_prot == 0) return FALSE;
+    if (prot & PAGE_GUARD) {
+        if (OutWasGuard) *OutWasGuard = TRUE;
+        return FALSE;
+    }
+
+    ULONGLONG pte = pt_lookup_pte(l1_phys, page_va);
+    if (pte & PT_VALID) {
+        if (!for_write) return TRUE;
+        if (!(pte & PT_AP_EL1_RO)) return TRUE; /* Already writable */
+        /* Write to RO PTE: handle Copy-On-Write if VAD allows WRITECOPY! */
+        if (protect_is_copy_on_write(prot)) {
+            ULONG old_pfn = pa_to_pfn(pte & PT_PA_MASK);
+            ULONG new_pfn = alloc_user_page();
+            if (new_pfn == 0xFFFFFFFF) return FALSE;
+            BOOLEAN is_exec = protect_is_executable(prot);
+            kmap_copy_page(new_pfn, old_pfn, is_exec);
+            ULONG new_prot = is_exec ? PAGE_EXECUTE_READWRITE : PAGE_READWRITE;
+            ULONGLONG attrs = protect_to_arm64_attrs(new_prot, TRUE) | PT_SW_PRIVATE;
+            if (!pt_map_4kb(l1_phys, page_va, pfn_to_pa(new_pfn), attrs)) {
+                free_phys_pages(new_pfn);
+                return FALSE;
+            }
+            if ((pte & PT_SW_PRIVATE) && old_pfn < gMaxPages && pfn_to_pa(old_pfn) != gSharedDataPhys) {
+                free_phys_pages(old_pfn);
+            }
+            if (vad_split_at(pmm, page_va) && vad_split_at(pmm, page_va + PAGE_SIZE)) {
+                LONG nidx = vad_find_index(pmm, page_va);
+                if (nidx >= 0) {
+                    pmm->Vads[nidx].Protect = new_prot;
+                    vad_coalesce_from(pmm, (ULONG)nidx);
+                }
+            }
+            pt_flush_va(page_va);
+            MmCopyOnWriteCount++;
+            return TRUE;
+        }
+        return FALSE;
+    }
+
+    /* PTE is not valid */
+    if (for_write && !protect_is_writable(prot)) {
+        return FALSE;
+    }
+
+    if (pte & PT_SW_BACKED) {
+        /* Saved frame from prior NOACCESS/GUARD */
+        ULONGLONG pa = pte & PT_PA_MASK;
+        ULONGLONG sw = pte & PT_SW_PRIVATE;
+        ULONGLONG attrs = protect_to_arm64_attrs(prot, TRUE) | sw;
+        if (!pt_map_4kb(l1_phys, page_va, pa, attrs)) return FALSE;
+        pt_flush_va(page_va);
+        if (protect_is_executable(prot)) HalSweepIcache();
+        return TRUE;
+    }
+
+    if (vad->Type == VAD_TYPE_PRIVATE || vad->Type == VAD_TYPE_IMAGE) {
+        ULONG pfn = alloc_user_page();
+        if (pfn == 0xFFFFFFFF) return FALSE;
+        ULONG eff_prot = prot;
+        if (for_write && protect_is_copy_on_write(prot)) {
+            eff_prot = protect_is_executable(prot) ? PAGE_EXECUTE_READWRITE : PAGE_READWRITE;
+        }
+        ULONGLONG attrs = protect_to_arm64_attrs(eff_prot, TRUE) | PT_SW_PRIVATE;
+        if (!pt_map_4kb(l1_phys, page_va, pfn_to_pa(pfn), attrs)) {
+            free_phys_pages(pfn);
+            return FALSE;
+        }
+        if (eff_prot != prot && vad_split_at(pmm, page_va) && vad_split_at(pmm, page_va + PAGE_SIZE)) {
+            LONG nidx = vad_find_index(pmm, page_va);
+            if (nidx >= 0) {
+                pmm->Vads[nidx].Protect = eff_prot;
+                vad_coalesce_from(pmm, (ULONG)nidx);
+            }
+        }
+        pt_flush_va(page_va);
+        if (protect_is_executable(eff_prot)) HalSweepIcache();
+        MmDemandZeroCount++;
+        return TRUE;
+    }
+
+    return FALSE;
+}
+
+/* Validate that a user-mode virtual range [Address, Address+Length) is strictly in valid
+ * low or high user VA space and accessible (materializing demand-zero/COW pages if committed). */
 BOOLEAN MmArm64ValidateUserBuffer(IN PVOID Address, IN ULONG Length, IN BOOLEAN WriteAccess) {
     if (Length == 0) return TRUE;
     ULONG_PTR start = (ULONG_PTR)Address;
     ULONG_PTR end = start + (ULONG_PTR)Length;
-    if (start < 0x00010000ULL || end < start || end > (ULONG_PTR)MM_USER_PROBE_ADDRESS) {
+    if (!is_valid_user_va_range(start, end, !WriteAccess)) {
         return FALSE;
     }
     KIRQL OldIrql;
     KeAcquireSpinLock(&gMmPtLock, &OldIrql);
     ULONGLONG l1 = get_process_l1_phys(PsGetCurrentProcess());
+    PARM64_PROC_MM pmm = proc_mm_get(l1, FALSE);
     ULONG_PTR page = start & ~(ULONG_PTR)(PAGE_SIZE - 1);
     ULONG_PTR last = (end - 1) & ~(ULONG_PTR)(PAGE_SIZE - 1);
     BOOLEAN ok = TRUE;
     for (ULONG_PTR p = page; p <= last; p += PAGE_SIZE) {
         ULONGLONG pte = pt_lookup_pte(l1, p);
-        if (!(pte & PT_VALID) || !(pte & PT_AP_EL0_RW)) {
-            ok = FALSE;
-            break;
+        if ((pte & PT_VALID) && (pte & PT_AP_EL0_RW)) {
+            if (!WriteAccess || !(pte & PT_AP_EL1_RO)) {
+                continue;
+            }
         }
-        if (WriteAccess && (pte & PT_AP_EL1_RO)) {
+        if (!pmm || !mm_materialize_page_locked(l1, pmm, p, WriteAccess, NULL)) {
             ok = FALSE;
             break;
         }
@@ -368,35 +1044,15 @@ BOOLEAN MmArm64ValidateUserBuffer(IN PVOID Address, IN ULONG Length, IN BOOLEAN 
     return ok;
 }
 
-/* Find a free user-mode VA range of `num_pages` pages in process L1 (searching from `hint_va`) */
-static ULONG_PTR find_free_user_va(ULONGLONG l1_phys, ULONG_PTR hint_va, ULONG num_pages) {
-    ULONG_PTR start = hint_va ? ((hint_va + 0xFFFFULL) & ~0xFFFFULL) : 0x10000000ULL;
-    if (start < 0x00020000ULL) start = 0x00020000ULL;
-    ULONG_PTR limit = 0x7FF00000ULL;
-
-    for (ULONG_PTR base = start; base + (ULONG_PTR)num_pages * PAGE_SIZE <= limit; base += 0x10000ULL) {
-        BOOLEAN ok = TRUE;
-        for (ULONG p = 0; p < num_pages; p++) {
-            if (pt_lookup_pte(l1_phys, base + (ULONG_PTR)p * PAGE_SIZE) & PT_VALID) {
-                ok = FALSE;
-                base = ((base + (ULONG_PTR)p * PAGE_SIZE) & ~0xFFFFULL);
-                break;
-            }
-        }
-        if (ok) return base;
-    }
-    return 0;
-}
-
 /* ============================================================================
- * Real NT 3.5 EX/POOL.C Backing Routines
+ * Real NT 3.5 EX/POOL.C Backing Routines (always in LOW KSEG0)
  * ============================================================================ */
 
 PVOID MiAllocatePoolPages(IN POOL_TYPE PoolType, IN ULONG SizeInBytes) {
     ULONG pages = (SizeInBytes + PAGE_SIZE - 1) >> PAGE_SHIFT;
     if (pages == 0) pages = 1;
     UCHAR tag = ((PoolType & 1) == NonPagedPool) ? 1 : 2;
-    ULONG pfn = alloc_phys_pages(pages, tag);
+    ULONG pfn = alloc_kseg_pages(pages, tag);
     if (pfn == 0xFFFFFFFF) {
         if (tag == 1) MmNonPagedPoolAllocationFailures++;
         else MmPagedPoolAllocationFailures++;
@@ -423,7 +1079,7 @@ POOL_TYPE MmDeterminePoolType(IN PVOID VirtualAddress) {
     ULONG_PTR va = (ULONG_PTR)VirtualAddress;
     if (va >= 0x80000000ULL && va < 0xA0000000ULL) {
         ULONG pfn = kseg0_to_pfn(VirtualAddress);
-        if (pfn < gMaxPages && gPoolTypeTag[pfn] == 2) {
+        if (pfn < gLowMaxPages && gPoolTypeTag[pfn] == 2) {
             return PagedPool;
         }
     }
@@ -466,57 +1122,21 @@ MmInitializeMemoryLimits (
     Memory->NumberOfPages = TotalPages;
 }
 
-/* Section Object internal representation — starts with real NT 3.5 SECTION
- * so PS/CREATE.C ((PSECTION)SectionToMap)->Segment->ControlArea->FilePointer->FileName works natively! */
-static FILE_OBJECT gDummySectionFileObj;
-
-typedef struct _ARM64_SECTION {
-    SECTION NtSection;
-    SEGMENT NtSegment;
-    CONTROL_AREA NtControlArea;
-    PFILE_OBJECT FileObj;
-    ULONG SizeInBytes;
-    ULONG NumPages;
-    BOOLEAN IsImage;
-    BOOLEAN IsBased;
-    BOOLEAN WritableFile;
-    ULONG FileDataBytes;
-    ULONG_PTR PreferredBase;
-    ULONG EntryPointRva;
-    ULONG StackReserve;
-    ULONG StackCommit;
-    USHORT SubSystemType;
-    USHORT ImageCharacteristics;
-    USHORT Machine;
-    ULONG FirstPfn;   /* Contiguous backing KSEG0 pages (SEC_IMAGE or small sections) */
-    PULONG PagePfns;  /* Non-contiguous page-by-page PFN array for shared/data sections */
-} ARM64_SECTION, *PARM64_SECTION;
-
-typedef struct _ARM64_MAPPED_VIEW {
-    struct _ARM64_MAPPED_VIEW *Next;
-    ULONGLONG L1Phys;
-    ULONG_PTR BaseVa;
-    PARM64_SECTION Section;
-} ARM64_MAPPED_VIEW, *PARM64_MAPPED_VIEW;
-
-static PARM64_MAPPED_VIEW gMappedViewsHead = NULL;
-
-extern BOOLEAN BootVolGetFileSizeForSection(IN PFILE_OBJECT FileObject, OUT PULONG OutSize);
-extern NTSTATUS BootVolReadFileForSection(IN PFILE_OBJECT FileObject, IN ULONG Offset, OUT PVOID Buffer, IN ULONG Length, OUT PULONG BytesRead OPTIONAL);
-extern NTSTATUS BootVolWriteFileFromSection(IN PFILE_OBJECT FileObject, IN ULONG Offset, IN const VOID *Buffer, IN ULONG Length);
-extern VOID BootVolFlushAll(VOID);
-
-static ULONG section_get_pfn(IN PARM64_SECTION Sec, IN ULONG PageIndex);
-
 static VOID flush_writable_file_section(IN PARM64_SECTION Sec) {
     if (!Sec || !Sec->WritableFile || !Sec->FileObj || Sec->IsImage || Sec->FileDataBytes == 0) return;
+    UCHAR pageBuf[PAGE_SIZE];
     ULONG rem = Sec->FileDataBytes;
     ULONG off = 0;
     for (ULONG p = 0; p < Sec->NumPages && rem > 0; p++) {
         ULONG pfn = section_get_pfn(Sec, p);
         if (pfn == 0xFFFFFFFF) break;
         ULONG chunk = (rem < PAGE_SIZE) ? rem : PAGE_SIZE;
-        BootVolWriteFileFromSection(Sec->FileObj, off, pfn_to_kseg0(pfn), chunk);
+        if (pfn < KSEG0_MAX_PAGES) {
+            BootVolWriteFileFromSection(Sec->FileObj, off, pfn_to_kseg0(pfn), chunk);
+        } else {
+            kmap_read_pfn(pfn, 0, pageBuf, chunk);
+            BootVolWriteFileFromSection(Sec->FileObj, off, pageBuf, chunk);
+        }
         off += chunk;
         rem -= chunk;
     }
@@ -541,6 +1161,10 @@ static VOID MmArm64DeleteSection(IN PVOID Object) {
             ExFreePool(Sec->PagePfns);
             Sec->PagePfns = NULL;
         }
+        if (Sec->PageFlags) {
+            ExFreePool(Sec->PageFlags);
+            Sec->PageFlags = NULL;
+        }
         if (Sec->FirstPfn != 0 && Sec->FirstPfn != 0xFFFFFFFF) {
             free_phys_pages(Sec->FirstPfn);
             Sec->FirstPfn = 0xFFFFFFFF;
@@ -562,10 +1186,12 @@ MmInitSystem (
 
         /* Remember SharedUserData physical address mapped at 0xFFDF0000 */
         ULONGLONG spte = pt_lookup_pte(gKernelL1Phys, 0xFFDF0000ULL);
-        gSharedDataPhys = spte & 0x0000FFFFFFFFF000ULL;
+        gSharedDataPhys = spte & PT_PA_MASK;
 
         KeInitializeSpinLock(&gPfnSpinLock);
         KeInitializeSpinLock(&gMmPtLock);
+        KeInitializeSpinLock(&gKmapZeroLock);
+        KeInitializeSpinLock(&gKmapIoLock);
         KeInitializeEvent(&MmAvailablePagesEvent, NotificationEvent, TRUE);
         KeInitializeEvent(&MmAvailablePagesEventHigh, NotificationEvent, TRUE);
         KeInitializeEvent(&MmZeroingPageEvent, NotificationEvent, FALSE);
@@ -584,7 +1210,7 @@ MmInitSystem (
         Mm30Milliseconds.QuadPart = -300000LL;
         MmCriticalSectionTimeout.QuadPart = -(LONGLONG)MmCritsectTimeoutSeconds * 10000000LL;
 
-        /* Scan LoaderBlock->MemoryDescriptorListHead to build physical page bitmap */
+        /* Scan LoaderBlock->MemoryDescriptorListHead to build 4 GB physical page bitmap */
         RtlZeroMemory(gFreeBitmap, sizeof(gFreeBitmap));
         RtlZeroMemory(gPoolTypeTag, sizeof(gPoolTypeTag));
         RtlZeroMemory(gAllocRunLen, sizeof(gAllocRunLen));
@@ -599,8 +1225,8 @@ MmInitSystem (
             PMEMORY_ALLOCATION_DESCRIPTOR Md = CONTAINING_RECORD(NextMd, MEMORY_ALLOCATION_DESCRIPTOR, ListEntry);
             ULONG bp = Md->BasePage;
             ULONG pc = Md->PageCount;
-            if (bp < MAX_KSEG_PAGES) {
-                if (bp + pc > MAX_KSEG_PAGES) pc = MAX_KSEG_PAGES - bp;
+            if (bp < MAX_PHYS_PAGES) {
+                if (bp + pc > MAX_PHYS_PAGES) pc = MAX_PHYS_PAGES - bp;
                 if (bp < lo_page) lo_page = bp;
                 if (bp + pc > hi_page) hi_page = bp + pc;
                 total_pages += pc;
@@ -622,7 +1248,7 @@ MmInitSystem (
             ULONGLONG fb_off = LoaderBlock->u.Arm64.FramebufferPhysBase - gRamBase;
             ULONG fb_pfn = (ULONG)(fb_off >> PAGE_SHIFT);
             ULONG fb_cnt = (LoaderBlock->u.Arm64.FramebufferSize + PAGE_SIZE - 1) >> PAGE_SHIFT;
-            for (ULONG p = fb_pfn; p < fb_pfn + fb_cnt && p < MAX_KSEG_PAGES; p++) {
+            for (ULONG p = fb_pfn; p < fb_pfn + fb_cnt && p < MAX_PHYS_PAGES; p++) {
                 if (bit_is_free(p)) {
                     bit_set_used(p);
                     if (free_pages > 0) free_pages--;
@@ -631,19 +1257,31 @@ MmInitSystem (
         }
 
         gMaxPages = hi_page;
+        gLowMaxPages = (hi_page < KSEG0_MAX_PAGES) ? hi_page : KSEG0_MAX_PAGES;
+        gHintLowWord = 0;
+        gHintHighWord = KSEG0_WORDS;
         MmLowestPhysicalPage = lo_page;
         MmHighestPhysicalPage = hi_page > 0 ? hi_page - 1 : 0;
         MmNumberOfPhysicalPages = total_pages;
         MmAvailablePages = free_pages;
-        MmResidentAvailablePages = free_pages;
+        MmResidentAvailablePages = (LONG)free_pages;
         MmTotalCommitLimit = free_pages;
         MmZeroedPageCount = free_pages;
+
+        /* Pre-allocate L2/L3 page tables for the temporary high-RAM kmap window (0xC4000000)
+         * inside shared kernel L1[3] so EVERY process automatically shares gKmapL3! */
+        {
+            ULONGLONG *l1 = pa_to_pt_va(gKernelL1Phys);
+            ULONG i1 = (ULONG)((MM_ARM64_KMAP_BASE >> 30) & 0x1FF);
+            ULONG i2 = (ULONG)((MM_ARM64_KMAP_BASE >> 21) & 0x1FF);
+            ULONGLONG *l2 = pt_get_or_alloc(l1, i1);
+            gKmapL3 = l2 ? pt_get_or_alloc(l2, i2) : NULL;
+        }
 
         /* Clear temporary identity RAM mappings in 0x00000000..0x7FFDFFFF so user space starts clean! */
         {
             ULONGLONG *l1 = pa_to_pt_va(gKernelL1Phys);
-            l1[0] = 0; /* Clear 0x00000000..0x3FFFFFFF temporary MMIO identity map */
-            /* In L1[1] (0x40000000..0x7FFFFFFF), clear everything EXCEPT L3 page 0x7FFE0000! */
+            l1[0] = 0;
             l1[1] = 0;
             if (gSharedDataPhys) {
                 pt_map_4kb(gKernelL1Phys, 0x7FFE0000ULL, gSharedDataPhys,
@@ -691,6 +1329,10 @@ MmInitSystem (
             DbgPrint("MM(ARM64): ObCreateObjectType(Section) failed 0x%08X\n", st);
             return FALSE;
         }
+        DbgPrint("MM(ARM64): %lu MB RAM (%lu pages, %lu high-RAM pages), 508 GB high user VA ready\n",
+                 (MmNumberOfPhysicalPages * 4UL) / 1024UL,
+                 MmNumberOfPhysicalPages,
+                 (gMaxPages > KSEG0_MAX_PAGES) ? (gMaxPages - KSEG0_MAX_PAGES) : 0UL);
         return TRUE;
     }
 
@@ -707,7 +1349,6 @@ BOOLEAN MmIsThisAnNtAsSystem(VOID) { return FALSE; }
 VOID MmFreeLoaderBlock(IN PLOADER_PARAMETER_BLOCK LoaderBlock) { (VOID)LoaderBlock; }
 
 VOID MmZeroPageThread(VOID) {
-    /* Real NT 3.5 Phase 1 thread morphs into the priority-0 Zero Page Thread! */
     KeSetPriorityThread(KeGetCurrentThread(), 0);
     while (TRUE) {
         LARGE_INTEGER interval;
@@ -717,12 +1358,12 @@ VOID MmZeroPageThread(VOID) {
 }
 
 /* ============================================================================
- * Kernel Stacks, Process Address Space, PEB / TEB
+ * Kernel Stacks, Process Address Space, PEB, and 2-Page (8 KB) TEB
  * ============================================================================ */
 
 PVOID MmCreateKernelStack(VOID) {
-    ULONG pages = KERNEL_STACK_SIZE >> PAGE_SHIFT; /* 32KB = 8 pages */
-    ULONG pfn = alloc_phys_pages(pages, 1);
+    ULONG pages = KERNEL_STACK_SIZE >> PAGE_SHIFT; /* 32KB = 8 pages in LOW KSEG0 */
+    ULONG pfn = alloc_kseg_pages(pages, 1);
     if (pfn == 0xFFFFFFFF) return NULL;
     return (PVOID)((PUCHAR)pfn_to_kseg0(pfn) + KERNEL_STACK_SIZE);
 }
@@ -738,15 +1379,15 @@ VOID MmDeleteKernelStack(IN PVOID PointerKernelStack) {
 
 BOOLEAN MmCreateProcessAddressSpace(IN ULONG MinimumWorkingSetSize, IN PEPROCESS NewProcess, OUT PULONG DirectoryTableBase) {
     (VOID)MinimumWorkingSetSize;
-    ULONG l1_pfn = alloc_phys_pages(1, 1);
+    /* L1 page table MUST stay in LOW 512 MB KSEG0 so DirectoryTableBase[0] fits in 32-bit PA! */
+    ULONG l1_pfn = alloc_kseg_pages(1, 1);
     if (l1_pfn == 0xFFFFFFFF) return FALSE;
     ULONGLONG l1_pa = pfn_to_pa(l1_pfn);
     ULONGLONG *new_l1 = (ULONGLONG *)pfn_to_kseg0(l1_pfn);
     ULONGLONG *kern_l1 = pa_to_pt_va(gKernelL1Phys);
 
-    /* Copy kernel upper-half L1 entries (L1[2]=KSEG0 0x80000000..0xBFFFFFFF, L1[3]=0xC0000000..0xFFFFFFFF) */
-    new_l1[0] = 0;
-    new_l1[1] = 0;
+    /* Share ONLY kernel L1[2] (KSEG0 0x80000000..0xBFFFFFFF) and L1[3] (0xC0000000..0xFFFFFFFF).
+     * L1[0..1] (low 2 GB user VA) AND L1[4..511] (high 508 GB user VA) start zeroed & per-process! */
     new_l1[2] = kern_l1[2];
     new_l1[3] = kern_l1[3];
 
@@ -755,6 +1396,11 @@ BOOLEAN MmCreateProcessAddressSpace(IN ULONG MinimumWorkingSetSize, IN PEPROCESS
         pt_map_4kb(l1_pa, 0x7FFE0000ULL, gSharedDataPhys,
                    PT_ATTR_NORMAL | PT_SH_INNER | PT_AP_EL0_RO | PT_PXN | PT_UXN);
     }
+
+    KIRQL OldIrql;
+    KeAcquireSpinLock(&gMmPtLock, &OldIrql);
+    proc_mm_get(l1_pa, TRUE);
+    KeReleaseSpinLock(&gMmPtLock, OldIrql);
 
     DirectoryTableBase[0] = (ULONG)l1_pa;
     DirectoryTableBase[1] = 0;
@@ -796,21 +1442,23 @@ VOID MmDeleteProcessAddressSpace(IN PEPROCESS Process) {
     KIRQL OldIrql;
     KeAcquireSpinLock(&gMmPtLock, &OldIrql);
     ULONGLONG *l1 = pa_to_pt_va(l1_phys);
-    /* Walk ONLY user half L1[0..1] (0x00000000..0x7FFFFFFF); never touch shared kernel L1[2..3] */
-    for (ULONG i1 = 0; i1 < 2; i1++) {
+
+    /* Walk ALL user L1 entries: L1[0..1] (low 2 GB) AND L1[4..511] (high 508 GB); skip shared kernel L1[2..3]! */
+    for (ULONG i1 = 0; i1 < 512; i1++) {
+        if (i1 == 2 || i1 == 3) continue;
         ULONGLONG e1 = l1[i1];
         if ((e1 & (PT_VALID | PT_TABLE)) != (PT_VALID | PT_TABLE)) continue;
-        ULONGLONG l2_pa = e1 & 0x0000FFFFFFFFF000ULL;
+        ULONGLONG l2_pa = e1 & PT_PA_MASK;
         ULONGLONG *l2 = pa_to_pt_va(l2_pa);
         for (ULONG i2 = 0; i2 < 512; i2++) {
             ULONGLONG e2 = l2[i2];
             if ((e2 & (PT_VALID | PT_TABLE)) != (PT_VALID | PT_TABLE)) continue;
-            ULONGLONG l3_pa = e2 & 0x0000FFFFFFFFF000ULL;
+            ULONGLONG l3_pa = e2 & PT_PA_MASK;
             ULONGLONG *l3 = pa_to_pt_va(l3_pa);
             for (ULONG i3 = 0; i3 < 512; i3++) {
                 ULONGLONG e3 = l3[i3];
-                if ((e3 & PT_VALID) && (e3 & PT_SW_PRIVATE)) {
-                    ULONGLONG pa = e3 & 0x0000FFFFFFFFF000ULL;
+                if ((e3 & (PT_VALID | PT_SW_BACKED)) && (e3 & PT_SW_PRIVATE)) {
+                    ULONGLONG pa = e3 & PT_PA_MASK;
                     if (pa >= gRamBase && pa != gSharedDataPhys) {
                         free_phys_pages(pa_to_pfn(pa));
                     }
@@ -824,29 +1472,31 @@ VOID MmDeleteProcessAddressSpace(IN PEPROCESS Process) {
     Process->Pcb.DirectoryTableBase[0] = 0;
     if (l1_phys >= gRamBase) free_phys_pages(pa_to_pfn(l1_phys));
 
-    /* Detach all mapped-view section references belonging to this address space;
-     * dereference them AFTER dropping gMmPtLock (ObDereferenceObject requires <= APC_LEVEL). */
-    PARM64_MAPPED_VIEW dead_views = NULL;
-    PARM64_MAPPED_VIEW *pp = &gMappedViewsHead;
+    /* Detach ARM64_PROC_MM + mapped view section refs; dereference sections AFTER dropping gMmPtLock! */
+    PARM64_PROC_MM dead_pmm = NULL;
+    PARM64_PROC_MM *pp = &gProcMmHead;
     while (*pp) {
-        PARM64_MAPPED_VIEW cur = *pp;
-        if (cur->L1Phys == l1_phys) {
-            *pp = cur->Next;
-            cur->Next = dead_views;
-            dead_views = cur;
-        } else {
-            pp = &cur->Next;
+        if ((*pp)->L1Phys == l1_phys) {
+            dead_pmm = *pp;
+            *pp = dead_pmm->Next;
+            break;
         }
+        pp = &(*pp)->Next;
     }
     KeReleaseSpinLock(&gMmPtLock, OldIrql);
     KeFlushCurrentTb();
 
-    while (dead_views) {
-        PARM64_MAPPED_VIEW next = dead_views->Next;
-        PARM64_SECTION sec = dead_views->Section;
-        ExFreePool(dead_views);
-        if (sec) ObDereferenceObject(sec);
-        dead_views = next;
+    if (dead_pmm) {
+        PARM64_MAPPED_VIEW mv = dead_pmm->Views;
+        while (mv) {
+            PARM64_MAPPED_VIEW nxt = mv->Next;
+            PARM64_SECTION sec = mv->Section;
+            ExFreePool(mv);
+            if (sec) ObDereferenceObject(sec);
+            mv = nxt;
+        }
+        if (dead_pmm->Vads) ExFreePool(dead_pmm->Vads);
+        ExFreePool(dead_pmm);
     }
 }
 
@@ -863,63 +1513,111 @@ PPEB MmCreatePeb(IN PEPROCESS TargetProcess, IN PINITIAL_PEB InitialPeb) {
         MmMapViewOfSection(InitNlsSectionPointer, TargetProcess, &nls_view,
                            0, 0, &nls_off, &nls_sz, ViewShare, 0, PAGE_READONLY);
     }
-    ULONG pfn = alloc_phys_pages(1, 1);
+    ULONG pfn = alloc_user_page();
     if (pfn == 0xFFFFFFFF) return NULL;
     ULONG_PTR peb_va = 0x7FFDF000ULL;
-    KeAcquireSpinLock(&gMmPtLock, &OldIrql);
-    pt_map_4kb(l1, peb_va, pfn_to_pa(pfn), protect_to_arm64_attrs(PAGE_READWRITE, TRUE) | PT_SW_PRIVATE);
-    KeReleaseSpinLock(&gMmPtLock, OldIrql);
 
-    PPEB peb_k = (PPEB)pfn_to_kseg0(pfn);
-    RtlZeroMemory(peb_k, PAGE_SIZE);
-    peb_k->ImageBaseAddress = TargetProcess->SectionBaseAddress;
-    peb_k->Mutant = (HANDLE)(LONG_PTR)-1;
+    PEB peb_tmp;
+    RtlZeroMemory(&peb_tmp, sizeof(peb_tmp));
+    peb_tmp.ImageBaseAddress = TargetProcess->SectionBaseAddress;
+    peb_tmp.Mutant = (HANDLE)(LONG_PTR)-1;
     if (InitialPeb) {
-        peb_k->InheritedAddressSpace = InitialPeb->InheritedAddressSpace;
-        peb_k->Mutant = InitialPeb->Mutant;
+        peb_tmp.InheritedAddressSpace = InitialPeb->InheritedAddressSpace;
+        peb_tmp.Mutant = InitialPeb->Mutant;
     }
     if (nls_view != NULL) {
-        peb_k->AnsiCodePageData     = (PVOID)((PUCHAR)nls_view + InitAnsiCodePageDataOffset);
-        peb_k->OemCodePageData      = (PVOID)((PUCHAR)nls_view + InitOemCodePageDataOffset);
-        peb_k->UnicodeCaseTableData = (PVOID)((PUCHAR)nls_view + InitUnicodeCaseTableDataOffset);
+        peb_tmp.AnsiCodePageData     = (PVOID)((PUCHAR)nls_view + InitAnsiCodePageDataOffset);
+        peb_tmp.OemCodePageData      = (PVOID)((PUCHAR)nls_view + InitOemCodePageDataOffset);
+        peb_tmp.UnicodeCaseTableData = (PVOID)((PUCHAR)nls_view + InitUnicodeCaseTableDataOffset);
     }
-    peb_k->CriticalSectionTimeout = MmCriticalSectionTimeout;
-    peb_k->TlsExpansionCounter = KeNumberProcessors;
+    peb_tmp.CriticalSectionTimeout = MmCriticalSectionTimeout;
+    peb_tmp.TlsExpansionCounter = KeNumberProcessors;
+    kmap_write_pfn(pfn, 0, &peb_tmp, sizeof(peb_tmp), FALSE);
+
+    KeAcquireSpinLock(&gMmPtLock, &OldIrql);
+    PARM64_PROC_MM pmm = proc_mm_get(l1, TRUE);
+    pt_map_4kb(l1, peb_va, pfn_to_pa(pfn), protect_to_arm64_attrs(PAGE_READWRITE, TRUE) | PT_SW_PRIVATE);
+    if (pmm) {
+        ARM64_VAD pv;
+        RtlZeroMemory(&pv, sizeof(pv));
+        pv.StartVa      = peb_va;
+        pv.EndVa        = peb_va + PAGE_SIZE;
+        pv.AllocBase    = peb_va;
+        pv.AllocProtect = PAGE_READWRITE;
+        pv.Protect      = PAGE_READWRITE;
+        pv.State        = MEM_COMMIT;
+        pv.Type         = VAD_TYPE_SPECIAL;
+        vad_insert(pmm, &pv);
+    }
+    KeReleaseSpinLock(&gMmPtLock, OldIrql);
+
     TargetProcess->Peb = (PPEB)peb_va;
     KeFlushCurrentTb();
     return (PPEB)peb_va;
 }
 
+/* Allocate 2 full pages (8 KB) per TEB starting at 0x7FFDD000 descending by 8 KB so
+ * sizeof(TEB) = 7088 B (and TlsSlots at +0x1980) NEVER overflows into PEB (0x7FFDF000) or adjacent TEBs! */
 PTEB MmCreateTeb(IN PEPROCESS TargetProcess, IN PINITIAL_TEB InitialTeb, IN PCLIENT_ID ClientId) {
     KIRQL OldIrql;
     ULONGLONG l1 = get_process_l1_phys(TargetProcess);
-    ULONG pfn = alloc_phys_pages(1, 1);
-    if (pfn == 0xFFFFFFFF) return NULL;
-    ULONG_PTR teb_va = 0x7FFDE000ULL;
-    KeAcquireSpinLock(&gMmPtLock, &OldIrql);
-    /* Find an unused TEB slot descending from 0x7FFDE000 */
-    while (teb_va >= 0x7FF00000ULL && (pt_lookup_pte(l1, teb_va) & PT_VALID)) {
-        teb_va -= PAGE_SIZE;
-    }
-    if (teb_va < 0x7FF00000ULL) {
-        KeReleaseSpinLock(&gMmPtLock, OldIrql);
-        free_phys_pages(pfn);
+    ULONG pfn0 = alloc_user_page();
+    if (pfn0 == 0xFFFFFFFF) return NULL;
+    ULONG pfn1 = alloc_user_page();
+    if (pfn1 == 0xFFFFFFFF) {
+        free_phys_pages(pfn0);
         return NULL;
     }
-    pt_map_4kb(l1, teb_va, pfn_to_pa(pfn), protect_to_arm64_attrs(PAGE_READWRITE, TRUE) | PT_SW_PRIVATE);
+
+    ULONG_PTR teb_va = MM_ARM64_TEB_TOP; /* 0x7FFDD000 .. 0x7FFDEFFF (strictly below PEB @ 0x7FFDF000) */
+    KeAcquireSpinLock(&gMmPtLock, &OldIrql);
+    PARM64_PROC_MM pmm = proc_mm_get(l1, TRUE);
+    while (teb_va >= MM_ARM64_TEB_BOTTOM &&
+           ((pt_lookup_pte(l1, teb_va) & PT_VALID) ||
+            (pt_lookup_pte(l1, teb_va + PAGE_SIZE) & PT_VALID))) {
+        teb_va -= (MM_ARM64_TEB_PAGES * PAGE_SIZE);
+    }
+    if (teb_va < MM_ARM64_TEB_BOTTOM) {
+        KeReleaseSpinLock(&gMmPtLock, OldIrql);
+        free_phys_pages(pfn0);
+        free_phys_pages(pfn1);
+        return NULL;
+    }
+
+    ULONGLONG attrs = protect_to_arm64_attrs(PAGE_READWRITE, TRUE) | PT_SW_PRIVATE;
+    pt_map_4kb(l1, teb_va,             pfn_to_pa(pfn0), attrs);
+    pt_map_4kb(l1, teb_va + PAGE_SIZE, pfn_to_pa(pfn1), attrs);
+    if (pmm) {
+        ARM64_VAD tv;
+        RtlZeroMemory(&tv, sizeof(tv));
+        tv.StartVa      = teb_va;
+        tv.EndVa        = teb_va + (MM_ARM64_TEB_PAGES * PAGE_SIZE);
+        tv.AllocBase    = teb_va;
+        tv.AllocProtect = PAGE_READWRITE;
+        tv.Protect      = PAGE_READWRITE;
+        tv.State        = MEM_COMMIT;
+        tv.Type         = VAD_TYPE_SPECIAL;
+        vad_insert(pmm, &tv);
+    }
     KeReleaseSpinLock(&gMmPtLock, OldIrql);
 
-    PTEB teb_k = (PTEB)pfn_to_kseg0(pfn);
-    RtlZeroMemory(teb_k, PAGE_SIZE);
-    teb_k->NtTib.Self = (PNT_TIB)teb_va;
-    if (InitialTeb) {
-        teb_k->NtTib.StackBase  = InitialTeb->StackBase;
-        teb_k->NtTib.StackLimit = InitialTeb->StackLimit;
+    /* Populate initial TEB header fields (all in page 0, offsets < 0x100) */
+    {
+        UCHAR hdr[256];
+        RtlZeroMemory(hdr, sizeof(hdr));
+        PTEB teb_h = (PTEB)hdr;
+        teb_h->NtTib.Self = (PNT_TIB)teb_va;
+        if (InitialTeb) {
+            teb_h->NtTib.StackBase  = InitialTeb->StackBase;
+            teb_h->NtTib.StackLimit = InitialTeb->StackLimit;
+        }
+        if (ClientId) {
+            teb_h->ClientId = *ClientId;
+        }
+        teb_h->ProcessEnvironmentBlock = TargetProcess->Peb;
+        kmap_write_pfn(pfn0, 0, hdr, sizeof(hdr), FALSE);
     }
-    if (ClientId) {
-        teb_k->ClientId = *ClientId;
-    }
-    teb_k->ProcessEnvironmentBlock = TargetProcess->Peb;
+
     KeFlushCurrentTb();
     return (PTEB)teb_va;
 }
@@ -927,24 +1625,31 @@ PTEB MmCreateTeb(IN PEPROCESS TargetProcess, IN PINITIAL_TEB InitialTeb, IN PCLI
 VOID MmDeleteTeb(IN PEPROCESS TargetProcess, IN PVOID TebBase) {
     if (!TargetProcess || !TebBase) return;
     ULONG_PTR va = (ULONG_PTR)TebBase & ~(ULONG_PTR)(PAGE_SIZE - 1);
-    if (va < 0x7FF00000ULL || va > 0x7FFDE000ULL) return;
+    if (va < MM_ARM64_TEB_BOTTOM || va > MM_ARM64_TEB_TOP) return;
     KIRQL OldIrql;
     KeAcquireSpinLock(&gMmPtLock, &OldIrql);
     ULONGLONG l1 = get_process_l1_phys(TargetProcess);
-    ULONGLONG pte = pt_lookup_pte(l1, va);
-    if (pte & PT_VALID) {
-        ULONGLONG pa = pte & 0x0000FFFFFFFFF000ULL;
-        pt_unmap_4kb(l1, va);
-        if ((pte & PT_SW_PRIVATE) && pa >= gRamBase && pa != gSharedDataPhys) {
-            free_phys_pages(pa_to_pfn(pa));
+    PARM64_PROC_MM pmm = proc_mm_get(l1, FALSE);
+    for (ULONG p = 0; p < MM_ARM64_TEB_PAGES; p++) {
+        ULONG_PTR pva = va + ((ULONG_PTR)p << PAGE_SHIFT);
+        ULONGLONG pte = pt_lookup_pte(l1, pva);
+        if (pte & (PT_VALID | PT_SW_BACKED)) {
+            ULONGLONG pa = pte & PT_PA_MASK;
+            pt_unmap_4kb(l1, pva);
+            if ((pte & PT_SW_PRIVATE) && pa >= gRamBase && pa != gSharedDataPhys) {
+                free_phys_pages(pa_to_pfn(pa));
+            }
         }
+    }
+    if (pmm) {
+        vad_remove_range(pmm, va, va + (MM_ARM64_TEB_PAGES * PAGE_SIZE));
     }
     KeReleaseSpinLock(&gMmPtLock, OldIrql);
     KeFlushCurrentTb();
 }
 
 /* ============================================================================
- * Virtual Memory Syscalls (NtAllocateVirtualMemory / Free / Protect / Query)
+ * Virtual Memory Syscalls (Real VAD + MEM_RESERVE + Demand-Zero + Guard + 508 GB VA)
  * ============================================================================ */
 
 static NTSTATUS resolve_process_handle(
@@ -975,7 +1680,6 @@ NtAllocateVirtualMemory (
     IN ULONG Protect
     )
 {
-    (VOID)ZeroBits; (VOID)AllocationType;
     if (!BaseAddress || !RegionSize) return STATUS_INVALID_PARAMETER;
     if (KeGetPreviousMode() == UserMode) {
         if (!MmArm64ValidateUserBuffer(BaseAddress, sizeof(PVOID), TRUE) ||
@@ -990,81 +1694,254 @@ NtAllocateVirtualMemory (
     if (!NT_SUCCESS(st)) return st;
 
     ULONG req_size = *RegionSize;
-    if (req_size == 0 || req_size > 0x7FF00000UL) {
+    if (req_size == 0 || req_size > 0xFFFFF000UL) {
         if (Deref) ObDereferenceObject(Proc);
         return STATUS_INVALID_PARAMETER_4;
     }
-    ULONG num_pages = (req_size + PAGE_SIZE - 1) >> PAGE_SHIFT;
+
+    /* Default to MEM_COMMIT if caller passed neither flag */
+    if ((AllocationType & (MEM_COMMIT | MEM_RESERVE)) == 0) {
+        AllocationType |= MEM_COMMIT;
+    }
+
+    ULONG_PTR orig_va = (ULONG_PTR)(*BaseAddress);
+    ULONG_PTR va = orig_va & ~(ULONG_PTR)(PAGE_SIZE - 1);
+    SIZE_T byte_span = ((orig_va - va) + (SIZE_T)req_size + (PAGE_SIZE - 1ULL)) & ~(SIZE_T)(PAGE_SIZE - 1ULL);
+    if (byte_span == 0) byte_span = PAGE_SIZE;
+
     ULONGLONG l1 = get_process_l1_phys(Proc);
-    ULONG_PTR va = (ULONG_PTR)(*BaseAddress);
+    BOOLEAN want_reserve = (BOOLEAN)((AllocationType & MEM_RESERVE) != 0);
+    BOOLEAN want_commit  = (BOOLEAN)((AllocationType & MEM_COMMIT) != 0);
+    BOOLEAN top_down     = (BOOLEAN)((AllocationType & MEM_TOP_DOWN) != 0);
+
+    /* NT 3.5 RTLEXEC.C reserves low 1MB (BaseAddress=4, Size=0xFFF00, MEM_RESERVE)
+     * for VDM/DOS compatibility without committing it; leave low pages unmapped so NULL faults! */
+    if (orig_va != 0 && want_reserve && !want_commit &&
+        va < 0x00100000ULL && (va + byte_span) >= va && (va + byte_span) <= 0x00200000ULL) {
+        *BaseAddress = (PVOID)va;
+        *RegionSize  = (ULONG)byte_span;
+        if (Deref) ObDereferenceObject(Proc);
+        return STATUS_SUCCESS;
+    }
 
     KIRQL OldIrql;
     KeAcquireSpinLock(&gMmPtLock, &OldIrql);
+    PARM64_PROC_MM pmm = proc_mm_get(l1, TRUE);
+    if (!pmm) {
+        KeReleaseSpinLock(&gMmPtLock, OldIrql);
+        if (Deref) ObDereferenceObject(Proc);
+        return STATUS_NO_MEMORY;
+    }
 
-    if (va == 0) {
-        va = find_free_user_va(l1, 0x10000000ULL, num_pages);
+    if (orig_va == 0) {
+        /* Pick VA: small legacy allocations <= 16 MB prefer low < 2 GB space first (unless MEM_TOP_DOWN);
+         * large allocations (> 16 MB, e.g. V8/PartitionAlloc) or low-space overflow use 508 GB high user space! */
+        ULONG_PTR low_limit = MM_ARM64_TEB_BOTTOM;
+        if (ZeroBits != 0) {
+            ULONG_PTR zmax = (ZeroBits < 64) ? (1ULL << (64 - ZeroBits)) : MM_ARM64_TEB_BOTTOM;
+            if (zmax > MM_ARM64_LOW_USER_END && zmax <= MM_ARM64_HIGH_USER_START) zmax = MM_ARM64_TEB_BOTTOM;
+            if (zmax < low_limit) low_limit = zmax;
+            va = vad_find_free_va(pmm, 0x10000000ULL, low_limit, byte_span, 0x10000ULL, top_down);
+            if (va == 0) {
+                va = vad_find_free_va(pmm, 0x00020000ULL, low_limit, byte_span, 0x10000ULL, top_down);
+            }
+        } else {
+            va = 0;
+            if (!top_down && byte_span <= (16ULL * 1024 * 1024)) {
+                va = vad_find_free_va(pmm, 0x10000000ULL, 0x4E000000ULL, byte_span, 0x10000ULL, FALSE);
+            }
+            if (va == 0) {
+                /* 508 GB High 64-bit User Space (keep 0x1_0000_0000..0x1_FFFF_FFFF clear for 64-bit PE bases) */
+                va = vad_find_free_va(pmm, 0x0000000200000000ULL, MM_ARM64_HIGH_USER_END,
+                                      byte_span, 0x10000ULL, top_down);
+            }
+            if (va == 0 && byte_span < (MM_ARM64_TEB_BOTTOM - 0x00020000ULL)) {
+                va = vad_find_free_va(pmm, 0x00020000ULL, MM_ARM64_TEB_BOTTOM,
+                                      byte_span, 0x10000ULL, top_down);
+            }
+        }
         if (va == 0) {
             KeReleaseSpinLock(&gMmPtLock, OldIrql);
             if (Deref) ObDereferenceObject(Proc);
             return STATUS_NO_MEMORY;
         }
-    } else {
-        va &= ~(ULONG_PTR)(PAGE_SIZE - 1);
-        ULONG_PTR end_va = va + (ULONG_PTR)num_pages * PAGE_SIZE;
-        /* NT 3.5 RTLEXEC.C reserves low 1MB (BaseAddress=4, Size=0xFFF00, MEM_RESERVE)
-         * for VDM/DOS compatibility without committing it; leave low pages unmapped so NULL faults! */
-        if ((AllocationType & MEM_RESERVE) && !(AllocationType & MEM_COMMIT) &&
-            va < 0x00100000ULL && end_va >= va && end_va <= 0x00200000ULL) {
+
+        ARM64_VAD nv;
+        RtlZeroMemory(&nv, sizeof(nv));
+        nv.StartVa      = va;
+        nv.EndVa        = va + byte_span;
+        nv.AllocBase    = va;
+        nv.AllocProtect = Protect;
+        nv.Protect      = want_commit ? Protect : PAGE_NOACCESS;
+        nv.State        = want_commit ? MEM_COMMIT : MEM_RESERVE;
+        nv.Type         = VAD_TYPE_PRIVATE;
+        if (!vad_insert(pmm, &nv)) {
             KeReleaseSpinLock(&gMmPtLock, OldIrql);
-            *BaseAddress = (PVOID)va;
-            *RegionSize  = num_pages * PAGE_SIZE;
             if (Deref) ObDereferenceObject(Proc);
-            return STATUS_SUCCESS;
+            return STATUS_NO_MEMORY;
         }
-        if (va < 0x00010000ULL || end_va < va || end_va > 0x7FFE0000ULL) {
+
+        KeReleaseSpinLock(&gMmPtLock, OldIrql);
+        *BaseAddress = (PVOID)va;
+        *RegionSize  = (ULONG)byte_span;
+        if (Deref) ObDereferenceObject(Proc);
+        return STATUS_SUCCESS;
+    }
+
+    /* Fixed BaseAddress != NULL */
+    ULONG_PTR end_va = va + byte_span;
+    if (!is_valid_user_va_range(va, end_va, FALSE)) {
+        KeReleaseSpinLock(&gMmPtLock, OldIrql);
+        if (Deref) ObDereferenceObject(Proc);
+        return STATUS_CONFLICTING_ADDRESSES;
+    }
+
+    if (want_reserve) {
+        if (!vad_range_is_free(pmm, va, end_va)) {
             KeReleaseSpinLock(&gMmPtLock, OldIrql);
             if (Deref) ObDereferenceObject(Proc);
             return STATUS_CONFLICTING_ADDRESSES;
         }
+        ARM64_VAD nv;
+        RtlZeroMemory(&nv, sizeof(nv));
+        nv.StartVa      = va;
+        nv.EndVa        = end_va;
+        nv.AllocBase    = va;
+        nv.AllocProtect = Protect;
+        nv.Protect      = want_commit ? Protect : PAGE_NOACCESS;
+        nv.State        = want_commit ? MEM_COMMIT : MEM_RESERVE;
+        nv.Type         = VAD_TYPE_PRIVATE;
+        if (!vad_insert(pmm, &nv)) {
+            KeReleaseSpinLock(&gMmPtLock, OldIrql);
+            if (Deref) ObDereferenceObject(Proc);
+            return STATUS_NO_MEMORY;
+        }
+        KeReleaseSpinLock(&gMmPtLock, OldIrql);
+        *BaseAddress = (PVOID)va;
+        *RegionSize  = (ULONG)byte_span;
+        if (Deref) ObDereferenceObject(Proc);
+        return STATUS_SUCCESS;
     }
 
-    ULONGLONG attrs = protect_to_arm64_attrs(Protect, TRUE);
-    ULONG allocated_cnt = 0;
-    for (ULONG i = 0; i < num_pages; i++) {
-        ULONG_PTR page_va = va + (ULONG_PTR)i * PAGE_SIZE;
-        ULONGLONG existing = pt_lookup_pte(l1, page_va);
-        ULONGLONG sw_bits = PT_SW_PRIVATE | ((i == 0) ? PT_SW_ALLOC_HEAD : PT_SW_ALLOC_CONT);
-        if (!(existing & PT_VALID)) {
-            ULONG pfn = alloc_phys_pages(1, 1);
-            if (pfn == 0xFFFFFFFF || !pt_map_4kb(l1, page_va, pfn_to_pa(pfn), attrs | sw_bits)) {
-                if (pfn != 0xFFFFFFFF) free_phys_pages(pfn);
-                /* Roll back newly allocated pages so we never leak on OOM */
-                for (ULONG k = 0; k < allocated_cnt; k++) {
-                    ULONG_PTR rva = va + (ULONG_PTR)k * PAGE_SIZE;
-                    ULONGLONG rpte = pt_lookup_pte(l1, rva);
-                    if ((rpte & PT_VALID) && (rpte & PT_SW_PRIVATE)) {
-                        pt_unmap_4kb(l1, rva);
-                        free_phys_pages(pa_to_pfn(rpte & 0x0000FFFFFFFFF000ULL));
-                    }
-                }
+    /* MEM_COMMIT only at fixed BaseAddress: either commit inside existing VAD(s) or create standalone VAD if free */
+    if (vad_range_is_free(pmm, va, end_va)) {
+        ARM64_VAD nv;
+        RtlZeroMemory(&nv, sizeof(nv));
+        nv.StartVa      = va;
+        nv.EndVa        = end_va;
+        nv.AllocBase    = va;
+        nv.AllocProtect = Protect;
+        nv.Protect      = Protect;
+        nv.State        = MEM_COMMIT;
+        nv.Type         = VAD_TYPE_PRIVATE;
+        if (!vad_insert(pmm, &nv)) {
+            KeReleaseSpinLock(&gMmPtLock, OldIrql);
+            if (Deref) ObDereferenceObject(Proc);
+            return STATUS_NO_MEMORY;
+        }
+        KeReleaseSpinLock(&gMmPtLock, OldIrql);
+        *BaseAddress = (PVOID)va;
+        *RegionSize  = (ULONG)byte_span;
+        if (Deref) ObDereferenceObject(Proc);
+        return STATUS_SUCCESS;
+    }
+
+    /* Verify entire [va, end_va) is contiguously covered by existing VAD(s) */
+    {
+        ULONG_PTR scan = va;
+        ULONG idx = vad_lower_bound(pmm, va);
+        while (scan < end_va) {
+            if (idx >= pmm->VadCount || pmm->Vads[idx].StartVa > scan) {
                 KeReleaseSpinLock(&gMmPtLock, OldIrql);
-                KeFlushCurrentTb();
                 if (Deref) ObDereferenceObject(Proc);
-                return STATUS_NO_MEMORY;
+                return STATUS_CONFLICTING_ADDRESSES;
             }
-            allocated_cnt++;
-        } else {
-            /* Update protection on existing user page while preserving ownership bits */
-            pt_map_4kb(l1, page_va, existing & 0x0000FFFFFFFFF000ULL, attrs | (existing & PT_SW_MASK));
+            scan = pmm->Vads[idx].EndVa;
+            idx++;
         }
     }
+
+    if (!vad_split_at(pmm, va) || !vad_split_at(pmm, end_va)) {
+        KeReleaseSpinLock(&gMmPtLock, OldIrql);
+        if (Deref) ObDereferenceObject(Proc);
+        return STATUS_NO_MEMORY;
+    }
+
+    /* Update VAD slices to MEM_COMMIT + new Protect; update any existing PTEs */
+    BOOLEAN need_tlb = FALSE;
+    BOOLEAN inacc = protect_needs_inaccessible_pte(Protect);
+    ULONGLONG attrs = protect_to_arm64_attrs(Protect, TRUE);
+    ULONG idx = vad_lower_bound(pmm, va);
+    while (idx < pmm->VadCount && pmm->Vads[idx].StartVa < end_va) {
+        pmm->Vads[idx].State   = MEM_COMMIT;
+        pmm->Vads[idx].Protect = Protect;
+        for (ULONG_PTR p = pmm->Vads[idx].StartVa; p < pmm->Vads[idx].EndVa; p += PAGE_SIZE) {
+            ULONGLONG pte = pt_lookup_pte(l1, p);
+            if (pte & (PT_VALID | PT_SW_BACKED)) {
+                ULONGLONG pa = pte & PT_PA_MASK;
+                ULONGLONG sw = pte & PT_SW_PRIVATE;
+                if (inacc) {
+                    pt_set_raw_pte(l1, p, pa | PT_SW_BACKED | sw);
+                } else {
+                    pt_map_4kb(l1, p, pa, attrs | sw);
+                }
+                need_tlb = TRUE;
+            }
+        }
+        idx++;
+    }
+    ULONG cidx = vad_lower_bound(pmm, va);
+    if (cidx < pmm->VadCount) vad_coalesce_from(pmm, cidx);
+    cidx = vad_lower_bound(pmm, end_va);
+    if (cidx < pmm->VadCount) vad_coalesce_from(pmm, cidx);
+
     KeReleaseSpinLock(&gMmPtLock, OldIrql);
-    KeFlushCurrentTb();
+    if (need_tlb) KeFlushCurrentTb();
 
     *BaseAddress = (PVOID)va;
-    *RegionSize  = num_pages * PAGE_SIZE;
+    *RegionSize  = (ULONG)byte_span;
     if (Deref) ObDereferenceObject(Proc);
     return STATUS_SUCCESS;
+}
+
+static VOID unmap_and_free_private_range(ULONGLONG l1, ULONG_PTR start, ULONG_PTR end, PBOOLEAN OutTlbDirty) {
+    /* Fast page-table walk skipping unallocated L1/L2 subtrees so freeing a 4 GB reservation is instant! */
+    ULONGLONG *l1_va = pa_to_pt_va(l1);
+    ULONG_PTR cur = start;
+    while (cur < end) {
+        ULONG i1 = (ULONG)((cur >> 30) & 0x1FF);
+        ULONGLONG e1 = l1_va[i1];
+        if ((e1 & (PT_VALID | PT_TABLE)) != (PT_VALID | PT_TABLE)) {
+            ULONG_PTR next1 = (cur & ~((1ULL << 30) - 1ULL)) + (1ULL << 30);
+            cur = (next1 > cur && next1 < end) ? next1 : end;
+            continue;
+        }
+        ULONGLONG *l2_va = pa_to_pt_va(e1 & PT_PA_MASK);
+        ULONG i2 = (ULONG)((cur >> 21) & 0x1FF);
+        ULONGLONG e2 = l2_va[i2];
+        if ((e2 & (PT_VALID | PT_TABLE)) != (PT_VALID | PT_TABLE)) {
+            ULONG_PTR next2 = (cur & ~((1ULL << 21) - 1ULL)) + (1ULL << 21);
+            cur = (next2 > cur && next2 < end) ? next2 : end;
+            continue;
+        }
+        ULONGLONG *l3_va = pa_to_pt_va(e2 & PT_PA_MASK);
+        ULONG i3 = (ULONG)((cur >> 12) & 0x1FF);
+        ULONG_PTR blk_end = (cur & ~((1ULL << 21) - 1ULL)) + (1ULL << 21);
+        if (blk_end > end || blk_end < cur) blk_end = end;
+        while (cur < blk_end) {
+            ULONGLONG e3 = l3_va[i3];
+            if (e3 & (PT_VALID | PT_SW_BACKED)) {
+                ULONGLONG pa = e3 & PT_PA_MASK;
+                l3_va[i3] = 0;
+                *OutTlbDirty = TRUE;
+                if ((e3 & PT_SW_PRIVATE) && pa >= gRamBase && pa != gSharedDataPhys) {
+                    free_phys_pages(pa_to_pfn(pa));
+                }
+            }
+            cur += PAGE_SIZE;
+            i3++;
+        }
+    }
 }
 
 NTSTATUS
@@ -1088,88 +1965,79 @@ NtFreeVirtualMemory (
     NTSTATUS st = resolve_process_handle(ProcessHandle, PROCESS_VM_OPERATION, &Proc, &Deref);
     if (!NT_SUCCESS(st)) return st;
 
-    ULONG_PTR va = ((ULONG_PTR)(*BaseAddress)) & ~(ULONG_PTR)(PAGE_SIZE - 1);
+    ULONG_PTR orig_va = (ULONG_PTR)(*BaseAddress);
+    ULONG_PTR va = orig_va & ~(ULONG_PTR)(PAGE_SIZE - 1);
     ULONG sz = *RegionSize;
-    if (va < 0x00010000ULL || va >= 0x7FFE0000ULL) {
+    if (!is_valid_user_va_range(va, va + PAGE_SIZE, FALSE)) {
         if (Deref) ObDereferenceObject(Proc);
         return STATUS_INVALID_PARAMETER_2;
-    }
-
-    /* MEM_DECOMMIT: keep reserved virtual pages mapped (zeroed) so subsequent MEM_COMMIT
-     * and final MEM_RELEASE(RegionSize=0) work cleanly without holes! */
-    if ((FreeType & MEM_DECOMMIT) && !(FreeType & MEM_RELEASE)) {
-        ULONG num_pages = sz ? ((sz + PAGE_SIZE - 1) >> PAGE_SHIFT) : 1;
-        if (va + (ULONG_PTR)num_pages * PAGE_SIZE > 0x7FFE0000ULL ||
-            va + (ULONG_PTR)num_pages * PAGE_SIZE < va) {
-            if (Deref) ObDereferenceObject(Proc);
-            return STATUS_INVALID_PARAMETER_3;
-        }
-        ULONGLONG l1 = get_process_l1_phys(Proc);
-        KIRQL OldIrql;
-        KeAcquireSpinLock(&gMmPtLock, &OldIrql);
-        for (ULONG i = 0; i < num_pages; i++) {
-            ULONGLONG pte = pt_lookup_pte(l1, va + (ULONG_PTR)i * PAGE_SIZE);
-            if ((pte & PT_VALID) && (pte & PT_SW_PRIVATE)) {
-                ULONGLONG pa = pte & 0x0000FFFFFFFFF000ULL;
-                if (pa >= gRamBase && pa != gSharedDataPhys) {
-                    RtlZeroMemory(pfn_to_kseg0(pa_to_pfn(pa)), PAGE_SIZE);
-                }
-            }
-        }
-        KeReleaseSpinLock(&gMmPtLock, OldIrql);
-        *BaseAddress = (PVOID)va;
-        *RegionSize = num_pages * PAGE_SIZE;
-        if (Deref) ObDereferenceObject(Proc);
-        return STATUS_SUCCESS;
     }
 
     ULONGLONG l1 = get_process_l1_phys(Proc);
     KIRQL OldIrql;
     KeAcquireSpinLock(&gMmPtLock, &OldIrql);
+    PARM64_PROC_MM pmm = proc_mm_get(l1, FALSE);
+    if (!pmm) {
+        KeReleaseSpinLock(&gMmPtLock, OldIrql);
+        if (Deref) ObDereferenceObject(Proc);
+        return STATUS_MEMORY_NOT_ALLOCATED;
+    }
 
-    ULONG num_pages = 0;
+    LONG first_idx = vad_find_index(pmm, va);
+    if (first_idx < 0) {
+        KeReleaseSpinLock(&gMmPtLock, OldIrql);
+        if (Deref) ObDereferenceObject(Proc);
+        return STATUS_MEMORY_NOT_ALLOCATED;
+    }
+    ULONG_PTR alloc_base = pmm->Vads[first_idx].AllocBase;
+
+    ULONG_PTR end_va = 0;
     if (sz == 0) {
-        /* MEM_RELEASE with RegionSize == 0: release entire contiguous allocation starting at va */
-        ULONGLONG first_pte = pt_lookup_pte(l1, va);
-        if (!(first_pte & PT_VALID)) {
-            KeReleaseSpinLock(&gMmPtLock, OldIrql);
-            if (Deref) ObDereferenceObject(Proc);
-            return STATUS_MEMORY_NOT_ALLOCATED;
-        }
-        num_pages = 1;
-        while (va + (ULONG_PTR)num_pages * PAGE_SIZE < 0x7FFE0000ULL) {
-            ULONGLONG npte = pt_lookup_pte(l1, va + (ULONG_PTR)num_pages * PAGE_SIZE);
-            if ((npte & PT_VALID) && (npte & PT_SW_ALLOC_CONT)) {
-                num_pages++;
-            } else {
-                break;
-            }
+        /* Entire allocation belonging to alloc_base starting from va */
+        ULONG idx = (ULONG)first_idx;
+        end_va = pmm->Vads[idx].EndVa;
+        while (idx + 1 < pmm->VadCount && pmm->Vads[idx + 1].AllocBase == alloc_base) {
+            idx++;
+            end_va = pmm->Vads[idx].EndVa;
         }
     } else {
-        num_pages = (sz + PAGE_SIZE - 1) >> PAGE_SHIFT;
-        if (va + (ULONG_PTR)num_pages * PAGE_SIZE > 0x7FFE0000ULL ||
-            va + (ULONG_PTR)num_pages * PAGE_SIZE < va) {
+        SIZE_T span = ((orig_va - va) + (SIZE_T)sz + (PAGE_SIZE - 1ULL)) & ~(SIZE_T)(PAGE_SIZE - 1ULL);
+        end_va = va + span;
+        if (!is_valid_user_va_range(va, end_va, FALSE)) {
             KeReleaseSpinLock(&gMmPtLock, OldIrql);
             if (Deref) ObDereferenceObject(Proc);
             return STATUS_INVALID_PARAMETER_3;
         }
     }
 
-    for (ULONG i = 0; i < num_pages; i++) {
-        ULONG_PTR pva = va + (ULONG_PTR)i * PAGE_SIZE;
-        ULONGLONG pte = pt_lookup_pte(l1, pva);
-        if (pte & PT_VALID) {
-            ULONGLONG pa = pte & 0x0000FFFFFFFFF000ULL;
-            pt_unmap_4kb(l1, pva);
-            if ((pte & PT_SW_PRIVATE) && pa >= gRamBase && pa != gSharedDataPhys) {
-                free_phys_pages(pa_to_pfn(pa));
+    BOOLEAN tlb_dirty = FALSE;
+    unmap_and_free_private_range(l1, va, end_va, &tlb_dirty);
+
+    if ((FreeType & MEM_DECOMMIT) && !(FreeType & MEM_RELEASE)) {
+        /* Decommit: physical frames are freed; VAD reverts to MEM_RESERVE! */
+        if (vad_split_at(pmm, va) && vad_split_at(pmm, end_va)) {
+            ULONG idx = vad_lower_bound(pmm, va);
+            while (idx < pmm->VadCount && pmm->Vads[idx].StartVa < end_va) {
+                pmm->Vads[idx].State   = MEM_RESERVE;
+                pmm->Vads[idx].Protect = PAGE_NOACCESS;
+                idx++;
             }
+            ULONG cidx = vad_lower_bound(pmm, va);
+            if (cidx < pmm->VadCount) vad_coalesce_from(pmm, cidx);
+            cidx = vad_lower_bound(pmm, end_va);
+            if (cidx < pmm->VadCount) vad_coalesce_from(pmm, cidx);
         }
+    } else {
+        /* MEM_RELEASE: remove VAD entries completely */
+        vad_remove_range(pmm, va, end_va);
     }
+
     KeReleaseSpinLock(&gMmPtLock, OldIrql);
-    KeFlushCurrentTb();
+    if (tlb_dirty) KeFlushCurrentTb();
+
+    SIZE_T freed = end_va - va;
     *BaseAddress = (PVOID)va;
-    *RegionSize = num_pages * PAGE_SIZE;
+    *RegionSize  = (freed > 0xFFFFF000ULL) ? 0xFFFFF000UL : (ULONG)freed;
     if (Deref) ObDereferenceObject(Proc);
     return STATUS_SUCCESS;
 }
@@ -1197,48 +2065,109 @@ NtProtectVirtualMemory (
     NTSTATUS st = resolve_process_handle(ProcessHandle, PROCESS_VM_OPERATION, &Proc, &Deref);
     if (!NT_SUCCESS(st)) return st;
 
-    ULONG_PTR va = ((ULONG_PTR)(*BaseAddress)) & ~(ULONG_PTR)(PAGE_SIZE - 1);
+    ULONG_PTR orig_va = (ULONG_PTR)(*BaseAddress);
+    ULONG_PTR va = orig_va & ~(ULONG_PTR)(PAGE_SIZE - 1);
     ULONG sz = *RegionSize;
-    ULONG num_pages = (sz + PAGE_SIZE - 1) >> PAGE_SHIFT;
-    if (num_pages == 0 || va < 0x00010000ULL || va + (ULONG_PTR)num_pages * PAGE_SIZE > 0x7FFE0000ULL ||
-        va + (ULONG_PTR)num_pages * PAGE_SIZE < va) {
+    SIZE_T span = ((orig_va - va) + (SIZE_T)sz + (PAGE_SIZE - 1ULL)) & ~(SIZE_T)(PAGE_SIZE - 1ULL);
+    if (sz == 0 || span == 0 || !is_valid_user_va_range(va, va + span, FALSE)) {
         if (Deref) ObDereferenceObject(Proc);
         return STATUS_INVALID_PARAMETER;
     }
+    ULONG_PTR end_va = va + span;
 
     ULONGLONG l1 = get_process_l1_phys(Proc);
+    BOOLEAN inacc = protect_needs_inaccessible_pte(NewProtect);
+    BOOLEAN want_write = protect_is_writable(NewProtect);
+    BOOLEAN want_exec  = protect_is_executable(NewProtect);
     ULONGLONG attrs = protect_to_arm64_attrs(NewProtect, TRUE);
     ULONG prev_prot = PAGE_READWRITE;
 
     KIRQL OldIrql;
     KeAcquireSpinLock(&gMmPtLock, &OldIrql);
-    for (ULONG i = 0; i < num_pages; i++) {
-        ULONG_PTR pva = va + (ULONG_PTR)i * PAGE_SIZE;
-        ULONGLONG pte = pt_lookup_pte(l1, pva);
-        if (pte & PT_VALID) {
-            if (i == 0) {
-                BOOLEAN ro = (BOOLEAN)((pte & PT_AP_EL1_RO) != 0);
-                BOOLEAN uxn = (BOOLEAN)((pte & PT_UXN) != 0);
-                prev_prot = ro ? (uxn ? PAGE_READONLY : PAGE_EXECUTE_READ)
-                               : (uxn ? PAGE_READWRITE : PAGE_EXECUTE_READWRITE);
+    PARM64_PROC_MM pmm = proc_mm_get(l1, FALSE);
+    if (!pmm) {
+        KeReleaseSpinLock(&gMmPtLock, OldIrql);
+        if (Deref) ObDereferenceObject(Proc);
+        return STATUS_INVALID_PARAMETER;
+    }
+
+    LONG first_idx = vad_find_index(pmm, va);
+    if (first_idx < 0 || pmm->Vads[first_idx].State != MEM_COMMIT) {
+        KeReleaseSpinLock(&gMmPtLock, OldIrql);
+        if (Deref) ObDereferenceObject(Proc);
+        return STATUS_NOT_COMMITTED;
+    }
+    prev_prot = pmm->Vads[first_idx].Protect;
+
+    /* Ensure whole [va, end_va) is committed */
+    {
+        ULONG_PTR scan = va;
+        ULONG idx = (ULONG)first_idx;
+        while (scan < end_va) {
+            if (idx >= pmm->VadCount || pmm->Vads[idx].StartVa > scan || pmm->Vads[idx].State != MEM_COMMIT) {
+                KeReleaseSpinLock(&gMmPtLock, OldIrql);
+                if (Deref) ObDereferenceObject(Proc);
+                return STATUS_NOT_COMMITTED;
             }
-            pt_map_4kb(l1, pva, pte & 0x0000FFFFFFFFF000ULL, attrs | (pte & PT_SW_MASK));
+            scan = pmm->Vads[idx].EndVa;
+            idx++;
         }
     }
+
+    if (!vad_split_at(pmm, va) || !vad_split_at(pmm, end_va)) {
+        KeReleaseSpinLock(&gMmPtLock, OldIrql);
+        if (Deref) ObDereferenceObject(Proc);
+        return STATUS_NO_MEMORY;
+    }
+
+    BOOLEAN tlb_dirty = FALSE;
+    ULONG idx = vad_lower_bound(pmm, va);
+    while (idx < pmm->VadCount && pmm->Vads[idx].StartVa < end_va) {
+        BOOLEAN is_image = (BOOLEAN)(pmm->Vads[idx].Type == VAD_TYPE_IMAGE);
+        pmm->Vads[idx].Protect = NewProtect;
+
+        for (ULONG_PTR p = pmm->Vads[idx].StartVa; p < pmm->Vads[idx].EndVa; p += PAGE_SIZE) {
+            ULONGLONG pte = pt_lookup_pte(l1, p);
+            if (!(pte & (PT_VALID | PT_SW_BACKED))) continue;
+            ULONGLONG pa = pte & PT_PA_MASK;
+            ULONGLONG sw = pte & PT_SW_PRIVATE;
+
+            /* CRITICAL: If making a shared SEC_IMAGE RO page writable (e.g. LdrpSnapIAT / relocs),
+             * COW-clone it to a private page so other processes' shared .rdata/.text is NEVER corrupted! */
+            if (is_image && want_write && !inacc && !protect_is_copy_on_write(NewProtect) && !sw) {
+                ULONG old_pfn = pa_to_pfn(pa);
+                ULONG new_pfn = alloc_user_page();
+                if (new_pfn != 0xFFFFFFFF) {
+                    kmap_copy_page(new_pfn, old_pfn, want_exec);
+                    pa = pfn_to_pa(new_pfn);
+                    sw = PT_SW_PRIVATE;
+                }
+            }
+
+            if (inacc) {
+                pt_set_raw_pte(l1, p, pa | PT_SW_BACKED | sw);
+            } else {
+                pt_map_4kb(l1, p, pa, attrs | sw);
+            }
+            tlb_dirty = TRUE;
+        }
+        idx++;
+    }
+
+    ULONG cidx = vad_lower_bound(pmm, va);
+    if (cidx < pmm->VadCount) vad_coalesce_from(pmm, cidx);
+    cidx = vad_lower_bound(pmm, end_va);
+    if (cidx < pmm->VadCount) vad_coalesce_from(pmm, cidx);
+
     KeReleaseSpinLock(&gMmPtLock, OldIrql);
-    KeFlushCurrentTb();
+    if (tlb_dirty) KeFlushCurrentTb();
+    if (want_exec && !inacc) HalSweepIcache();
+
     *BaseAddress = (PVOID)va;
-    *RegionSize = num_pages * PAGE_SIZE;
+    *RegionSize  = (span > 0xFFFFF000ULL) ? 0xFFFFF000UL : (ULONG)span;
     if (OldProtect) *OldProtect = prev_prot;
     if (Deref) ObDereferenceObject(Proc);
     return STATUS_SUCCESS;
-}
-
-static ULONG pte_to_win32_protect(ULONGLONG pte) {
-    BOOLEAN ro  = (BOOLEAN)((pte & PT_AP_EL1_RO) != 0);
-    BOOLEAN uxn = (BOOLEAN)((pte & PT_UXN) != 0);
-    return ro ? (uxn ? PAGE_READONLY : PAGE_EXECUTE_READ)
-              : (uxn ? PAGE_READWRITE : PAGE_EXECUTE_READWRITE);
 }
 
 NTSTATUS
@@ -1256,11 +2185,17 @@ NtQueryVirtualMemory (
             (ReturnLength && !MmArm64ValidateUserBuffer(ReturnLength, sizeof(ULONG), TRUE))) {
             return STATUS_ACCESS_VIOLATION;
         }
-        if ((ULONG_PTR)BaseAddress >= (ULONG_PTR)MM_USER_PROBE_ADDRESS) {
+        ULONG_PTR qva = (ULONG_PTR)BaseAddress;
+        if (qva >= MM_ARM64_LOW_USER_READ_END && qva < MM_ARM64_HIGH_USER_START) {
+            return STATUS_INVALID_PARAMETER;
+        }
+        if (qva >= MM_ARM64_HIGH_USER_END) {
             return STATUS_INVALID_PARAMETER;
         }
     }
-    if (MemoryInformationClass == MemoryBasicInformation && MemoryInformationLength >= sizeof(MEMORY_BASIC_INFORMATION)) {
+
+    if (MemoryInformationClass == MemoryBasicInformation &&
+        MemoryInformationLength >= sizeof(MEMORY_BASIC_INFORMATION)) {
         PEPROCESS Proc = NULL;
         BOOLEAN Deref = FALSE;
         NTSTATUS st = resolve_process_handle(ProcessHandle, PROCESS_QUERY_INFORMATION, &Proc, &Deref);
@@ -1268,99 +2203,69 @@ NtQueryVirtualMemory (
 
         ULONG_PTR base_va = (ULONG_PTR)BaseAddress & ~(ULONG_PTR)(PAGE_SIZE - 1);
         ULONGLONG l1 = get_process_l1_phys(Proc);
-        KIRQL OldIrql;
-        KeAcquireSpinLock(&gMmPtLock, &OldIrql);
 
-        ULONGLONG pte = pt_lookup_pte(l1, base_va);
-        ULONG_PTR alloc_base = base_va;
-        ULONG region_size = PAGE_SIZE;
-        ULONG prot = PAGE_NOACCESS;
+        ULONG_PTR alloc_base = 0;
+        ULONG alloc_prot = 0;
+        SIZE_T region_size = PAGE_SIZE;
         ULONG state = MEM_FREE;
+        ULONG prot = PAGE_NOACCESS;
         ULONG type = 0;
 
-        if (pte & PT_VALID) {
-            BOOLEAN is_view  = (BOOLEAN)((pte & (PT_SW_VIEW_HEAD | PT_SW_VIEW_CONT)) != 0);
-            BOOLEAN is_alloc = (BOOLEAN)(!is_view && ((pte & (PT_SW_ALLOC_HEAD | PT_SW_ALLOC_CONT)) != 0));
-            prot  = pte_to_win32_protect(pte);
-            state = MEM_COMMIT;
-            type  = is_view ? MEM_MAPPED : MEM_PRIVATE;
+        KIRQL OldIrql;
+        KeAcquireSpinLock(&gMmPtLock, &OldIrql);
+        PARM64_PROC_MM pmm = proc_mm_get(l1, FALSE);
 
-            /* Walk backwards across CONT pages to locate the true AllocationBase (HEAD page) */
-            if (is_view && (pte & PT_SW_VIEW_CONT)) {
-                ULONG_PTR cur = base_va;
-                while (cur > 0x00010000ULL) {
-                    ULONG_PTR prev = cur - PAGE_SIZE;
-                    ULONGLONG ppte = pt_lookup_pte(l1, prev);
-                    if (!(ppte & PT_VALID) || !(ppte & (PT_SW_VIEW_HEAD | PT_SW_VIEW_CONT))) break;
-                    cur = prev;
-                    if (ppte & PT_SW_VIEW_HEAD) break;
-                }
-                alloc_base = cur;
-            } else if (is_alloc && (pte & PT_SW_ALLOC_CONT)) {
-                ULONG_PTR cur = base_va;
-                while (cur > 0x00010000ULL) {
-                    ULONG_PTR prev = cur - PAGE_SIZE;
-                    ULONGLONG ppte = pt_lookup_pte(l1, prev);
-                    if (!(ppte & PT_VALID) || !(ppte & (PT_SW_ALLOC_HEAD | PT_SW_ALLOC_CONT))) break;
-                    cur = prev;
-                    if (ppte & PT_SW_ALLOC_HEAD) break;
-                }
-                alloc_base = cur;
-            }
+        LONG idx = pmm ? vad_find_index(pmm, base_va) : -1;
+        if (idx >= 0) {
+            ARM64_VAD *v = &pmm->Vads[idx];
+            alloc_base = v->AllocBase;
+            alloc_prot = v->AllocProtect;
+            state      = v->State;
+            prot       = (v->State == MEM_COMMIT) ? v->Protect : 0;
+            if (v->Type == VAD_TYPE_IMAGE) type = MEM_IMAGE;
+            else if (v->Type == VAD_TYPE_MAPPED || v->Type == VAD_TYPE_PHYS) type = MEM_MAPPED;
+            else type = MEM_PRIVATE;
 
-            /* Walk forwards across CONT pages with matching protection to compute true RegionSize */
-            if (is_view || is_alloc) {
-                ULONGLONG head_bit = is_view ? PT_SW_VIEW_HEAD : PT_SW_ALLOC_HEAD;
-                ULONGLONG cont_bit = is_view ? PT_SW_VIEW_CONT : PT_SW_ALLOC_CONT;
-                ULONG_PTR cur = base_va + PAGE_SIZE;
-                while (cur < 0x7FFE0000ULL) {
-                    ULONGLONG npte = pt_lookup_pte(l1, cur);
-                    if (!(npte & PT_VALID)) break;
-                    if (!(npte & cont_bit) || (npte & head_bit)) break;
-                    if (pte_to_win32_protect(npte) != prot) break;
-                    region_size += PAGE_SIZE;
-                    cur += PAGE_SIZE;
+            ULONG_PTR end = v->EndVa;
+            ULONG next = (ULONG)idx + 1;
+            while (next < pmm->VadCount) {
+                ARM64_VAD *nv = &pmm->Vads[next];
+                if (nv->StartVa != end || nv->AllocBase != alloc_base ||
+                    nv->State != state || nv->Protect != v->Protect || nv->Type != v->Type) {
+                    break;
                 }
+                end = nv->EndVa;
+                next++;
             }
+            region_size = end - base_va;
         } else {
-            /* Scan contiguous free range up to next mapped page or 0x7FFE0000 */
-            alloc_base = 0;
-            ULONG_PTR cur = base_va + PAGE_SIZE;
-            ULONGLONG *l1_va = pa_to_pt_va(l1);
-            while (cur < 0x7FFE0000ULL) {
-                /* Fast-skip entire unmapped 2MB L2 entries when 2MB-aligned */
-                if ((cur & 0x1FFFFFULL) == 0 && cur + 0x200000ULL <= 0x7FFE0000ULL) {
-                    ULONGLONG e1 = l1_va[(cur >> 30) & 0x1FF];
-                    if ((e1 & (PT_VALID | PT_TABLE)) != (PT_VALID | PT_TABLE)) {
-                        region_size += 0x200000UL;
-                        cur += 0x200000ULL;
-                        continue;
-                    }
-                    ULONGLONG *l2_va = pa_to_pt_va(e1 & 0x0000FFFFFFFFF000ULL);
-                    ULONGLONG e2 = l2_va[(cur >> 21) & 0x1FF];
-                    if ((e2 & (PT_VALID | PT_TABLE)) != (PT_VALID | PT_TABLE)) {
-                        region_size += 0x200000UL;
-                        cur += 0x200000ULL;
-                        continue;
-                    }
-                }
-                if (pt_lookup_pte(l1, cur) & PT_VALID) break;
-                region_size += PAGE_SIZE;
-                cur += PAGE_SIZE;
+            /* Free region: extends up to the next VAD or boundary of current user VA zone */
+            ULONG_PTR zone_end = (base_va < MM_ARM64_LOW_USER_READ_END)
+                                 ? MM_ARM64_LOW_USER_END
+                                 : MM_ARM64_HIGH_USER_END;
+            ULONG next = pmm ? vad_lower_bound(pmm, base_va) : 0;
+            ULONG_PTR limit = zone_end;
+            if (pmm && next < pmm->VadCount && pmm->Vads[next].StartVa < limit) {
+                limit = pmm->Vads[next].StartVa;
             }
+            region_size = (limit > base_va) ? (limit - base_va) : PAGE_SIZE;
         }
-
         KeReleaseSpinLock(&gMmPtLock, OldIrql);
 
         PMEMORY_BASIC_INFORMATION mbi = (PMEMORY_BASIC_INFORMATION)MemoryInformation;
         RtlZeroMemory(mbi, sizeof(*mbi));
         mbi->BaseAddress       = (PVOID)base_va;
         mbi->AllocationBase    = (PVOID)alloc_base;
-        mbi->AllocationProtect = (state == MEM_COMMIT) ? prot : 0;
-        mbi->RegionSize        = region_size;
-        mbi->State             = state;
-        mbi->Protect           = prot;
-        mbi->Type              = type;
+        mbi->AllocationProtect = alloc_prot;
+        /* ABI-safe assignment: works identically whether RegionSize is 32-bit ULONG or 64-bit SIZE_T! */
+        if (sizeof(mbi->RegionSize) == sizeof(ULONG) && region_size > 0xFFFFF000ULL) {
+            mbi->RegionSize = (ULONG)0xFFFFF000UL;
+        } else {
+            mbi->RegionSize = region_size;
+        }
+        mbi->State   = state;
+        mbi->Protect = prot;
+        mbi->Type    = type;
         if (ReturnLength) *ReturnLength = sizeof(*mbi);
         if (Deref) ObDereferenceObject(Proc);
         return STATUS_SUCCESS;
@@ -1369,71 +2274,135 @@ NtQueryVirtualMemory (
 }
 
 NTSTATUS NtReadVirtualMemory(IN HANDLE ProcessHandle, IN PVOID BaseAddress, OUT PVOID Buffer, IN ULONG BufferSize, OUT PULONG NumberOfBytesRead OPTIONAL) {
+    if (NumberOfBytesRead && KeGetPreviousMode() == UserMode &&
+        !MmArm64ValidateUserBuffer(NumberOfBytesRead, sizeof(ULONG), TRUE)) {
+        return STATUS_ACCESS_VIOLATION;
+    }
     if (KeGetPreviousMode() == UserMode) {
         ULONG_PTR bva = (ULONG_PTR)BaseAddress;
-        if (bva < 0x00010000ULL || bva + BufferSize < bva || bva + BufferSize > (ULONG_PTR)MM_USER_PROBE_ADDRESS) {
+        if (!is_valid_user_va_range(bva, bva + BufferSize, TRUE)) {
             return STATUS_ACCESS_VIOLATION;
         }
-        if (!MmArm64ValidateUserBuffer(Buffer, BufferSize, TRUE) ||
-            (NumberOfBytesRead && !MmArm64ValidateUserBuffer(NumberOfBytesRead, sizeof(ULONG), TRUE))) {
+        if (!MmArm64ValidateUserBuffer(Buffer, BufferSize, TRUE)) {
             return STATUS_ACCESS_VIOLATION;
         }
     }
+    if (BufferSize == 0) {
+        if (NumberOfBytesRead) *NumberOfBytesRead = 0;
+        return STATUS_SUCCESS;
+    }
+
     PEPROCESS Proc = NULL;
     BOOLEAN Deref = FALSE;
     NTSTATUS st = resolve_process_handle(ProcessHandle, PROCESS_VM_READ, &Proc, &Deref);
     if (!NT_SUCCESS(st)) return st;
+
     ULONGLONG l1 = get_process_l1_phys(Proc);
-    UCHAR *dst = (UCHAR *)Buffer;
-    for (ULONG i = 0; i < BufferSize; i++) {
-        ULONG_PTR va = (ULONG_PTR)BaseAddress + i;
-        ULONGLONG pte = pt_lookup_pte(l1, va);
-        if (!(pte & PT_VALID) || (KeGetPreviousMode() == UserMode && !(pte & PT_AP_EL0_RW))) {
+    PUCHAR dst = (PUCHAR)Buffer;
+    ULONG done = 0;
+    KPROCESSOR_MODE prevMode = KeGetPreviousMode();
+
+    while (done < BufferSize) {
+        ULONG_PTR va = (ULONG_PTR)BaseAddress + done;
+        ULONG_PTR page_va = va & ~(ULONG_PTR)(PAGE_SIZE - 1);
+        ULONG off = (ULONG)(va & (PAGE_SIZE - 1));
+        ULONG chunk = BufferSize - done;
+        if (chunk > PAGE_SIZE - off) chunk = PAGE_SIZE - off;
+
+        KIRQL OldIrql;
+        KeAcquireSpinLock(&gMmPtLock, &OldIrql);
+        ULONGLONG pte = pt_lookup_pte(l1, page_va);
+        if (!(pte & PT_VALID)) {
+            PARM64_PROC_MM pmm = proc_mm_get(l1, FALSE);
+            if (pmm && mm_materialize_page_locked(l1, pmm, page_va, FALSE, NULL)) {
+                pte = pt_lookup_pte(l1, page_va);
+            }
+        }
+        KeReleaseSpinLock(&gMmPtLock, OldIrql);
+
+        if (!(pte & PT_VALID) || (prevMode == UserMode && !(pte & PT_AP_EL0_RW))) {
+            if (NumberOfBytesRead) *NumberOfBytesRead = done;
             if (Deref) ObDereferenceObject(Proc);
             return STATUS_PARTIAL_COPY;
         }
-        UCHAR *src = (UCHAR *)pfn_to_kseg0(pa_to_pfn(pte & 0x0000FFFFFFFFF000ULL)) + (va & 0xFFF);
-        dst[i] = *src;
+        ULONG pfn = pa_to_pfn(pte & PT_PA_MASK);
+        kmap_read_pfn(pfn, off, dst + done, chunk);
+        done += chunk;
     }
-    if (NumberOfBytesRead) *NumberOfBytesRead = BufferSize;
+
+    if (NumberOfBytesRead) *NumberOfBytesRead = done;
     if (Deref) ObDereferenceObject(Proc);
     return STATUS_SUCCESS;
 }
 
 NTSTATUS NtWriteVirtualMemory(IN HANDLE ProcessHandle, IN PVOID BaseAddress, IN PVOID Buffer, IN ULONG BufferSize, OUT PULONG NumberOfBytesWritten OPTIONAL) {
+    if (NumberOfBytesWritten && KeGetPreviousMode() == UserMode &&
+        !MmArm64ValidateUserBuffer(NumberOfBytesWritten, sizeof(ULONG), TRUE)) {
+        return STATUS_ACCESS_VIOLATION;
+    }
     if (KeGetPreviousMode() == UserMode) {
         ULONG_PTR bva = (ULONG_PTR)BaseAddress;
-        if (bva < 0x00010000ULL || bva + BufferSize < bva || bva + BufferSize > 0x7FFE0000ULL) {
+        if (!is_valid_user_va_range(bva, bva + BufferSize, FALSE)) {
             return STATUS_ACCESS_VIOLATION;
         }
-        if (!MmArm64ValidateUserBuffer(Buffer, BufferSize, FALSE) ||
-            (NumberOfBytesWritten && !MmArm64ValidateUserBuffer(NumberOfBytesWritten, sizeof(ULONG), TRUE))) {
+        if (!MmArm64ValidateUserBuffer(Buffer, BufferSize, FALSE)) {
             return STATUS_ACCESS_VIOLATION;
         }
     }
+    if (BufferSize == 0) {
+        if (NumberOfBytesWritten) *NumberOfBytesWritten = 0;
+        return STATUS_SUCCESS;
+    }
+
     PEPROCESS Proc = NULL;
     BOOLEAN Deref = FALSE;
     NTSTATUS st = resolve_process_handle(ProcessHandle, PROCESS_VM_WRITE, &Proc, &Deref);
     if (!NT_SUCCESS(st)) return st;
+
     ULONGLONG l1 = get_process_l1_phys(Proc);
     const UCHAR *src = (const UCHAR *)Buffer;
-    for (ULONG i = 0; i < BufferSize; i++) {
-        ULONG_PTR va = (ULONG_PTR)BaseAddress + i;
-        ULONGLONG pte = pt_lookup_pte(l1, va);
-        if (!(pte & PT_VALID) || (KeGetPreviousMode() == UserMode && (!(pte & PT_AP_EL0_RW) || (pte & PT_AP_EL1_RO)))) {
+    ULONG done = 0;
+    KPROCESSOR_MODE prevMode = KeGetPreviousMode();
+
+    while (done < BufferSize) {
+        ULONG_PTR va = (ULONG_PTR)BaseAddress + done;
+        ULONG_PTR page_va = va & ~(ULONG_PTR)(PAGE_SIZE - 1);
+        ULONG off = (ULONG)(va & (PAGE_SIZE - 1));
+        ULONG chunk = BufferSize - done;
+        if (chunk > PAGE_SIZE - off) chunk = PAGE_SIZE - off;
+
+        KIRQL OldIrql;
+        KeAcquireSpinLock(&gMmPtLock, &OldIrql);
+        ULONGLONG pte = pt_lookup_pte(l1, page_va);
+        if (!(pte & PT_VALID) || (pte & PT_AP_EL1_RO)) {
+            PARM64_PROC_MM pmm = proc_mm_get(l1, FALSE);
+            if (pmm && mm_materialize_page_locked(l1, pmm, page_va, TRUE, NULL)) {
+                pte = pt_lookup_pte(l1, page_va);
+            }
+        }
+        KeReleaseSpinLock(&gMmPtLock, OldIrql);
+
+        if (!(pte & PT_VALID) || (prevMode == UserMode && (!(pte & PT_AP_EL0_RW) || (pte & PT_AP_EL1_RO)))) {
+            if (NumberOfBytesWritten) *NumberOfBytesWritten = done;
             if (Deref) ObDereferenceObject(Proc);
             return STATUS_PARTIAL_COPY;
         }
-        UCHAR *dst = (UCHAR *)pfn_to_kseg0(pa_to_pfn(pte & 0x0000FFFFFFFFF000ULL)) + (va & 0xFFF);
-        *dst = src[i];
+        ULONG pfn = pa_to_pfn(pte & PT_PA_MASK);
+        kmap_write_pfn(pfn, off, src + done, chunk, (BOOLEAN)((pte & PT_UXN) == 0));
+        done += chunk;
     }
-    if (NumberOfBytesWritten) *NumberOfBytesWritten = BufferSize;
+
+    if (NumberOfBytesWritten) *NumberOfBytesWritten = done;
     if (Deref) ObDereferenceObject(Proc);
     return STATUS_SUCCESS;
 }
 
-NTSTATUS NtLockVirtualMemory(IN HANDLE ProcessHandle, IN OUT PVOID *BaseAddress, IN OUT PULONG RegionSize, IN ULONG MapType) { (VOID)ProcessHandle; (VOID)BaseAddress; (VOID)RegionSize; (VOID)MapType; return STATUS_SUCCESS; }
-NTSTATUS NtUnlockVirtualMemory(IN HANDLE ProcessHandle, IN OUT PVOID *BaseAddress, IN OUT PULONG RegionSize, IN ULONG MapType) { (VOID)ProcessHandle; (VOID)BaseAddress; (VOID)RegionSize; (VOID)MapType; return STATUS_SUCCESS; }
+NTSTATUS NtLockVirtualMemory(IN HANDLE ProcessHandle, IN OUT PVOID *BaseAddress, IN OUT PULONG RegionSize, IN ULONG MapType) {
+    (VOID)ProcessHandle; (VOID)BaseAddress; (VOID)RegionSize; (VOID)MapType; return STATUS_SUCCESS;
+}
+NTSTATUS NtUnlockVirtualMemory(IN HANDLE ProcessHandle, IN OUT PVOID *BaseAddress, IN OUT PULONG RegionSize, IN ULONG MapType) {
+    (VOID)ProcessHandle; (VOID)BaseAddress; (VOID)RegionSize; (VOID)MapType; return STATUS_SUCCESS;
+}
 NTSTATUS NtFlushVirtualMemory(IN HANDLE ProcessHandle, IN OUT PVOID *BaseAddress, IN OUT PULONG RegionSize, OUT PIO_STATUS_BLOCK IoStatus) {
     if (BaseAddress && RegionSize) {
         PEPROCESS Proc = NULL;
@@ -1444,11 +2413,14 @@ NTSTATUS NtFlushVirtualMemory(IN HANDLE ProcessHandle, IN OUT PVOID *BaseAddress
             PARM64_SECTION secToFlush = NULL;
             KIRQL OldIrql;
             KeAcquireSpinLock(&gMmPtLock, &OldIrql);
-            for (PARM64_MAPPED_VIEW mv = gMappedViewsHead; mv; mv = mv->Next) {
-                if (mv->L1Phys == l1 && mv->Section && mv->Section->WritableFile &&
-                    va >= mv->BaseVa && va < mv->BaseVa + (ULONG_PTR)mv->Section->NumPages * PAGE_SIZE) {
-                    secToFlush = mv->Section;
-                    break;
+            PARM64_PROC_MM pmm = proc_mm_get(l1, FALSE);
+            if (pmm) {
+                for (PARM64_MAPPED_VIEW mv = pmm->Views; mv; mv = mv->Next) {
+                    if (mv->Section && mv->Section->WritableFile &&
+                        va >= mv->BaseVa && va < mv->EndVa) {
+                        secToFlush = mv->Section;
+                        break;
+                    }
                 }
             }
             KeReleaseSpinLock(&gMmPtLock, OldIrql);
@@ -1464,85 +2436,276 @@ NTSTATUS NtFlushVirtualMemory(IN HANDLE ProcessHandle, IN OUT PVOID *BaseAddress
 }
 
 /* ============================================================================
- * Section Objects (Anonymous Pagefile Sections + PE32+ ARM64 SEC_IMAGE Sections!)
+ * Streaming Non-Contiguous Shared-RO PE32+ SEC_IMAGE & Large Data Sections
  * ============================================================================ */
 
-/* Section Object helpers (BootVolGetFileSizeForSection / BootVolReadFileForSection) */
+static BOOLEAN sec_read_bytes(PARM64_SECTION Sec, ULONG rva, OUT PVOID dst, ULONG len) {
+    if (!Sec || rva + len < rva || rva + len > Sec->SizeInBytes) return FALSE;
+    PUCHAR out = (PUCHAR)dst;
+    ULONG done = 0;
+    while (done < len) {
+        ULONG cur = rva + done;
+        ULONG pg = cur >> PAGE_SHIFT;
+        ULONG off = cur & (PAGE_SIZE - 1);
+        ULONG chunk = len - done;
+        if (chunk > PAGE_SIZE - off) chunk = PAGE_SIZE - off;
+        ULONG pfn = section_get_pfn(Sec, pg);
+        if (pfn == 0xFFFFFFFF) {
+            RtlZeroMemory(out + done, chunk);
+        } else {
+            kmap_read_pfn(pfn, off, out + done, chunk);
+        }
+        done += chunk;
+    }
+    return TRUE;
+}
 
-static NTSTATUS load_pe64_into_section(IN const UCHAR *Raw, IN ULONG RawSize, OUT PARM64_SECTION Sec) {
-    if (RawSize < sizeof(IMAGE_DOS_HEADER)) return STATUS_INVALID_IMAGE_FORMAT;
-    PIMAGE_DOS_HEADER dos = (PIMAGE_DOS_HEADER)Raw;
-    if (dos->e_magic != IMAGE_DOS_SIGNATURE) return STATUS_INVALID_IMAGE_FORMAT;
-    if ((ULONG)dos->e_lfanew + sizeof(IMAGE_NT_HEADERS) > RawSize) return STATUS_INVALID_IMAGE_FORMAT;
-    PIMAGE_NT_HEADERS nt = (PIMAGE_NT_HEADERS)(Raw + dos->e_lfanew);
-    if (nt->Signature != IMAGE_NT_SIGNATURE ||
-        nt->FileHeader.Machine != IMAGE_FILE_MACHINE_ARM64 ||
-        nt->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC) {
+static NTSTATUS sec_write_image_bytes(PARM64_SECTION Sec, ULONG rva, IN const VOID *src, ULONG len) {
+    if (!Sec || !Sec->PagePfns || rva + len < rva || rva + len > Sec->SizeInBytes) {
+        return STATUS_INVALID_IMAGE_FORMAT;
+    }
+    const UCHAR *in = (const UCHAR *)src;
+    ULONG done = 0;
+    while (done < len) {
+        ULONG cur = rva + done;
+        ULONG pg = cur >> PAGE_SHIFT;
+        ULONG off = cur & (PAGE_SIZE - 1);
+        ULONG chunk = len - done;
+        if (chunk > PAGE_SIZE - off) chunk = PAGE_SIZE - off;
+        ULONG pfn = Sec->PagePfns[pg];
+        if (pfn == 0xFFFFFFFF) {
+            pfn = alloc_user_page();
+            if (pfn == 0xFFFFFFFF) return STATUS_NO_MEMORY;
+            Sec->PagePfns[pg] = pfn;
+        }
+        kmap_write_pfn(pfn, off, in + done, chunk, FALSE);
+        done += chunk;
+    }
+    return STATUS_SUCCESS;
+}
+
+/* Stream PE32+ image directly from FileObj into non-contiguous high-RAM PFNs (32 KB scratch only!) */
+static NTSTATUS load_pe64_streaming(IN PFILE_OBJECT FileObj, IN ULONG FileSize, OUT PARM64_SECTION Sec) {
+    if (FileSize < sizeof(IMAGE_DOS_HEADER)) return STATUS_INVALID_IMAGE_FORMAT;
+
+    /* Step 1: Read initial header chunk (up to 64 KB) to parse DOS + NT + Section headers */
+    ULONG probe_len = (FileSize < 65536UL) ? FileSize : 65536UL;
+    PUCHAR hdrBuf = (PUCHAR)ExAllocatePoolWithTag(NonPagedPool, probe_len, 'hpMM');
+    if (!hdrBuf) return STATUS_NO_MEMORY;
+
+    ULONG got = 0;
+    NTSTATUS st = BootVolReadFileForSection(FileObj, 0, hdrBuf, probe_len, &got);
+    if (!NT_SUCCESS(st) || got < sizeof(IMAGE_DOS_HEADER)) {
+        ExFreePool(hdrBuf);
         return STATUS_INVALID_IMAGE_FORMAT;
     }
 
-    ULONG img_sz = (nt->OptionalHeader.SizeOfImage + PAGE_SIZE - 1) & ~(PAGE_SIZE - 1);
-    ULONG pages = img_sz >> PAGE_SHIFT;
-    ULONG pfn = alloc_phys_pages(pages, 1);
-    if (pfn == 0xFFFFFFFF) return STATUS_NO_MEMORY;
-
-    UCHAR *img = (UCHAR *)pfn_to_kseg0(pfn);
-    ULONG hdr_sz = nt->OptionalHeader.SizeOfHeaders;
-    if (hdr_sz > RawSize) hdr_sz = RawSize;
-    RtlMoveMemory(img, Raw, hdr_sz);
-
-    PIMAGE_SECTION_HEADER sh = IMAGE_FIRST_SECTION(nt);
-    for (USHORT i = 0; i < nt->FileHeader.NumberOfSections; i++) {
-        if (sh[i].SizeOfRawData > 0 && sh[i].PointerToRawData + sh[i].SizeOfRawData <= RawSize) {
-            ULONG copy_len = sh[i].SizeOfRawData;
-            if (sh[i].VirtualAddress + copy_len > img_sz) copy_len = img_sz - sh[i].VirtualAddress;
-            RtlMoveMemory(img + sh[i].VirtualAddress, Raw + sh[i].PointerToRawData, copy_len);
-        }
+    PIMAGE_DOS_HEADER dos = (PIMAGE_DOS_HEADER)hdrBuf;
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE ||
+        (ULONG)dos->e_lfanew + sizeof(IMAGE_NT_HEADERS) > got) {
+        ExFreePool(hdrBuf);
+        return STATUS_INVALID_IMAGE_FORMAT;
     }
+    PIMAGE_NT_HEADERS nt = (PIMAGE_NT_HEADERS)(hdrBuf + dos->e_lfanew);
+    if (nt->Signature != IMAGE_NT_SIGNATURE ||
+        nt->FileHeader.Machine != IMAGE_FILE_MACHINE_ARM64 ||
+        nt->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC) {
+        ExFreePool(hdrBuf);
+        return STATUS_INVALID_IMAGE_FORMAT;
+    }
+
+    ULONG num_secs = nt->FileHeader.NumberOfSections;
+    ULONG hdr_end = (ULONG)dos->e_lfanew + FIELD_OFFSET(IMAGE_NT_HEADERS, OptionalHeader) +
+                    nt->FileHeader.SizeOfOptionalHeader + num_secs * sizeof(IMAGE_SECTION_HEADER);
+    if (hdr_end > got) {
+        ExFreePool(hdrBuf);
+        return STATUS_INVALID_IMAGE_FORMAT;
+    }
+
+    ULONG img_sz = (nt->OptionalHeader.SizeOfImage + PAGE_SIZE - 1UL) & ~(PAGE_SIZE - 1UL);
+    ULONG pages = img_sz >> PAGE_SHIFT;
+    if (pages == 0 || pages > MAX_IMAGE_SECTION_PAGES) {
+        ExFreePool(hdrBuf);
+        return STATUS_NO_MEMORY;
+    }
+
+    PULONG pfns = (PULONG)ExAllocatePoolWithTag(NonPagedPool, pages * sizeof(ULONG), 'pImM');
+    PUCHAR pflg = (PUCHAR)ExAllocatePoolWithTag(NonPagedPool, pages, 'fImM');
+    if (!pfns || !pflg) {
+        if (pfns) ExFreePool(pfns);
+        if (pflg) ExFreePool(pflg);
+        ExFreePool(hdrBuf);
+        return STATUS_NO_MEMORY;
+    }
+    for (ULONG p = 0; p < pages; p++) pfns[p] = 0xFFFFFFFF;
+    RtlZeroMemory(pflg, pages);
 
     Sec->IsImage              = TRUE;
     Sec->NtSection.u.Flags.Image = 1;
-    Sec->NtSection.SizeOfSection.QuadPart = img_sz;
+    Sec->NtSection.SizeOfSection.QuadPart = (LONGLONG)img_sz;
     Sec->SizeInBytes          = img_sz;
     Sec->NumPages             = pages;
-    Sec->FirstPfn             = pfn;
+    Sec->FirstPfn             = 0xFFFFFFFF;
+    Sec->PagePfns             = pfns;
+    Sec->PageFlags            = pflg;
     Sec->PreferredBase        = (ULONG_PTR)nt->OptionalHeader.ImageBase;
+    Sec->LastMappedBase       = Sec->PreferredBase;
     Sec->EntryPointRva        = nt->OptionalHeader.AddressOfEntryPoint;
     Sec->StackReserve         = (ULONG)nt->OptionalHeader.SizeOfStackReserve;
     Sec->StackCommit          = (ULONG)nt->OptionalHeader.SizeOfStackCommit;
     Sec->SubSystemType        = nt->OptionalHeader.Subsystem;
     Sec->ImageCharacteristics = nt->FileHeader.Characteristics;
     Sec->Machine              = nt->FileHeader.Machine;
-    return STATUS_SUCCESS;
-}
+    Sec->RelocRva             = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_BASERELOC].VirtualAddress;
+    Sec->RelocSize            = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_BASERELOC].Size;
 
-static ULONG section_get_pfn(IN PARM64_SECTION Sec, IN ULONG PageIndex) {
-    if (PageIndex >= Sec->NumPages) return 0xFFFFFFFF;
-    if (Sec->PagePfns) return Sec->PagePfns[PageIndex];
-    if (Sec->FirstPfn != 0xFFFFFFFF) return Sec->FirstPfn + PageIndex;
-    return 0xFFFFFFFF;
+#ifndef IMAGE_DIRECTORY_ENTRY_IAT
+#define IMAGE_DIRECTORY_ENTRY_IAT 12
+#endif
+    ULONG nrva     = nt->OptionalHeader.NumberOfRvaAndSizes;
+    ULONG iat_rva  = (nrva > IMAGE_DIRECTORY_ENTRY_IAT) ? nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IAT].VirtualAddress : 0;
+    ULONG iat_sz   = (nrva > IMAGE_DIRECTORY_ENTRY_IAT) ? nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IAT].Size : 0;
+    ULONG imp_rva  = (nrva > IMAGE_DIRECTORY_ENTRY_IMPORT) ? nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress : 0;
+    ULONG imp_sz   = (nrva > IMAGE_DIRECTORY_ENTRY_IMPORT) ? nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].Size : 0;
+
+    /* Step 2: Copy PE headers into image page 0..hdr_pages-1 */
+    ULONG hdr_sz = nt->OptionalHeader.SizeOfHeaders;
+    if (hdr_sz > FileSize) hdr_sz = FileSize;
+    if (hdr_sz > img_sz)   hdr_sz = img_sz;
+    ULONG hdr_pages = (hdr_sz + PAGE_SIZE - 1UL) >> PAGE_SHIFT;
+    for (ULONG p = 0; p < hdr_pages && p < pages; p++) pflg[p] = IMG_PG_READ;
+    if (hdr_sz <= got) {
+        st = sec_write_image_bytes(Sec, 0, hdrBuf, hdr_sz);
+    } else {
+        st = sec_write_image_bytes(Sec, 0, hdrBuf, got);
+        ULONG hpos = got;
+        UCHAR htmp[4096];
+        while (NT_SUCCESS(st) && hpos < hdr_sz) {
+            ULONG chunk = (hdr_sz - hpos < sizeof(htmp)) ? (hdr_sz - hpos) : sizeof(htmp);
+            ULONG hgot = 0;
+            st = BootVolReadFileForSection(FileObj, hpos, htmp, chunk, &hgot);
+            if (!NT_SUCCESS(st) || hgot == 0) break;
+            st = sec_write_image_bytes(Sec, hpos, htmp, hgot);
+            hpos += hgot;
+        }
+    }
+    if (!NT_SUCCESS(st)) {
+        ExFreePool(hdrBuf);
+        return st;
+    }
+
+    /* Step 3: Stream every PE section from disk in 32 KB bursts directly into non-contiguous PFNs! */
+    #define PE_STREAM_BUF_SZ (32768UL)
+    PUCHAR ioBuf = (PUCHAR)ExAllocatePoolWithTag(NonPagedPool, PE_STREAM_BUF_SZ, 'sImM');
+    if (!ioBuf) {
+        ExFreePool(hdrBuf);
+        return STATUS_NO_MEMORY;
+    }
+
+    PIMAGE_SECTION_HEADER sh = IMAGE_FIRST_SECTION(nt);
+    for (ULONG i = 0; i < num_secs; i++) {
+        ULONG rva = sh[i].VirtualAddress;
+        ULONG raw_sz = sh[i].SizeOfRawData;
+        ULONG virt_sz = sh[i].Misc.VirtualSize ? sh[i].Misc.VirtualSize : raw_sz;
+        ULONG span = (virt_sz > raw_sz) ? virt_sz : raw_sz;
+        if (rva >= img_sz) continue;
+        if (rva + span > img_sz) span = img_sz - rva;
+
+        UCHAR flg = IMG_PG_READ;
+        if (sh[i].Characteristics & IMAGE_SCN_MEM_WRITE)   flg |= IMG_PG_WRITE;
+        if (sh[i].Characteristics & IMAGE_SCN_MEM_EXECUTE) flg |= IMG_PG_EXEC;
+        if (sh[i].Characteristics & IMAGE_SCN_MEM_SHARED)  flg |= IMG_PG_SHARED;
+
+        ULONG spg = rva >> PAGE_SHIFT;
+        ULONG epg = (span > 0) ? ((rva + span + PAGE_SIZE - 1UL) >> PAGE_SHIFT) : spg;
+        if (epg > pages) epg = pages;
+        for (ULONG p = spg; p < epg; p++) {
+            pflg[p] |= flg;
+        }
+
+        if (raw_sz > 0 && sh[i].PointerToRawData < FileSize) {
+            ULONG copy_len = raw_sz;
+            if (sh[i].PointerToRawData + copy_len > FileSize) copy_len = FileSize - sh[i].PointerToRawData;
+            if (rva + copy_len > img_sz) copy_len = img_sz - rva;
+            ULONG done = 0;
+            while (done < copy_len) {
+                ULONG chunk = (copy_len - done > PE_STREAM_BUF_SZ) ? PE_STREAM_BUF_SZ : (copy_len - done);
+                ULONG rd = 0;
+                st = BootVolReadFileForSection(FileObj, sh[i].PointerToRawData + done, ioBuf, chunk, &rd);
+                if (!NT_SUCCESS(st) && st != STATUS_END_OF_FILE) {
+                    ExFreePool(ioBuf);
+                    ExFreePool(hdrBuf);
+                    return st;
+                }
+                if (rd == 0) break;
+                st = sec_write_image_bytes(Sec, rva + done, ioBuf, rd);
+                if (!NT_SUCCESS(st)) {
+                    ExFreePool(ioBuf);
+                    ExFreePool(hdrBuf);
+                    return st;
+                }
+                done += rd;
+            }
+        }
+    }
+
+    ExFreePool(ioBuf);
+    ExFreePool(hdrBuf);
+
+    /* Step 4: Mark IAT pages as IMG_PG_WRITE (COW) so NT 3.5 LdrpSnapIAT can write thunks
+     * cleanly even when lld-link folds the IAT into read-only .rdata! */
+    if (iat_rva && iat_sz && iat_rva < img_sz) {
+        ULONG iend = (iat_rva + iat_sz > img_sz) ? img_sz : (iat_rva + iat_sz);
+        ULONG spg = iat_rva >> PAGE_SHIFT;
+        ULONG epg = (iend + PAGE_SIZE - 1UL) >> PAGE_SHIFT;
+        for (ULONG p = spg; p < epg && p < pages; p++) pflg[p] |= IMG_PG_WRITE;
+    }
+    if (imp_rva && imp_sz && imp_rva + sizeof(IMAGE_IMPORT_DESCRIPTOR) <= img_sz) {
+        ULONG off = imp_rva;
+        for (ULONG guard = 0; guard < 256 && off + sizeof(IMAGE_IMPORT_DESCRIPTOR) <= img_sz; guard++) {
+            IMAGE_IMPORT_DESCRIPTOR desc;
+            if (!sec_read_bytes(Sec, off, &desc, sizeof(desc))) break;
+            if (desc.Name == 0 && desc.FirstThunk == 0) break;
+            if (desc.FirstThunk && desc.FirstThunk < img_sz) {
+                ULONG t_rva = desc.FirstThunk;
+                for (ULONG tguard = 0; tguard < 8192 && t_rva + sizeof(ULONGLONG) <= img_sz; tguard++) {
+                    ULONG pg = t_rva >> PAGE_SHIFT;
+                    if (pg < pages) pflg[pg] |= IMG_PG_WRITE;
+                    ULONGLONG val = 0;
+                    if (!sec_read_bytes(Sec, t_rva, &val, sizeof(val)) || val == 0) break;
+                    t_rva += sizeof(ULONGLONG);
+                }
+            }
+            off += sizeof(IMAGE_IMPORT_DESCRIPTOR);
+        }
+    }
+
+    return STATUS_SUCCESS;
 }
 
 static NTSTATUS alloc_section_pages(IN PARM64_SECTION Sec, IN ULONG Pages) {
     if (Pages == 0) Pages = 1;
-    /* Cap single section backing to 64MB (16384 pages) to stay safely inside RAM */
-    if (Pages > 16384) return STATUS_NO_MEMORY;
-    /* Try contiguous KSEG0 allocation first (fast & supports MmMapViewInSystemCache directly!) */
-    ULONG contig = alloc_phys_pages(Pages, 1);
-    if (contig != 0xFFFFFFFF) {
-        Sec->FirstPfn = contig;
-        Sec->PagePfns = NULL;
-        Sec->NumPages = Pages;
-        Sec->SizeInBytes = Pages * PAGE_SIZE;
-        Sec->NtSection.SizeOfSection.QuadPart = (LONGLONG)Sec->SizeInBytes;
-        return STATUS_SUCCESS;
+    if (Pages > MAX_DATA_SECTION_PAGES) return STATUS_NO_MEMORY;
+
+    /* Small sections <= 64 KB (e.g. NLS, tiny IPC views): try low contiguous KSEG0 first for MmMapViewInSystemCache */
+    if (Pages <= 16) {
+        ULONG contig = alloc_kseg_pages(Pages, 1);
+        if (contig != 0xFFFFFFFF) {
+            Sec->FirstPfn = contig;
+            Sec->PagePfns = NULL;
+            Sec->NumPages = Pages;
+            Sec->SizeInBytes = Pages * PAGE_SIZE;
+            Sec->NtSection.SizeOfSection.QuadPart = (LONGLONG)Sec->SizeInBytes;
+            return STATUS_SUCCESS;
+        }
     }
-    /* Fall back to non-contiguous page-by-page backing when RAM is fragmented */
-    PULONG arr = ExAllocatePoolWithTag(NonPagedPool, Pages * sizeof(ULONG), 'pSmM');
+
+    /* Non-contiguous page-by-page backing (prefers HIGH RAM > 512 MB, supports up to 512 MB!) */
+    PULONG arr = (PULONG)ExAllocatePoolWithTag(NonPagedPool, Pages * sizeof(ULONG), 'pSmM');
     if (!arr) return STATUS_NO_MEMORY;
     for (ULONG i = 0; i < Pages; i++) arr[i] = 0xFFFFFFFF;
     for (ULONG i = 0; i < Pages; i++) {
-        ULONG pfn = alloc_phys_pages(1, 1);
+        ULONG pfn = alloc_user_page();
         if (pfn == 0xFFFFFFFF) {
             for (ULONG k = 0; k < i; k++) free_phys_pages(arr[k]);
             ExFreePool(arr);
@@ -1569,7 +2732,6 @@ NtCreateSection (
     IN HANDLE FileHandle OPTIONAL
     )
 {
-    (VOID)SectionPageProtection;
     if (!MmSectionObjectType) return STATUS_UNSUCCESSFUL;
     if (!SectionHandle) return STATUS_INVALID_PARAMETER;
 
@@ -1617,56 +2779,61 @@ NtCreateSection (
             ObDereferenceObject(Sec);
             return STATUS_INVALID_IMAGE_FORMAT;
         }
-        /* Keep reference to FileObj for Section->Segment->ControlArea->FilePointer */
         Sec->FileObj = FileObj;
         Sec->NtControlArea.FilePointer = FileObj;
 
         if (AllocationAttributes & SEC_IMAGE) {
-            if (file_size < sizeof(IMAGE_DOS_HEADER)) {
-                ObDereferenceObject(Sec);
-                return STATUS_INVALID_IMAGE_FORMAT;
-            }
-            PUCHAR tmp = (PUCHAR)ExAllocatePoolWithTag(NonPagedPool, file_size, 'epMM');
-            if (!tmp) {
-                ObDereferenceObject(Sec);
-                return STATUS_NO_MEMORY;
-            }
-            ULONG got = 0;
-            st = BootVolReadFileForSection(FileObj, 0, tmp, file_size, &got);
-            if (!NT_SUCCESS(st) || got < sizeof(IMAGE_DOS_HEADER)) {
-                ExFreePool(tmp);
-                ObDereferenceObject(Sec);
-                return STATUS_INVALID_IMAGE_FORMAT;
-            }
-            st = load_pe64_into_section(tmp, got, Sec);
-            ExFreePool(tmp);
+            st = load_pe64_streaming(FileObj, file_size, Sec);
             if (!NT_SUCCESS(st)) {
                 ObDereferenceObject(Sec);
                 return st;
             }
         } else {
-            ULONG sz = CapturedMaxSize.LowPart ? CapturedMaxSize.LowPart : file_size;
-            if (sz == 0) {
+            ULONGLONG sz64 = CapturedMaxSize.QuadPart ? (ULONGLONG)CapturedMaxSize.QuadPart : (ULONGLONG)file_size;
+            if (sz64 == 0) {
                 ObDereferenceObject(Sec);
                 return STATUS_MAPPED_FILE_SIZE_ZERO;
             }
-            ULONG pages = (sz + PAGE_SIZE - 1) >> PAGE_SHIFT;
-            if (pages == 0) pages = 1;
+            ULONGLONG pages64 = (sz64 + PAGE_SIZE - 1ULL) >> PAGE_SHIFT;
+            if (pages64 > MAX_DATA_SECTION_PAGES) {
+                ObDereferenceObject(Sec);
+                return STATUS_NO_MEMORY;
+            }
+            ULONG sz = (ULONG)sz64;
+            ULONG pages = (ULONG)pages64;
             st = alloc_section_pages(Sec, pages);
             if (!NT_SUCCESS(st)) { ObDereferenceObject(Sec); return st; }
-            ULONG copy_rem = file_size < sz ? file_size : sz;
+
+            /* Stream file contents in 32 KB bursts into section PFNs via kmap */
+            PUCHAR ioBuf = (PUCHAR)ExAllocatePoolWithTag(NonPagedPool, 32768UL, 'dSmM');
+            if (!ioBuf) { ObDereferenceObject(Sec); return STATUS_NO_MEMORY; }
+            ULONG copy_rem = (file_size < sz) ? file_size : sz;
             ULONG file_off = 0;
-            for (ULONG p = 0; p < pages && copy_rem > 0; p++) {
-                ULONG chunk = copy_rem < PAGE_SIZE ? copy_rem : PAGE_SIZE;
+            while (copy_rem > 0) {
+                ULONG chunk = (copy_rem > 32768UL) ? 32768UL : copy_rem;
                 ULONG got = 0;
-                NTSTATUS rst = BootVolReadFileForSection(FileObj, file_off, pfn_to_kseg0(section_get_pfn(Sec, p)), chunk, &got);
+                NTSTATUS rst = BootVolReadFileForSection(FileObj, file_off, ioBuf, chunk, &got);
                 if (!NT_SUCCESS(rst) && rst != STATUS_END_OF_FILE) {
+                    ExFreePool(ioBuf);
                     ObDereferenceObject(Sec);
                     return rst;
                 }
-                file_off += chunk;
-                copy_rem -= chunk;
+                if (got == 0) break;
+                ULONG written = 0;
+                while (written < got) {
+                    ULONG abs_off = file_off + written;
+                    ULONG pg = abs_off >> PAGE_SHIFT;
+                    ULONG poff = abs_off & (PAGE_SIZE - 1);
+                    ULONG pchunk = got - written;
+                    if (pchunk > PAGE_SIZE - poff) pchunk = PAGE_SIZE - poff;
+                    kmap_write_pfn(section_get_pfn(Sec, pg), poff, ioBuf + written, pchunk, FALSE);
+                    written += pchunk;
+                }
+                file_off += got;
+                copy_rem -= got;
             }
+            ExFreePool(ioBuf);
+
             ULONG baseProt = SectionPageProtection & 0xFF;
             if (baseProt == PAGE_READWRITE || baseProt == PAGE_EXECUTE_READWRITE) {
                 Sec->WritableFile = TRUE;
@@ -1674,10 +2841,14 @@ NtCreateSection (
             }
         }
     } else {
-        ULONG sz = CapturedMaxSize.LowPart ? CapturedMaxSize.LowPart : PAGE_SIZE;
-        ULONG pages = (sz + PAGE_SIZE - 1) >> PAGE_SHIFT;
-        if (pages == 0) pages = 1;
-        st = alloc_section_pages(Sec, pages);
+        ULONGLONG sz64 = CapturedMaxSize.QuadPart ? (ULONGLONG)CapturedMaxSize.QuadPart : (ULONGLONG)PAGE_SIZE;
+        ULONGLONG pages64 = (sz64 + PAGE_SIZE - 1ULL) >> PAGE_SHIFT;
+        if (pages64 == 0) pages64 = 1;
+        if (pages64 > MAX_DATA_SECTION_PAGES) {
+            ObDereferenceObject(Sec);
+            return STATUS_NO_MEMORY;
+        }
+        st = alloc_section_pages(Sec, (ULONG)pages64);
         if (!NT_SUCCESS(st)) { ObDereferenceObject(Sec); return st; }
     }
 
@@ -1714,7 +2885,7 @@ NtQuerySection (
         SectionInformationLength >= sizeof(SECTION_BASIC_INFORMATION)) {
         PSECTION_BASIC_INFORMATION bi = (PSECTION_BASIC_INFORMATION)SectionInformation;
         RtlZeroMemory(bi, sizeof(*bi));
-        bi->BaseAddress = (PVOID)Sec->PreferredBase;
+        bi->BaseAddress = (PVOID)Sec->LastMappedBase;
         bi->AllocationAttributes = Sec->IsImage ? SEC_IMAGE : (Sec->IsBased ? (SEC_BASED | SEC_COMMIT) : SEC_COMMIT);
         bi->MaximumSize.QuadPart = Sec->SizeInBytes;
         if (ReturnLength) *ReturnLength = sizeof(*bi);
@@ -1726,7 +2897,9 @@ NtQuerySection (
         SectionInformationLength >= sizeof(SECTION_IMAGE_INFORMATION)) {
         PSECTION_IMAGE_INFORMATION ii = (PSECTION_IMAGE_INFORMATION)SectionInformation;
         RtlZeroMemory(ii, sizeof(*ii));
-        ii->TransferAddress = (PVOID)(Sec->PreferredBase + Sec->EntryPointRva);
+        /* Use actual mapped/relocated base (Sec->LastMappedBase) so relocated EXEs start at the right PC! */
+        ULONG_PTR actual_base = Sec->LastMappedBase ? Sec->LastMappedBase : Sec->PreferredBase;
+        ii->TransferAddress = (PVOID)(actual_base + Sec->EntryPointRva);
         ii->MaximumStackSize = Sec->StackReserve ? Sec->StackReserve : 0x40000;
         ii->CommittedStackSize = Sec->StackCommit ? Sec->StackCommit : 0x10000;
         ii->SubSystemType = Sec->SubSystemType;
@@ -1742,34 +2915,135 @@ NtQuerySection (
     return STATUS_INVALID_INFO_CLASS;
 }
 
-/* Apply PE32+ base relocations if mapped at a different VA than PreferredBase */
-static VOID relocate_pe64_copy(UCHAR *img, ULONG_PTR target_va) {
-    PIMAGE_DOS_HEADER dos = (PIMAGE_DOS_HEADER)img;
-    PIMAGE_NT_HEADERS nt = (PIMAGE_NT_HEADERS)(img + dos->e_lfanew);
-    LONGLONG delta = (LONGLONG)target_va - (LONGLONG)nt->OptionalHeader.ImageBase;
+/* COW-clone a mapped image page in process `l1` if it is still sharing the backing section PFN,
+ * returning the writable private PFN (called under gMmPtLock). */
+static ULONG ensure_private_reloc_page(ULONGLONG l1, ULONG_PTR page_va, PARM64_SECTION Sec, ULONG pg_idx) {
+    ULONGLONG pte = pt_lookup_pte(l1, page_va);
+    if ((pte & PT_VALID) && (pte & PT_SW_PRIVATE)) {
+        return pa_to_pfn(pte & PT_PA_MASK);
+    }
+    ULONG old_pfn = (pte & PT_VALID) ? pa_to_pfn(pte & PT_PA_MASK) : section_get_pfn(Sec, pg_idx);
+    ULONG new_pfn = alloc_user_page();
+    if (new_pfn == 0xFFFFFFFF) return 0xFFFFFFFF;
+    if (old_pfn != 0xFFFFFFFF) {
+        kmap_copy_page(new_pfn, old_pfn, FALSE);
+    }
+    ULONGLONG keep_attrs = (pte & PT_VALID)
+                           ? (pte & ~(PT_PA_MASK | PT_VALID | PT_PAGE | PT_AF))
+                           : protect_to_arm64_attrs(PAGE_READONLY, TRUE);
+    pt_map_4kb(l1, page_va, pfn_to_pa(new_pfn), keep_attrs | PT_SW_PRIVATE);
+    return new_pfn;
+}
+
+/* Apply PE32+ base relocations directly into COW-cloned pages of a mapped process view (under gMmPtLock). */
+static VOID relocate_mapped_pe64(ULONGLONG l1, ULONG_PTR view_va, PARM64_SECTION Sec) {
+    LONGLONG delta = (LONGLONG)view_va - (LONGLONG)Sec->PreferredBase;
     if (delta == 0) return;
-    IMAGE_DATA_DIRECTORY rdir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_BASERELOC];
-    if (rdir.VirtualAddress && rdir.Size) {
-        ULONG off = 0;
-        while (off < rdir.Size) {
-            PIMAGE_BASE_RELOCATION blk = (PIMAGE_BASE_RELOCATION)(img + rdir.VirtualAddress + off);
-            if (blk->SizeOfBlock < sizeof(IMAGE_BASE_RELOCATION)) break;
-            ULONG cnt = (blk->SizeOfBlock - sizeof(IMAGE_BASE_RELOCATION)) / 2;
-            USHORT *ents = (USHORT *)(blk + 1);
-            for (ULONG j = 0; j < cnt; j++) {
-                USHORT type = ents[j] >> 12;
-                USHORT roff = ents[j] & 0x0FFF;
-                UCHAR *t = img + blk->VirtualAddress + roff;
-                if (type == IMAGE_REL_BASED_DIR64) {
-                    *(ULONGLONG *)t = (ULONGLONG)((LONGLONG)(*(ULONGLONG *)t) + delta);
-                } else if (type == IMAGE_REL_BASED_HIGHLOW) {
-                    *(ULONG *)t = (ULONG)((LONGLONG)(*(ULONG *)t) + delta);
+
+    /* 1. Update nt->OptionalHeader.ImageBase in this process's private copy of PE header page(s) */
+    {
+        IMAGE_DOS_HEADER dos;
+        if (sec_read_bytes(Sec, 0, &dos, sizeof(dos)) && dos.e_magic == IMAGE_DOS_SIGNATURE) {
+            ULONG ib_rva = (ULONG)dos.e_lfanew + FIELD_OFFSET(IMAGE_NT_HEADERS, OptionalHeader) +
+                           FIELD_OFFSET(IMAGE_OPTIONAL_HEADER64, ImageBase);
+            if (ib_rva + sizeof(ULONGLONG) <= Sec->SizeInBytes) {
+                ULONG pg = ib_rva >> PAGE_SHIFT;
+                ULONG off = ib_rva & (PAGE_SIZE - 1);
+                ULONG pfn = ensure_private_reloc_page(l1, view_va + ((ULONG_PTR)pg << PAGE_SHIFT), Sec, pg);
+                if (pfn != 0xFFFFFFFF) {
+                    ULONGLONG new_base = (ULONGLONG)view_va;
+                    if (off + sizeof(ULONGLONG) <= PAGE_SIZE) {
+                        kmap_write_pfn(pfn, off, &new_base, sizeof(new_base), FALSE);
+                    } else {
+                        ULONG first = PAGE_SIZE - off;
+                        kmap_write_pfn(pfn, off, &new_base, first, FALSE);
+                        ULONG pfn2 = ensure_private_reloc_page(l1, view_va + ((ULONG_PTR)(pg + 1) << PAGE_SHIFT), Sec, pg + 1);
+                        if (pfn2 != 0xFFFFFFFF) {
+                            kmap_write_pfn(pfn2, 0, ((const UCHAR *)&new_base) + first, sizeof(new_base) - first, FALSE);
+                        }
+                    }
                 }
             }
-            off += blk->SizeOfBlock;
         }
     }
-    nt->OptionalHeader.ImageBase = target_va;
+
+    if (!Sec->RelocRva || !Sec->RelocSize || Sec->RelocRva >= Sec->SizeInBytes) return;
+
+    ULONG off = 0;
+    while (off + sizeof(IMAGE_BASE_RELOCATION) <= Sec->RelocSize) {
+        IMAGE_BASE_RELOCATION blk;
+        if (!sec_read_bytes(Sec, Sec->RelocRva + off, &blk, sizeof(blk))) break;
+        if (blk.SizeOfBlock < sizeof(IMAGE_BASE_RELOCATION) || off + blk.SizeOfBlock > Sec->RelocSize) break;
+        ULONG cnt = (blk.SizeOfBlock - sizeof(IMAGE_BASE_RELOCATION)) / 2UL;
+        ULONG ent_rva = Sec->RelocRva + off + sizeof(IMAGE_BASE_RELOCATION);
+
+        for (ULONG j = 0; j < cnt; j++) {
+            USHORT ent = 0;
+            if (!sec_read_bytes(Sec, ent_rva + j * 2UL, &ent, sizeof(ent))) break;
+            USHORT type = ent >> 12;
+            USHORT roff = ent & 0x0FFFU;
+            if (type != IMAGE_REL_BASED_DIR64 && type != IMAGE_REL_BASED_HIGHLOW) continue;
+
+            ULONG target_rva = blk.VirtualAddress + roff;
+            ULONG val_sz = (type == IMAGE_REL_BASED_DIR64) ? 8UL : 4UL;
+            if (target_rva + val_sz > Sec->SizeInBytes) continue;
+
+            ULONG pg = target_rva >> PAGE_SHIFT;
+            ULONG poff = target_rva & (PAGE_SIZE - 1);
+            ULONG pfn0 = ensure_private_reloc_page(l1, view_va + ((ULONG_PTR)pg << PAGE_SHIFT), Sec, pg);
+            if (pfn0 == 0xFFFFFFFF) continue;
+
+            if (poff + val_sz <= PAGE_SIZE) {
+                if (type == IMAGE_REL_BASED_DIR64) {
+                    ULONGLONG v = 0;
+                    kmap_read_pfn(pfn0, poff, &v, 8);
+                    v = (ULONGLONG)((LONGLONG)v + delta);
+                    kmap_write_pfn(pfn0, poff, &v, 8, FALSE);
+                } else {
+                    ULONG v = 0;
+                    kmap_read_pfn(pfn0, poff, &v, 4);
+                    v = (ULONG)((LONGLONG)v + delta);
+                    kmap_write_pfn(pfn0, poff, &v, 4, FALSE);
+                }
+            } else {
+                /* Unaligned relocation straddling 4KB page boundary */
+                ULONG pfn1 = ensure_private_reloc_page(l1, view_va + ((ULONG_PTR)(pg + 1) << PAGE_SHIFT), Sec, pg + 1);
+                if (pfn1 == 0xFFFFFFFF) continue;
+                UCHAR buf[8];
+                ULONG first = PAGE_SIZE - poff;
+                kmap_read_pfn(pfn0, poff, buf, first);
+                kmap_read_pfn(pfn1, 0, buf + first, val_sz - first);
+                if (type == IMAGE_REL_BASED_DIR64) {
+                    ULONGLONG v = *(ULONGLONG *)buf;
+                    v = (ULONGLONG)((LONGLONG)v + delta);
+                    *(ULONGLONG *)buf = v;
+                } else {
+                    ULONG v = *(ULONG *)buf;
+                    v = (ULONG)((LONGLONG)v + delta);
+                    *(ULONG *)buf = v;
+                }
+                kmap_write_pfn(pfn0, poff, buf, first, FALSE);
+                kmap_write_pfn(pfn1, 0, buf + first, val_sz - first, FALSE);
+            }
+        }
+        off += blk.SizeOfBlock;
+    }
+}
+
+static ULONG image_page_win32_protect(UCHAR flg, BOOLEAN allow_rdata_cow) {
+    if (flg & IMG_PG_SHARED) {
+        return (flg & IMG_PG_EXEC) ? PAGE_EXECUTE_READWRITE : PAGE_READWRITE;
+    }
+    if (flg & IMG_PG_WRITE) {
+        return (flg & IMG_PG_EXEC) ? PAGE_EXECUTE_WRITECOPY : PAGE_WRITECOPY;
+    }
+    if (flg & IMG_PG_EXEC) {
+        return PAGE_EXECUTE_READ;
+    }
+    /* Legacy 1994 NT 3.5 DLLs (< 4 GB base, e.g. WINSRV.DLL) occasionally mutate C string
+     * literals in-place that Clang places in .rdata. Map those shared RO with COW fallback
+     * (zero extra RAM unless actually written); modern 64-bit PE32+ .rdata stays strict RO. */
+    return allow_rdata_cow ? PAGE_WRITECOPY : PAGE_READONLY;
 }
 
 NTSTATUS
@@ -1786,7 +3060,7 @@ MmMapViewOfSection (
     IN ULONG Protect
     )
 {
-    (VOID)ZeroBits; (VOID)CommitSize; (VOID)InheritDisposition; (VOID)AllocationType;
+    (VOID)CommitSize; (VOID)InheritDisposition;
     PARM64_SECTION Sec = (PARM64_SECTION)SectionToMap;
     if (!Sec || Sec->NumPages == 0 || (Sec->FirstPfn == 0xFFFFFFFF && !Sec->PagePfns)) {
         return STATUS_INVALID_PARAMETER;
@@ -1803,14 +3077,14 @@ MmMapViewOfSection (
     ULONG view_pages = req_view_bytes ? ((req_view_bytes + PAGE_SIZE - 1) >> PAGE_SHIFT) : max_view_pages;
     if (view_pages == 0) view_pages = 1;
     if (view_pages > max_view_pages) view_pages = max_view_pages;
+    SIZE_T view_bytes = (SIZE_T)view_pages << PAGE_SHIFT;
 
     ULONGLONG l1 = get_process_l1_phys(Process);
     ULONG_PTR va = CapturedBase ? ((ULONG_PTR)(*CapturedBase) & ~(ULONG_PTR)(PAGE_SIZE - 1)) : 0;
-    PARM64_MAPPED_VIEW mv = ExAllocatePoolWithTag(NonPagedPool, sizeof(ARM64_MAPPED_VIEW), 'vMmM');
-    if (!mv) {
-        return STATUS_NO_MEMORY;
-    }
-    /* Take a proactive object reference BEFORE acquiring gMmPtLock so we never call OB under spinlock */
+
+    PARM64_MAPPED_VIEW mv = (PARM64_MAPPED_VIEW)ExAllocatePoolWithTag(NonPagedPool, sizeof(ARM64_MAPPED_VIEW), 'vMmM');
+    if (!mv) return STATUS_NO_MEMORY;
+
     NTSTATUS refSt = ObReferenceObjectByPointer(Sec, 0, MmSectionObjectType, KernelMode);
     if (!NT_SUCCESS(refSt)) {
         ExFreePool(mv);
@@ -1819,133 +3093,199 @@ MmMapViewOfSection (
 
     KIRQL OldIrql;
     KeAcquireSpinLock(&gMmPtLock, &OldIrql);
+    PARM64_PROC_MM pmm = proc_mm_get(l1, TRUE);
+    if (!pmm) {
+        KeReleaseSpinLock(&gMmPtLock, OldIrql);
+        ExFreePool(mv);
+        ObDereferenceObject(Sec);
+        return STATUS_NO_MEMORY;
+    }
+
+    BOOLEAN top_down = (BOOLEAN)((AllocationType & MEM_TOP_DOWN) != 0);
 
     if (va != 0) {
-        ULONG_PTR end_va = va + (ULONG_PTR)view_pages * PAGE_SIZE;
-        if (va < 0x00010000ULL || end_va < va || end_va > 0x7FFE0000ULL) {
+        ULONG_PTR end_va = va + view_bytes;
+        if (!is_valid_user_va_range(va, end_va, FALSE) || !vad_range_is_free(pmm, va, end_va)) {
             KeReleaseSpinLock(&gMmPtLock, OldIrql);
             ExFreePool(mv);
             ObDereferenceObject(Sec);
             return STATUS_CONFLICTING_ADDRESSES;
         }
-        for (ULONG p = 0; p < view_pages; p++) {
-            if (pt_lookup_pte(l1, va + (ULONG_PTR)p * PAGE_SIZE) & PT_VALID) {
-                KeReleaseSpinLock(&gMmPtLock, OldIrql);
-                ExFreePool(mv);
-                ObDereferenceObject(Sec);
-                return STATUS_CONFLICTING_ADDRESSES;
-            }
-        }
     } else {
-        if (Sec->IsImage && Sec->PreferredBase >= 0x00010000ULL && Sec->PreferredBase < 0x7FF00000ULL) {
-            BOOLEAN free_ok = TRUE;
-            for (ULONG p = 0; p < view_pages; p++) {
-                if (pt_lookup_pte(l1, Sec->PreferredBase + (ULONG_PTR)p * PAGE_SIZE) & PT_VALID) {
-                    free_ok = FALSE; break;
-                }
+        /* 1. Try PreferredBase (supports BOTH low < 2 GB AND native 64-bit 0x140000000/0x180000000!) */
+        if ((Sec->IsImage || Sec->IsBased) && Sec->PreferredBase != 0) {
+            ULONG_PTR pb = Sec->PreferredBase & ~(ULONG_PTR)(PAGE_SIZE - 1);
+            if (is_valid_user_va_range(pb, pb + view_bytes, FALSE) &&
+                (pb >= MM_ARM64_HIGH_USER_START || (pb + view_bytes) <= MM_ARM64_TEB_BOTTOM) &&
+                vad_range_is_free(pmm, pb, pb + view_bytes)) {
+                va = pb;
             }
-            if (free_ok) va = Sec->PreferredBase;
-        } else if (Sec->IsBased && Sec->PreferredBase >= 0x00010000ULL && Sec->PreferredBase < 0x7FF00000ULL) {
-            BOOLEAN free_ok = TRUE;
-            for (ULONG p = 0; p < view_pages; p++) {
-                if (pt_lookup_pte(l1, Sec->PreferredBase + (ULONG_PTR)p * PAGE_SIZE) & PT_VALID) {
-                    free_ok = FALSE; break;
-                }
-            }
-            if (free_ok) va = Sec->PreferredBase;
         }
+        /* 2. Otherwise search appropriate VA space */
         if (va == 0) {
-            /* Put SEC_BASED shared sections (like CSRSS shared heap) in 0x50000000 so
-             * they never collide with normal DLLs/allocations in client processes! */
-            ULONG_PTR hint = Sec->IsBased ? 0x50000000ULL : 0x20000000ULL;
-            va = find_free_user_va(l1, hint, view_pages);
+            if (Sec->IsBased) {
+                va = vad_find_free_va(pmm, 0x50000000ULL, 0x5E000000ULL, view_bytes, 0x10000ULL, FALSE);
+                if (va == 0) {
+                    va = vad_find_free_va(pmm, 0x0000000200000000ULL, MM_ARM64_HIGH_USER_END,
+                                          view_bytes, 0x10000ULL, FALSE);
+                }
+                if (va != 0 && Sec->PreferredBase == 0) {
+                    Sec->PreferredBase = va;
+                }
+            } else if (ZeroBits != 0) {
+                va = vad_find_free_va(pmm, 0x20000000ULL, MM_ARM64_TEB_BOTTOM, view_bytes, 0x10000ULL, top_down);
+                if (va == 0) {
+                    va = vad_find_free_va(pmm, 0x00020000ULL, MM_ARM64_TEB_BOTTOM, view_bytes, 0x10000ULL, top_down);
+                }
+            } else if (Sec->IsImage && (Sec->PreferredBase >= MM_ARM64_HIGH_USER_START || view_bytes > 64ULL * 1024 * 1024)) {
+                /* Large or native-64-bit PE32+ image: map in 508 GB high user space */
+                va = vad_find_free_va(pmm, 0x0000000180000000ULL, MM_ARM64_HIGH_USER_END,
+                                      view_bytes, 0x10000ULL, top_down);
+            } else if (!top_down && view_bytes <= 16ULL * 1024 * 1024) {
+                /* Small legacy DLL or shared section: try low space first, then high 508 GB space */
+                va = vad_find_free_va(pmm, 0x20000000ULL, 0x4E000000ULL, view_bytes, 0x10000ULL, FALSE);
+                if (va == 0) {
+                    va = vad_find_free_va(pmm, 0x0000000200000000ULL, MM_ARM64_HIGH_USER_END,
+                                          view_bytes, 0x10000ULL, FALSE);
+                }
+            } else {
+                va = vad_find_free_va(pmm, 0x0000000200000000ULL, MM_ARM64_HIGH_USER_END,
+                                      view_bytes, 0x10000ULL, top_down);
+            }
             if (va == 0) {
                 KeReleaseSpinLock(&gMmPtLock, OldIrql);
                 ExFreePool(mv);
                 ObDereferenceObject(Sec);
                 return STATUS_NO_MEMORY;
             }
-            if (Sec->IsBased && Sec->PreferredBase == 0) {
-                Sec->PreferredBase = va;
-            }
         }
     }
 
-    BOOLEAN need_sec_ref = FALSE;
+    BOOLEAN flush_icache = FALSE;
+
     if (Sec->IsImage) {
-        /* ALWAYS allocate a private per-process copy of SEC_IMAGE sections so multiple
-         * processes loading NTDLL/KERNEL32/USER32/GDI32/EXEs never corrupt each other's .data/IAT!
-         * Pages belonging to PE sections with IMAGE_SCN_MEM_SHARED are shared across processes. */
-        ULONG copy_pfn = alloc_phys_pages(Sec->NumPages, 1);
-        if (copy_pfn == 0xFFFFFFFF) {
-            KeReleaseSpinLock(&gMmPtLock, OldIrql);
-            ExFreePool(mv);
-            ObDereferenceObject(Sec);
-            return STATUS_NO_MEMORY;
-        }
-        UCHAR *copy_img = (UCHAR *)pfn_to_kseg0(copy_pfn);
-        RtlMoveMemory(copy_img, pfn_to_kseg0(Sec->FirstPfn), Sec->SizeInBytes);
-        if (va != Sec->PreferredBase) {
-            relocate_pe64_copy(copy_img, va);
-        }
-        ULONGLONG attrs = protect_to_arm64_attrs(PAGE_EXECUTE_READWRITE, TRUE);
-        for (ULONG p = 0; p < Sec->NumPages; p++) {
-            ULONGLONG sw = (p == 0) ? (PT_SW_VIEW_HEAD | PT_SW_PRIVATE) : PT_SW_VIEW_CONT;
-            pt_map_4kb(l1, va + (ULONG_PTR)p * PAGE_SIZE, pfn_to_pa(copy_pfn + p), attrs | sw);
-        }
-        /* Honor IMAGE_SCN_MEM_SHARED PE sections if any (map backing Sec->FirstPfn directly) */
-        {
-            PIMAGE_DOS_HEADER dos = (PIMAGE_DOS_HEADER)copy_img;
-            PIMAGE_NT_HEADERS nt = (PIMAGE_NT_HEADERS)(copy_img + dos->e_lfanew);
-            PIMAGE_SECTION_HEADER sh = IMAGE_FIRST_SECTION(nt);
-            for (USHORT s = 0; s < nt->FileHeader.NumberOfSections; s++) {
-                if (sh[s].Characteristics & IMAGE_SCN_MEM_SHARED) {
-                    ULONG spg = sh[s].VirtualAddress >> PAGE_SHIFT;
-                    ULONG vsz = sh[s].Misc.VirtualSize ? sh[s].Misc.VirtualSize : sh[s].SizeOfRawData;
-                    ULONG epg = (sh[s].VirtualAddress + vsz + PAGE_SIZE - 1) >> PAGE_SHIFT;
-                    if (spg == 0) spg = 1; /* Never overwrite page 0 ownership */
-                    for (ULONG p = spg; p < epg && p < Sec->NumPages; p++) {
-                        pt_map_4kb(l1, va + (ULONG_PTR)p * PAGE_SIZE, pfn_to_pa(Sec->FirstPfn + p), attrs | PT_SW_VIEW_CONT);
-                        need_sec_ref = TRUE;
-                    }
+        /* Record actual mapped/relocated base so NtQuerySection(SectionImageInformation) is always exact! */
+        Sec->LastMappedBase = va;
+
+        /* Map backing PFNs directly:
+         *   - RO .text/.rdata -> shared RX/R across processes (ZERO copies!)
+         *   - Writable .data/IAT -> COW (shared RO until first write, then private!)
+         *   - Sparse .bss (PFN == 0xFFFFFFFF) -> unmapped demand-zero!
+         *   - IMAGE_SCN_MEM_SHARED -> direct shared RW! */
+        ULONG run_start = 0;
+        ULONG run_prot = 0;
+        BOOLEAN allow_rdata_cow = (BOOLEAN)(Sec->PreferredBase < MM_ARM64_HIGH_USER_START);
+        for (ULONG p = 0; p < view_pages; p++) {
+            UCHAR flg = Sec->PageFlags ? Sec->PageFlags[p] : (IMG_PG_READ | IMG_PG_WRITE | IMG_PG_EXEC);
+            ULONG win_prot = image_page_win32_protect(flg, allow_rdata_cow);
+            if (flg & IMG_PG_EXEC) flush_icache = TRUE;
+
+            ULONG pfn = section_get_pfn(Sec, p);
+            if (pfn != 0xFFFFFFFF) {
+                ULONGLONG attrs = protect_to_arm64_attrs(win_prot, TRUE);
+                if (!pt_map_4kb(l1, va + ((ULONG_PTR)p << PAGE_SHIFT), pfn_to_pa(pfn), attrs)) {
+                    BOOLEAN dummy = FALSE;
+                    unmap_and_free_private_range(l1, va, va + ((ULONG_PTR)p << PAGE_SHIFT), &dummy);
+                    KeReleaseSpinLock(&gMmPtLock, OldIrql);
+                    ExFreePool(mv);
+                    ObDereferenceObject(Sec);
+                    return STATUS_NO_MEMORY;
                 }
             }
+
+            if (p == 0) {
+                run_start = 0;
+                run_prot = win_prot;
+            } else if (win_prot != run_prot) {
+                ARM64_VAD iv;
+                RtlZeroMemory(&iv, sizeof(iv));
+                iv.StartVa        = va + ((ULONG_PTR)run_start << PAGE_SHIFT);
+                iv.EndVa          = va + ((ULONG_PTR)p << PAGE_SHIFT);
+                iv.AllocBase      = va;
+                iv.AllocProtect   = PAGE_EXECUTE_WRITECOPY;
+                iv.Protect        = run_prot;
+                iv.State          = MEM_COMMIT;
+                iv.Type           = VAD_TYPE_IMAGE;
+                iv.Section        = Sec;
+                iv.SectionPageOff = run_start;
+                vad_insert(pmm, &iv);
+                run_start = p;
+                run_prot = win_prot;
+            }
         }
-        HalSweepIcacheRange(copy_img, Sec->SizeInBytes);
+        /* Final VAD slice of image */
+        {
+            ARM64_VAD iv;
+            RtlZeroMemory(&iv, sizeof(iv));
+            iv.StartVa        = va + ((ULONG_PTR)run_start << PAGE_SHIFT);
+            iv.EndVa          = va + ((ULONG_PTR)view_pages << PAGE_SHIFT);
+            iv.AllocBase      = va;
+            iv.AllocProtect   = PAGE_EXECUTE_WRITECOPY;
+            iv.Protect        = run_prot;
+            iv.State          = MEM_COMMIT;
+            iv.Type           = VAD_TYPE_IMAGE;
+            iv.Section        = Sec;
+            iv.SectionPageOff = run_start;
+            vad_insert(pmm, &iv);
+        }
+
+        /* Apply base relocations into COW-cloned private pages only if va != PreferredBase */
+        if (va != Sec->PreferredBase) {
+            relocate_mapped_pe64(l1, va, Sec);
+        }
     } else {
-        /* Non-image (shared/LPC/data) section: map the exact shared physical PFNs across processes! */
+        /* Non-image (shared/LPC/file/Skia DIB) section: map exact shared physical PFNs across processes! */
         ULONGLONG attrs = protect_to_arm64_attrs(Protect, TRUE);
+        BOOLEAN inacc = protect_needs_inaccessible_pte(Protect);
+        if (protect_is_executable(Protect)) flush_icache = TRUE;
+
         for (ULONG p = 0; p < view_pages; p++) {
             ULONG pfn = section_get_pfn(Sec, off_pages + p);
-            ULONGLONG sw = (p == 0) ? PT_SW_VIEW_HEAD : PT_SW_VIEW_CONT;
-            pt_map_4kb(l1, va + (ULONG_PTR)p * PAGE_SIZE, pfn_to_pa(pfn), attrs | sw);
+            if (pfn == 0xFFFFFFFF) continue;
+            BOOLEAN ok = inacc
+                         ? pt_set_raw_pte(l1, va + ((ULONG_PTR)p << PAGE_SHIFT), pfn_to_pa(pfn) | PT_SW_BACKED)
+                         : pt_map_4kb(l1, va + ((ULONG_PTR)p << PAGE_SHIFT), pfn_to_pa(pfn), attrs);
+            if (!ok) {
+                BOOLEAN dummy = FALSE;
+                unmap_and_free_private_range(l1, va, va + ((ULONG_PTR)p << PAGE_SHIFT), &dummy);
+                KeReleaseSpinLock(&gMmPtLock, OldIrql);
+                ExFreePool(mv);
+                ObDereferenceObject(Sec);
+                return STATUS_NO_MEMORY;
+            }
         }
-        need_sec_ref = TRUE;
+
+        ARM64_VAD dv;
+        RtlZeroMemory(&dv, sizeof(dv));
+        dv.StartVa        = va;
+        dv.EndVa          = va + view_bytes;
+        dv.AllocBase      = va;
+        dv.AllocProtect   = Protect;
+        dv.Protect        = Protect;
+        dv.State          = MEM_COMMIT;
+        dv.Type           = VAD_TYPE_MAPPED;
+        dv.Section        = Sec;
+        dv.SectionPageOff = off_pages;
+        vad_insert(pmm, &dv);
     }
 
-    /* Pin Sec alive while its PFNs remain mapped in this process (prevents use-after-free
-     * when the caller closes the section handle immediately after NtConnectPort / MapView!) */
-    if (need_sec_ref) {
-        mv->L1Phys  = l1;
-        mv->BaseVa  = va;
-        mv->Section = Sec;
-        mv->Next    = gMappedViewsHead;
-        gMappedViewsHead = mv;
-        mv = NULL;
-    }
+    /* Pin Sec alive for the lifetime of this mapped view */
+    mv->BaseVa  = va;
+    mv->EndVa   = va + view_bytes;
+    mv->Section = Sec;
+    mv->Next    = pmm->Views;
+    pmm->Views  = mv;
+
     KeReleaseSpinLock(&gMmPtLock, OldIrql);
-    if (mv) {
-        ExFreePool(mv);
-        ObDereferenceObject(Sec);
-    }
-
+    if (flush_icache) HalSweepIcache();
     KeFlushCurrentTb();
+
     if (CapturedBase) *CapturedBase = (PVOID)va;
     if (SectionOffset && !Sec->IsImage) {
         SectionOffset->LowPart = off_bytes;
         SectionOffset->HighPart = 0;
     }
-    if (CapturedViewSize) *CapturedViewSize = view_pages * PAGE_SIZE;
+    if (CapturedViewSize) *CapturedViewSize = (ULONG)view_bytes;
     return STATUS_SUCCESS;
 }
 
@@ -2017,56 +3357,52 @@ NtMapViewOfSection (
 
 NTSTATUS MmUnmapViewOfSection(IN PEPROCESS Process, IN PVOID BaseAddress) {
     ULONG_PTR va = (ULONG_PTR)BaseAddress & ~(ULONG_PTR)(PAGE_SIZE - 1);
-    if (!Process || va < 0x00010000ULL || va >= 0x7FFE0000ULL) return STATUS_NOT_MAPPED_VIEW;
+    if (!Process || !is_valid_user_va_range(va, va + PAGE_SIZE, FALSE)) return STATUS_NOT_MAPPED_VIEW;
+
     ULONGLONG l1 = get_process_l1_phys(Process);
     KIRQL OldIrql;
     KeAcquireSpinLock(&gMmPtLock, &OldIrql);
-    ULONGLONG pte = pt_lookup_pte(l1, va);
-    if (!(pte & PT_VALID) || !(pte & (PT_SW_VIEW_HEAD | PT_SW_VIEW_CONT))) {
+    PARM64_PROC_MM pmm = proc_mm_get(l1, FALSE);
+    if (!pmm) {
         KeReleaseSpinLock(&gMmPtLock, OldIrql);
         return STATUS_NOT_MAPPED_VIEW;
     }
-    /* Support unmapping via any address inside the view by walking back to HEAD */
-    while ((pte & PT_SW_VIEW_CONT) && va > 0x00010000ULL) {
-        ULONG_PTR prev = va - PAGE_SIZE;
-        ULONGLONG ppte = pt_lookup_pte(l1, prev);
-        if (!(ppte & PT_VALID) || !(ppte & (PT_SW_VIEW_HEAD | PT_SW_VIEW_CONT))) break;
-        va = prev;
-        pte = ppte;
-        if (pte & PT_SW_VIEW_HEAD) break;
-    }
-    if (!(pte & PT_SW_VIEW_HEAD)) {
+
+    LONG idx = vad_find_index(pmm, va);
+    if (idx < 0 || (pmm->Vads[idx].Type != VAD_TYPE_MAPPED &&
+                    pmm->Vads[idx].Type != VAD_TYPE_IMAGE &&
+                    pmm->Vads[idx].Type != VAD_TYPE_PHYS)) {
         KeReleaseSpinLock(&gMmPtLock, OldIrql);
         return STATUS_NOT_MAPPED_VIEW;
     }
-    ULONG p = 0;
-    while (va + (ULONG_PTR)p * PAGE_SIZE < 0x7FFE0000ULL) {
-        ULONG_PTR pva = va + (ULONG_PTR)p * PAGE_SIZE;
-        ULONGLONG cur = pt_lookup_pte(l1, pva);
-        if (!(cur & PT_VALID)) break;
-        if (p == 0 && !(cur & PT_SW_VIEW_HEAD)) break;
-        if (p > 0 && !(cur & PT_SW_VIEW_CONT)) break;
-        ULONGLONG pa = cur & 0x0000FFFFFFFFF000ULL;
-        pt_unmap_4kb(l1, pva);
-        if ((cur & PT_SW_PRIVATE) && pa >= gRamBase && pa != gSharedDataPhys) {
-            free_phys_pages(pa_to_pfn(pa));
-        }
-        p++;
+
+    ULONG_PTR alloc_base = pmm->Vads[idx].AllocBase;
+    ULONG_PTR view_end = pmm->Vads[idx].EndVa;
+    /* Find full span sharing alloc_base */
+    ULONG scan = vad_lower_bound(pmm, alloc_base);
+    while (scan < pmm->VadCount && pmm->Vads[scan].AllocBase == alloc_base) {
+        view_end = pmm->Vads[scan].EndVa;
+        scan++;
     }
-    /* Detach matching section reference and dereference after dropping gMmPtLock */
+
+    BOOLEAN tlb_dirty = FALSE;
+    unmap_and_free_private_range(l1, alloc_base, view_end, &tlb_dirty);
+    vad_remove_range(pmm, alloc_base, view_end);
+
+    /* Unlink pinned view section reference */
     PARM64_MAPPED_VIEW unlinked = NULL;
-    PARM64_MAPPED_VIEW *pp = &gMappedViewsHead;
+    PARM64_MAPPED_VIEW *pp = &pmm->Views;
     while (*pp) {
-        PARM64_MAPPED_VIEW cur = *pp;
-        if (cur->L1Phys == l1 && cur->BaseVa == va) {
-            *pp = cur->Next;
-            unlinked = cur;
+        if ((*pp)->BaseVa == alloc_base) {
+            unlinked = *pp;
+            *pp = unlinked->Next;
             break;
         }
-        pp = &cur->Next;
+        pp = &(*pp)->Next;
     }
     KeReleaseSpinLock(&gMmPtLock, OldIrql);
-    KeFlushCurrentTb();
+    if (tlb_dirty) KeFlushCurrentTb();
+
     if (unlinked) {
         PARM64_SECTION sec = unlinked->Section;
         ExFreePool(unlinked);
@@ -2139,19 +3475,110 @@ NTSTATUS MmUnmapViewInSystemSpace(IN PVOID MappedBase) { (VOID)MappedBase; retur
 NTSTATUS NtExtendSection(IN HANDLE SectionHandle, IN OUT PLARGE_INTEGER NewSectionSize) { (VOID)SectionHandle; (VOID)NewSectionSize; return STATUS_SUCCESS; }
 
 /* ============================================================================
- * Page Fault, Physical / I/O Mapping, MDL, and Misc MM Exports
+ * Page Fault Handler: Demand-Zero, Copy-On-Write, One-Shot PAGE_GUARD & Stack Growth
  * ============================================================================ */
 
+NTSTATUS MmArm64GetLastFaultStatus(VOID) {
+    return gLastFaultStatus;
+}
+
 BOOLEAN MmArm64AccessFault(IN BOOLEAN StoreInstruction, IN PVOID VirtualAddress, IN KPROCESSOR_MODE PreviousMode) {
-    (VOID)StoreInstruction; (VOID)VirtualAddress; (VOID)PreviousMode;
+    (VOID)PreviousMode;
     MmPageFaultCount++;
+    gLastFaultStatus = STATUS_ACCESS_VIOLATION;
+
+    ULONG_PTR page_va = (ULONG_PTR)VirtualAddress & ~(ULONG_PTR)(PAGE_SIZE - 1);
+    if (!is_valid_user_va_range(page_va, page_va + PAGE_SIZE, FALSE)) {
+        return FALSE;
+    }
+
+    PEPROCESS Proc = PsGetCurrentProcess();
+    ULONGLONG l1 = get_process_l1_phys(Proc);
+
+    KIRQL OldIrql;
+    KeAcquireSpinLock(&gMmPtLock, &OldIrql);
+    PARM64_PROC_MM pmm = proc_mm_get(l1, FALSE);
+    if (!pmm) {
+        KeReleaseSpinLock(&gMmPtLock, OldIrql);
+        return FALSE;
+    }
+
+    BOOLEAN was_guard = FALSE;
+    if (mm_materialize_page_locked(l1, pmm, page_va, StoreInstruction, &was_guard)) {
+        KeReleaseSpinLock(&gMmPtLock, OldIrql);
+        return TRUE;
+    }
+
+    if (was_guard) {
+        /* One-shot PAGE_GUARD handling: clear PAGE_GUARD on this single page & make it accessible */
+        LONG idx = vad_find_index(pmm, page_va);
+        if (idx >= 0) {
+            ULONG_PTR alloc_base = pmm->Vads[idx].AllocBase;
+            ULONG cleared_prot = pmm->Vads[idx].Protect & ~PAGE_GUARD;
+            if (vad_split_at(pmm, page_va) && vad_split_at(pmm, page_va + PAGE_SIZE)) {
+                LONG pidx = vad_find_index(pmm, page_va);
+                if (pidx >= 0) {
+                    pmm->Vads[pidx].Protect = cleared_prot;
+                    /* Materialize the page immediately so the next access succeeds */
+                    mm_materialize_page_locked(l1, pmm, page_va, StoreInstruction, NULL);
+                    vad_coalesce_from(pmm, (ULONG)pidx);
+                }
+            }
+
+            /* Check if this guard page belongs to the current thread's stack -> transparent stack growth! */
+            PKTHREAD Thread = KeGetCurrentThread();
+            PTEB Teb = Thread ? (PTEB)Thread->Teb : NULL;
+            if (Teb != NULL) {
+                ULONGLONG teb_pte = pt_lookup_pte(l1, (ULONG_PTR)Teb & ~(ULONG_PTR)(PAGE_SIZE - 1));
+                if (teb_pte & PT_VALID) {
+                    ULONG teb_pfn = pa_to_pfn(teb_pte & PT_PA_MASK);
+                    NT_TIB tib;
+                    kmap_read_pfn(teb_pfn, 0, &tib, sizeof(tib));
+                    ULONG_PTR stack_base  = (ULONG_PTR)tib.StackBase;
+                    ULONG_PTR stack_limit = (ULONG_PTR)tib.StackLimit;
+                    if (stack_base != 0 && page_va < stack_base && page_va >= alloc_base &&
+                        (stack_base - page_va) <= (64ULL * 1024 * 1024) &&
+                        (page_va < stack_limit || page_va == stack_limit - PAGE_SIZE)) {
+                        /* Update TEB->NtTib.StackLimit and advance guard page down by 1 page if reserve allows */
+                        tib.StackLimit = (PVOID)page_va;
+                        kmap_write_pfn(teb_pfn, FIELD_OFFSET(NT_TIB, StackLimit),
+                                       &tib.StackLimit, sizeof(tib.StackLimit), FALSE);
+
+                        ULONG_PTR next_guard = page_va - PAGE_SIZE;
+                        if (next_guard >= alloc_base + PAGE_SIZE) {
+                            LONG gidx = vad_find_index(pmm, next_guard);
+                            if (gidx >= 0 && pmm->Vads[gidx].AllocBase == alloc_base &&
+                                pmm->Vads[gidx].State == MEM_RESERVE) {
+                                if (vad_split_at(pmm, next_guard) && vad_split_at(pmm, next_guard + PAGE_SIZE)) {
+                                    LONG ng = vad_find_index(pmm, next_guard);
+                                    if (ng >= 0) {
+                                        pmm->Vads[ng].State   = MEM_COMMIT;
+                                        pmm->Vads[ng].Protect = PAGE_READWRITE | PAGE_GUARD;
+                                    }
+                                }
+                            }
+                        }
+                        KeReleaseSpinLock(&gMmPtLock, OldIrql);
+                        return TRUE;
+                    }
+                }
+            }
+        }
+        gLastFaultStatus = STATUS_GUARD_PAGE_VIOLATION;
+    }
+
+    KeReleaseSpinLock(&gMmPtLock, OldIrql);
     return FALSE;
 }
 
 NTSTATUS MmAccessFault(IN BOOLEAN StoreInstruction, IN PVOID VirtualAddress, IN KPROCESSOR_MODE PreviousMode) {
     return MmArm64AccessFault(StoreInstruction, VirtualAddress, PreviousMode)
-           ? STATUS_SUCCESS : STATUS_ACCESS_VIOLATION;
+           ? STATUS_SUCCESS : gLastFaultStatus;
 }
+
+/* ============================================================================
+ * Physical / I/O Mapping, MDL, Cross-Process Copy, and Misc MM Exports
+ * ============================================================================ */
 
 static ULONGLONG mm_arm64_max_pa(VOID) {
     ULONGLONG tcr = 0;
@@ -2198,7 +3625,7 @@ PHYSICAL_ADDRESS MmGetPhysicalAddress(IN PVOID BaseAddress) {
         pa.QuadPart = (LONGLONG)(gRamBase + (va - 0x80000000ULL));
     } else {
         ULONGLONG pte = pt_lookup_pte(get_process_l1_phys(PsGetCurrentProcess()), va);
-        pa.QuadPart = (pte & PT_VALID) ? (LONGLONG)((pte & 0x0000FFFFFFFFF000ULL) | (va & 0xFFF)) : 0;
+        pa.QuadPart = (pte & PT_VALID) ? (LONGLONG)((pte & PT_PA_MASK) | (va & 0xFFF)) : 0;
     }
     return pa;
 }
@@ -2335,6 +3762,7 @@ PMDL MmCreateMdl(IN PMDL MemoryDescriptorList OPTIONAL, IN PVOID Base, IN ULONG 
     mdl->ByteCount = Length;
     return mdl;
 }
+
 /* Map a contiguous physical I/O / framebuffer range into a user process's EL0 address space.
  * Does NOT set PT_SW_PRIVATE so physical device/framebuffer memory is never freed on unmap/exit! */
 NTSTATUS MmArm64MapPhysicalIntoProcess(
@@ -2349,26 +3777,28 @@ NTSTATUS MmArm64MapPhysicalIntoProcess(
     ULONGLONG pa_aligned = PhysBase & ~0xFFFULL;
     ULONG off = (ULONG)(PhysBase & 0xFFFULL);
     ULONG pages = (Length + off + PAGE_SIZE - 1) >> PAGE_SHIFT;
+    SIZE_T view_bytes = (SIZE_T)pages << PAGE_SHIFT;
     ULONGLONG l1 = get_process_l1_phys(Process);
 
     KIRQL OldIrql;
     KeAcquireSpinLock(&gMmPtLock, &OldIrql);
+    PARM64_PROC_MM pmm = proc_mm_get(l1, TRUE);
+    if (!pmm) {
+        KeReleaseSpinLock(&gMmPtLock, OldIrql);
+        return STATUS_NO_MEMORY;
+    }
 
     ULONG_PTR va = ((ULONG_PTR)(*VirtualAddress)) & ~(ULONG_PTR)(PAGE_SIZE - 1);
     if (va != 0) {
-        ULONG_PTR end_va = va + (ULONG_PTR)pages * PAGE_SIZE;
-        if (va < 0x00010000ULL || end_va < va || end_va > 0x7FFE0000ULL) {
+        if (!is_valid_user_va_range(va, va + view_bytes, FALSE) || !vad_range_is_free(pmm, va, va + view_bytes)) {
             KeReleaseSpinLock(&gMmPtLock, OldIrql);
             return STATUS_CONFLICTING_ADDRESSES;
         }
-        for (ULONG p = 0; p < pages; p++) {
-            if (pt_lookup_pte(l1, va + (ULONG_PTR)p * PAGE_SIZE) & PT_VALID) {
-                KeReleaseSpinLock(&gMmPtLock, OldIrql);
-                return STATUS_CONFLICTING_ADDRESSES;
-            }
-        }
     } else {
-        va = find_free_user_va(l1, 0x60000000ULL, pages);
+        va = vad_find_free_va(pmm, 0x60000000ULL, MM_ARM64_TEB_BOTTOM, view_bytes, 0x10000ULL, FALSE);
+        if (va == 0) {
+            va = vad_find_free_va(pmm, 0x0000000200000000ULL, MM_ARM64_HIGH_USER_END, view_bytes, 0x10000ULL, FALSE);
+        }
         if (va == 0) {
             KeReleaseSpinLock(&gMmPtLock, OldIrql);
             return STATUS_NO_MEMORY;
@@ -2378,16 +3808,27 @@ NTSTATUS MmArm64MapPhysicalIntoProcess(
     ULONGLONG attrs = (NonCacheable ? (PT_ATTR_NC | PT_SH_INNER) : PT_ATTR_DEVICE) |
                       PT_AP_EL0_RW | PT_PXN | PT_UXN;
     for (ULONG p = 0; p < pages; p++) {
-        ULONGLONG sw = (p == 0) ? PT_SW_VIEW_HEAD : PT_SW_VIEW_CONT;
-        if (!pt_map_4kb(l1, va + (ULONG_PTR)p * PAGE_SIZE, pa_aligned + ((ULONGLONG)p << PAGE_SHIFT), attrs | sw)) {
+        if (!pt_map_4kb(l1, va + ((ULONG_PTR)p << PAGE_SHIFT), pa_aligned + ((ULONGLONG)p << PAGE_SHIFT), attrs)) {
             for (ULONG k = 0; k < p; k++) {
-                pt_unmap_4kb(l1, va + (ULONG_PTR)k * PAGE_SIZE);
+                pt_unmap_4kb(l1, va + ((ULONG_PTR)k << PAGE_SHIFT));
             }
             KeReleaseSpinLock(&gMmPtLock, OldIrql);
             KeFlushCurrentTb();
             return STATUS_NO_MEMORY;
         }
     }
+
+    ARM64_VAD pv;
+    RtlZeroMemory(&pv, sizeof(pv));
+    pv.StartVa      = va;
+    pv.EndVa        = va + view_bytes;
+    pv.AllocBase    = va;
+    pv.AllocProtect = PAGE_READWRITE | PAGE_NOCACHE;
+    pv.Protect      = PAGE_READWRITE | PAGE_NOCACHE;
+    pv.State        = MEM_COMMIT;
+    pv.Type         = VAD_TYPE_PHYS;
+    vad_insert(pmm, &pv);
+
     KeReleaseSpinLock(&gMmPtLock, OldIrql);
     KeFlushCurrentTb();
     *VirtualAddress = (PVOID)(va + off);
@@ -2406,8 +3847,8 @@ NTSTATUS MmCopyVirtualMemory(IN PEPROCESS FromProcess, IN PVOID FromAddress, IN 
     ULONG_PTR src_va = (ULONG_PTR)FromAddress;
     ULONG_PTR dst_va = (ULONG_PTR)ToAddress;
     if (PreviousMode == UserMode) {
-        if (src_va < 0x00010000ULL || src_va + BufferSize < src_va || src_va + BufferSize > (ULONG_PTR)MM_USER_PROBE_ADDRESS ||
-            dst_va < 0x00010000ULL || dst_va + BufferSize < dst_va || dst_va + BufferSize > 0x7FFE0000ULL) {
+        if (!is_valid_user_va_range(src_va, src_va + BufferSize, TRUE) ||
+            !is_valid_user_va_range(dst_va, dst_va + BufferSize, FALSE)) {
             return STATUS_ACCESS_VIOLATION;
         }
     }
@@ -2419,14 +3860,32 @@ NTSTATUS MmCopyVirtualMemory(IN PEPROCESS FromProcess, IN PVOID FromAddress, IN 
     while (copied < BufferSize) {
         ULONG_PTR sva = src_va + copied;
         ULONG_PTR dva = dst_va + copied;
+        ULONG_PTR spage = sva & ~(ULONG_PTR)(PAGE_SIZE - 1);
+        ULONG_PTR dpage = dva & ~(ULONG_PTR)(PAGE_SIZE - 1);
         ULONG s_off = (ULONG)(sva & (PAGE_SIZE - 1));
         ULONG d_off = (ULONG)(dva & (PAGE_SIZE - 1));
         ULONG chunk = BufferSize - copied;
         if (chunk > PAGE_SIZE - s_off) chunk = PAGE_SIZE - s_off;
         if (chunk > PAGE_SIZE - d_off) chunk = PAGE_SIZE - d_off;
 
-        ULONGLONG spte = pt_lookup_pte(src_l1, sva);
-        ULONGLONG dpte = pt_lookup_pte(dst_l1, dva);
+        KIRQL OldIrql;
+        KeAcquireSpinLock(&gMmPtLock, &OldIrql);
+        ULONGLONG spte = pt_lookup_pte(src_l1, spage);
+        if (!(spte & PT_VALID)) {
+            PARM64_PROC_MM spmm = proc_mm_get(src_l1, FALSE);
+            if (spmm && mm_materialize_page_locked(src_l1, spmm, spage, FALSE, NULL)) {
+                spte = pt_lookup_pte(src_l1, spage);
+            }
+        }
+        ULONGLONG dpte = pt_lookup_pte(dst_l1, dpage);
+        if (!(dpte & PT_VALID) || (dpte & PT_AP_EL1_RO)) {
+            PARM64_PROC_MM dpmm = proc_mm_get(dst_l1, FALSE);
+            if (dpmm && mm_materialize_page_locked(dst_l1, dpmm, dpage, TRUE, NULL)) {
+                dpte = pt_lookup_pte(dst_l1, dpage);
+            }
+        }
+        KeReleaseSpinLock(&gMmPtLock, OldIrql);
+
         if (!(spte & PT_VALID) || !(dpte & PT_VALID)) {
             if (NumberOfBytesCopied) *NumberOfBytesCopied = copied;
             return STATUS_PARTIAL_COPY;
@@ -2435,21 +3894,20 @@ NTSTATUS MmCopyVirtualMemory(IN PEPROCESS FromProcess, IN PVOID FromAddress, IN 
             if (NumberOfBytesCopied) *NumberOfBytesCopied = copied;
             return STATUS_PARTIAL_COPY;
         }
-        ULONGLONG spa = spte & 0x0000FFFFFFFFF000ULL;
-        ULONGLONG dpa = dpte & 0x0000FFFFFFFFF000ULL;
+        ULONGLONG spa = spte & PT_PA_MASK;
+        ULONGLONG dpa = dpte & PT_PA_MASK;
         if (spa < gRamBase || dpa < gRamBase) {
             if (NumberOfBytesCopied) *NumberOfBytesCopied = copied;
             return STATUS_PARTIAL_COPY;
         }
-        PUCHAR sp = (PUCHAR)pfn_to_kseg0(pa_to_pfn(spa)) + s_off;
-        PUCHAR dp = (PUCHAR)pfn_to_kseg0(pa_to_pfn(dpa)) + d_off;
-        RtlMoveMemory(dp, sp, chunk);
+        kmap_copy_slice(pa_to_pfn(dpa), d_off, pa_to_pfn(spa), s_off, chunk);
         copied += chunk;
     }
 
     if (NumberOfBytesCopied) *NumberOfBytesCopied = copied;
     return STATUS_SUCCESS;
 }
+
 NTSTATUS MmQueryWorkingSetInformation(OUT PULONG PeakWorkingSetSize, OUT PULONG WorkingSetSize, OUT PULONG MinimumWorkingSetSize, OUT PULONG MaximumWorkingSetSize, OUT PULONG HardEnforcement) {
     if (PeakWorkingSetSize) *PeakWorkingSetSize = 64 * PAGE_SIZE;
     if (WorkingSetSize) *WorkingSetSize = 32 * PAGE_SIZE;
@@ -2464,7 +3922,8 @@ BOOLEAN MmIsNonPagedSystemAddressValid(IN PVOID VirtualAddress) { return MmIsAdd
 PVOID MmDbgReadCheck(IN PVOID VirtualAddress) { return MmIsAddressValid(VirtualAddress) ? VirtualAddress : NULL; }
 PVOID MmDbgWriteCheck(IN PVOID VirtualAddress) { return VirtualAddress; }
 PVOID MmDbgTranslatePhysicalAddress(IN PHYSICAL_ADDRESS PhysicalAddress) {
-    if ((ULONGLONG)PhysicalAddress.QuadPart >= gRamBase) {
+    if ((ULONGLONG)PhysicalAddress.QuadPart >= gRamBase &&
+        (ULONGLONG)PhysicalAddress.QuadPart < gRamBase + ((ULONGLONG)KSEG0_MAX_PAGES << PAGE_SHIFT)) {
         return pfn_to_kseg0(pa_to_pfn((ULONGLONG)PhysicalAddress.QuadPart));
     }
     return NULL;

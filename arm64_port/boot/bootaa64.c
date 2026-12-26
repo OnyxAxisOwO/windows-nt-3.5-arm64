@@ -48,6 +48,12 @@ static UINT64 gRamBase = 0x40000000ULL;
 static UINT64 gRamSize = 0;
 static UINT64 gMaxKsegPhys = 0x5DFFFFFFULL;
 
+/* Maximum physical RAM handed to NTOSKRNL (4 GB = 1,048,576 4KB pages).
+ * First 512 MB stays directly mapped in KSEG0 (0x80000000..0x9FFFFFFF) for
+ * 32-bit-safe kernel structures/pool/page tables; remaining RAM up to 4 GB
+ * is managed by mm_arm64.c for user pages, sections, and high-memory kmap! */
+#define MAX_NT_PHYS_RAM 0x100000000ULL
+
 #define PA_TO_KSEG0(pa) ((ULONG_PTR)(0x80000000ULL + ((UINT64)(pa) - gRamBase)))
 #define KSEG0_TO_PA(va) (gRamBase + ((UINT64)(va) - 0x80000000ULL))
 
@@ -670,6 +676,9 @@ EFI_STATUS EfiMain(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable) {
             if (lo < hi) {
                 gRamBase = lo & ~0x1FFFFFULL;
                 gRamSize = hi - gRamBase;
+                if (gRamSize > MAX_NT_PHYS_RAM) {
+                    gRamSize = MAX_NT_PHYS_RAM;
+                }
                 UINT64 max_k = gRamBase + 0x1DFFFFFFULL;
                 if (hi - 1 < max_k) max_k = hi - 1;
                 gMaxKsegPhys = max_k;
@@ -1001,7 +1010,7 @@ EFI_STATUS EfiMain(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable) {
      *     (Must allocate BEFORE calling GetMemoryMap/ExitBootServices!) */
     UINTN mmap_buf_sz = 64 * 1024;
     UINT8 *mmap_buf = (UINT8 *)heap_alloc(mmap_buf_sz, NULL);
-    #define MAX_NT_MDS 256
+    #define MAX_NT_MDS 512
     UINT64 md_array_va = 0;
     PMEMORY_ALLOCATION_DESCRIPTOR md_array =
         (PMEMORY_ALLOCATION_DESCRIPTOR)heap_alloc(sizeof(MEMORY_ALLOCATION_DESCRIPTOR) * MAX_NT_MDS, &md_array_va);
@@ -1047,11 +1056,11 @@ EFI_STATUS EfiMain(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable) {
             for (UINTN i = 0; i < count && md_idx < MAX_NT_MDS; i++) {
                 EFI_MEMORY_DESCRIPTOR *d = (EFI_MEMORY_DESCRIPTOR *)(mmap_buf + i * desc_sz);
                 if (d->PhysicalStart < gRamBase) continue;
-                if (d->PhysicalStart >= gRamBase + 0x20000000ULL) continue;
+                if (d->PhysicalStart >= gRamBase + MAX_NT_PHYS_RAM) continue;
                 UINT64 base_pg = (d->PhysicalStart - gRamBase) >> PAGE_SHIFT;
                 UINT64 pg_cnt  = d->NumberOfPages;
-                if (base_pg + pg_cnt > (0x20000000ULL >> PAGE_SHIFT)) {
-                    pg_cnt = (0x20000000ULL >> PAGE_SHIFT) - base_pg;
+                if (base_pg + pg_cnt > (MAX_NT_PHYS_RAM >> PAGE_SHIFT)) {
+                    pg_cnt = (MAX_NT_PHYS_RAM >> PAGE_SHIFT) - base_pg;
                 }
                 if (pg_cnt == 0) continue;
                 TYPE_OF_MEMORY nt_type = LoaderFirmwarePermanent;

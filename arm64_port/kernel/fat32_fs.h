@@ -25,6 +25,7 @@ NTSTATUS Arm64Fat32SetInfo(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp);
 NTSTATUS Arm64Fat32QueryVolInfo(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp);
 NTSTATUS Arm64Fat32DirControl(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp);
 NTSTATUS Arm64Fat32FlushBuffers(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp);
+NTSTATUS Arm64Fat32LockControl(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp);
 
 /* Direct section-mapping helpers for mm_arm64.c (NtCreateSection / writable section writeback). */
 BOOLEAN  Arm64Fat32GetFileSizeByFileObject(IN PFILE_OBJECT FileObject, OUT PULONG OutSize);

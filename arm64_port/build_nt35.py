@@ -331,6 +331,9 @@ def build_disk(legacy=False):
         stage_dir_bins(rt_dir, required_rt)
         stage_dir_bins(gdi_dir, required_gdi)
         stage_dir_bins(usr_dir, required_usr)
+        for opt_dir in (os.path.join(BUILD, "win32_net"), os.path.join(BUILD, "win32_compat")):
+            if os.path.isdir(opt_dir):
+                stage_dir_bins(opt_dir, [])
 
         for fn in nls_files:
             p = os.path.join(nls_dir, fn)

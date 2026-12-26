@@ -51,7 +51,9 @@ LAUNCH_SLOT_SIZE = 4096
 
 DEFAULT_CHROMIUM_FLAGS = (
     "--single-process --no-sandbox --disable-gpu --disable-gpu-compositing "
-    "--no-zygote --disable-features=RemoveRedirectionBitmap"
+    "--disable-software-rasterizer --disable-accelerated-2d-canvas "
+    "--use-gl=disabled --no-zygote "
+    "--disable-features=RemoveRedirectionBitmap,CalculateNativeWinOcclusion"
 )
 
 LAUNCHER_C = r'''
@@ -70,7 +72,7 @@ static HANDLE g_pipe_rd = NULL;
 static DWORD WINAPI pipe_drain_thread(LPVOID param)
 {
     (void)param;
-    char buf[512];
+    char buf[240];
     DWORD got = 0;
     while (g_pipe_rd && ReadFile(g_pipe_rd, buf, sizeof(buf) - 1, &got, NULL) && got > 0) {
         buf[got] = 0;
@@ -735,7 +737,8 @@ def main():
     ap.add_argument("--disk-mb", type=int, default=1024, help="Test disk image size in MB (default 1024)")
     ap.add_argument("--timeout", type=float, default=90.0, help="Launch + load timeout in seconds (default 90)")
     ap.add_argument("--https-settle", type=float, default=18.0, help="Seconds to wait for outbound HTTPS page load (default 18)")
-    ap.add_argument("--https-urls", nargs="+", default=["https://example.com/", "https://news.ycombinator.com/"],
+    ap.add_argument("--https-urls", nargs="+",
+                    default=["https://example.com/", "https://news.ycombinator.com/", "https://en.wikipedia.org/wiki/Windows_NT_3.5"],
                     help="Outbound modern HTTPS URLs to render and capture")
     ap.add_argument("--skip-local", action="store_true", help="Skip Test A (local 10.0.2.2 HTML5/V8/Canvas/fetch suite)")
     ap.add_argument("--skip-https", action="store_true", help="Skip Test B (real outbound HTTPS websites)")

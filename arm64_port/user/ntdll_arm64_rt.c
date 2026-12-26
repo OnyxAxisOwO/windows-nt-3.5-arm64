@@ -300,8 +300,16 @@ NTSTATUS RtlRemoteCall(
  * ============================================================================ */
 
 static VOID RtlpSpinAcquire(volatile LONG *Lock) {
+    ULONG spins = 0;
     while (__atomic_exchange_n(Lock, 1, __ATOMIC_ACQUIRE) != 0) {
-        __asm__ volatile("yield");
+        if (++spins <= 4) {
+            __asm__ volatile("yield" ::: "memory");
+        } else {
+            LARGE_INTEGER delay;
+            delay.QuadPart = -10000LL;
+            NtDelayExecution(FALSE, &delay);
+            spins = 0;
+        }
     }
 }
 

@@ -37,8 +37,16 @@ static volatile ULONGLONG g_rng_s1 = 0;
 static volatile LONG      g_rng_lock = 0;
 
 static void adv_rng_fallback(BYTE *dst, ULONG len) {
+    ULONG spins = 0;
     while (__atomic_exchange_n(&g_rng_lock, 1, __ATOMIC_ACQUIRE) != 0) {
-        __asm__ volatile("yield" ::: "memory");
+        if (++spins <= 4) {
+            __asm__ volatile("yield" ::: "memory");
+        } else {
+            LARGE_INTEGER delay;
+            delay.QuadPart = -10000LL;
+            NtDelayExecution(FALSE, &delay);
+            spins = 0;
+        }
     }
     LARGE_INTEGER qpc, sys;
     qpc.QuadPart = 0; sys.QuadPart = 0;

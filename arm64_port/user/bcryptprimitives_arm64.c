@@ -19,7 +19,15 @@ static HANDLE get_rng_handle(void) {
     HANDLE h = gRngHandle;
     if (h != NULL && h != INVALID_HANDLE_VALUE) return h;
 
-    while (__atomic_exchange_n(&gRngLock, 1, __ATOMIC_ACQUIRE) != 0) {}
+    ULONG spins = 0;
+    while (__atomic_exchange_n(&gRngLock, 1, __ATOMIC_ACQUIRE) != 0) {
+        if (++spins <= 4) {
+            __asm__ volatile("yield" ::: "memory");
+        } else {
+            Sleep(1);
+            spins = 0;
+        }
+    }
     if (gRngHandle == NULL) {
         HANDLE opened = CreateFileW(
             L"\\\\.\\Arm64Rng",

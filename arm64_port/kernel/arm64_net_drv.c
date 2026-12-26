@@ -2199,6 +2199,8 @@ static VOID NetRefreshInfoSnapshot(VOID) {
 
 static VOID Arm64NetWorkerThread(IN PVOID Context) {
     (VOID)Context;
+    /* Keep lwIP/VirtIO-Net above normal/high Chromium user threads (8..10) so sockets never starve on UP. */
+    KeSetPriorityThread(KeGetCurrentThread(), 13);
     lwip_init();
 
     if (Arm64VirtioNetIsReady()) {

@@ -102,8 +102,17 @@ extern ULONG BaseBuildNumber;
 extern PWSTR BaseCSDVersion;
 
 static void k32_spin_lock(volatile LONG *lock) {
+    ULONG spins = 0;
     while (__atomic_exchange_n(lock, 1, __ATOMIC_ACQUIRE) != 0) {
-        __asm__ volatile("yield" ::: "memory");
+        if (++spins <= 4) {
+            __asm__ volatile("yield" ::: "memory");
+        } else {
+            /* Block for 1 ms so lower-priority lock holders can run on UP (prevents priority-inversion livelock). */
+            LARGE_INTEGER delay;
+            delay.QuadPart = -10000LL;
+            NtDelayExecution(FALSE, &delay);
+            spins = 0;
+        }
     }
 }
 
@@ -621,7 +630,6 @@ VOID WINAPI AcquireSRWLockShared(PK32_SRWLOCK SRWLock) {
 
 static void k32_srw_wake(PK32_SRWLOCK SRWLock) {
     K32_WAIT_BUCKET *b = k32_bucket_for(SRWLock);
-    HANDLE wakeEvents[32];
     ULONG wakeCnt = 0;
     BOOLEAN wokeExcl = FALSE;
 
@@ -635,18 +643,20 @@ static void k32_srw_wake(PK32_SRWLOCK SRWLock) {
                 /* Exclusive waiter: wake one if nothing woken yet */
                 if (wakeCnt == 0) {
                     k32_waiter_unlink(b, w);
+                    NtSetEvent(w->Event, NULL);
                     __atomic_store_n(&w->Signaled, 1, __ATOMIC_RELEASE);
-                    wakeEvents[wakeCnt++] = w->Event;
+                    wakeCnt++;
                     wokeExcl = TRUE;
                 } else {
                     remaining = TRUE;
                 }
             } else {
-                /* Shared waiter: wake batch if we didn't wake an exclusive waiter */
-                if (!wokeExcl && wakeCnt < 32) {
+                /* Shared waiter: wake all consecutive shared waiters */
+                if (!wokeExcl) {
                     k32_waiter_unlink(b, w);
+                    NtSetEvent(w->Event, NULL);
                     __atomic_store_n(&w->Signaled, 1, __ATOMIC_RELEASE);
-                    wakeEvents[wakeCnt++] = w->Event;
+                    wakeCnt++;
                 } else {
                     remaining = TRUE;
                 }
@@ -658,10 +668,6 @@ static void k32_srw_wake(PK32_SRWLOCK SRWLock) {
         __atomic_fetch_and((ULONG_PTR *)&SRWLock->Ptr, ~SRW_WAITER_BIT, __ATOMIC_RELEASE);
     }
     k32_spin_unlock(&b->Lock);
-
-    for (ULONG i = 0; i < wakeCnt; i++) {
-        NtSetEvent(wakeEvents[i], NULL);
-    }
 }
 
 VOID WINAPI ReleaseSRWLockExclusive(PK32_SRWLOCK SRWLock) {
@@ -688,41 +694,33 @@ VOID WINAPI InitializeConditionVariable(PK32_CONDITION_VARIABLE ConditionVariabl
 VOID WINAPI WakeConditionVariable(PK32_CONDITION_VARIABLE ConditionVariable) {
     if (!ConditionVariable) return;
     K32_WAIT_BUCKET *b = k32_bucket_for(ConditionVariable);
-    HANDLE hEv = NULL;
     k32_spin_lock(&b->Lock);
     for (K32_WAITER *w = b->Head; w; w = w->Next) {
         if (w->Key == ConditionVariable) {
             k32_waiter_unlink(b, w);
+            NtSetEvent(w->Event, NULL);
             __atomic_store_n(&w->Signaled, 1, __ATOMIC_RELEASE);
-            hEv = w->Event;
             break;
         }
     }
     k32_spin_unlock(&b->Lock);
-    if (hEv) NtSetEvent(hEv, NULL);
 }
 
 VOID WINAPI WakeAllConditionVariable(PK32_CONDITION_VARIABLE ConditionVariable) {
     if (!ConditionVariable) return;
     K32_WAIT_BUCKET *b = k32_bucket_for(ConditionVariable);
-    for (;;) {
-        HANDLE evs[32];
-        ULONG cnt = 0;
-        k32_spin_lock(&b->Lock);
-        K32_WAITER *w = b->Head;
-        while (w && cnt < 32) {
-            K32_WAITER *nxt = w->Next;
-            if (w->Key == ConditionVariable) {
-                k32_waiter_unlink(b, w);
-                __atomic_store_n(&w->Signaled, 1, __ATOMIC_RELEASE);
-                evs[cnt++] = w->Event;
-            }
-            w = nxt;
+    k32_spin_lock(&b->Lock);
+    K32_WAITER *w = b->Head;
+    while (w) {
+        K32_WAITER *nxt = w->Next;
+        if (w->Key == ConditionVariable) {
+            k32_waiter_unlink(b, w);
+            NtSetEvent(w->Event, NULL);
+            __atomic_store_n(&w->Signaled, 1, __ATOMIC_RELEASE);
         }
-        k32_spin_unlock(&b->Lock);
-        for (ULONG i = 0; i < cnt; i++) NtSetEvent(evs[i], NULL);
-        if (cnt < 32) break;
+        w = nxt;
     }
+    k32_spin_unlock(&b->Lock);
 }
 
 static BOOL k32_cv_sleep_common(
@@ -785,10 +783,11 @@ static BOOL k32_cv_sleep_common(
         else AcquireSRWLockExclusive(srw);
     }
 
-    if (timedOut || st == STATUS_TIMEOUT) {
+    if (timedOut) {
         SetLastError(ERROR_TIMEOUT);
         return FALSE;
     }
+    (void)st;
     return TRUE;
 }
 
@@ -919,24 +918,18 @@ BOOL WINAPI InitOnceComplete(
 
     /* Wake all waiters */
     K32_WAIT_BUCKET *b = k32_bucket_for(lpInitOnce);
-    for (;;) {
-        HANDLE evs[32];
-        ULONG cnt = 0;
-        k32_spin_lock(&b->Lock);
-        K32_WAITER *w = b->Head;
-        while (w && cnt < 32) {
-            K32_WAITER *nxt = w->Next;
-            if (w->Key == lpInitOnce) {
-                k32_waiter_unlink(b, w);
-                __atomic_store_n(&w->Signaled, 1, __ATOMIC_RELEASE);
-                evs[cnt++] = w->Event;
-            }
-            w = nxt;
+    k32_spin_lock(&b->Lock);
+    K32_WAITER *w = b->Head;
+    while (w) {
+        K32_WAITER *nxt = w->Next;
+        if (w->Key == lpInitOnce) {
+            k32_waiter_unlink(b, w);
+            NtSetEvent(w->Event, NULL);
+            __atomic_store_n(&w->Signaled, 1, __ATOMIC_RELEASE);
         }
-        k32_spin_unlock(&b->Lock);
-        for (ULONG i = 0; i < cnt; i++) NtSetEvent(evs[i], NULL);
-        if (cnt < 32) break;
+        w = nxt;
     }
+    k32_spin_unlock(&b->Lock);
     return TRUE;
 }
 
@@ -1025,51 +1018,44 @@ BOOL WINAPI WaitOnAddress(
     }
     NtClose(hEv);
 
-    if (timedOut || st == STATUS_TIMEOUT) {
+    if (timedOut) {
         SetLastError(ERROR_TIMEOUT);
         return FALSE;
     }
+    (void)st;
     return TRUE;
 }
 
 VOID WINAPI WakeByAddressSingle(PVOID Address) {
     if (!Address) return;
     K32_WAIT_BUCKET *b = k32_bucket_for(Address);
-    HANDLE hEv = NULL;
     k32_spin_lock(&b->Lock);
     for (K32_WAITER *w = b->Head; w; w = w->Next) {
         if (w->Key == Address) {
             k32_waiter_unlink(b, w);
+            NtSetEvent(w->Event, NULL);
             __atomic_store_n(&w->Signaled, 1, __ATOMIC_RELEASE);
-            hEv = w->Event;
             break;
         }
     }
     k32_spin_unlock(&b->Lock);
-    if (hEv) NtSetEvent(hEv, NULL);
 }
 
 VOID WINAPI WakeByAddressAll(PVOID Address) {
     if (!Address) return;
     K32_WAIT_BUCKET *b = k32_bucket_for(Address);
-    for (;;) {
-        HANDLE evs[32];
-        ULONG cnt = 0;
-        k32_spin_lock(&b->Lock);
-        K32_WAITER *w = b->Head;
-        while (w && cnt < 32) {
-            K32_WAITER *nxt = w->Next;
-            if (w->Key == Address) {
-                k32_waiter_unlink(b, w);
-                __atomic_store_n(&w->Signaled, 1, __ATOMIC_RELEASE);
-                evs[cnt++] = w->Event;
-            }
-            w = nxt;
+    k32_spin_lock(&b->Lock);
+    K32_WAITER *w = b->Head;
+    while (w) {
+        K32_WAITER *nxt = w->Next;
+        if (w->Key == Address) {
+            k32_waiter_unlink(b, w);
+            NtSetEvent(w->Event, NULL);
+            __atomic_store_n(&w->Signaled, 1, __ATOMIC_RELEASE);
         }
-        k32_spin_unlock(&b->Lock);
-        for (ULONG i = 0; i < cnt; i++) NtSetEvent(evs[i], NULL);
-        if (cnt < 32) break;
+        w = nxt;
     }
+    k32_spin_unlock(&b->Lock);
 }
 
 /* --- Critical Section Extensions --- */

@@ -57,8 +57,16 @@ Implements Win64 / Win10+ USER32 APIs required by Chromium:
 #endif
 
 static void u32_spin_lock(volatile LONG *lock) {
+    ULONG spins = 0;
     while (__atomic_exchange_n(lock, 1, __ATOMIC_ACQUIRE) != 0) {
-        __asm__ volatile("yield" ::: "memory");
+        if (++spins <= 4) {
+            __asm__ volatile("yield" ::: "memory");
+        } else {
+            LARGE_INTEGER delay;
+            delay.QuadPart = -10000LL;
+            NtDelayExecution(FALSE, &delay);
+            spins = 0;
+        }
     }
 }
 static void u32_spin_unlock(volatile LONG *lock) {

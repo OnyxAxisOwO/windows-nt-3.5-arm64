@@ -441,8 +441,8 @@ LdrpForkProcess( VOID )
     if ( !NT_SUCCESS(st) ) {
         RtlRaiseStatus(st);
         }
-    Peb->FastPebLockRoutine = (PVOID)&RtlEnterCriticalSection;
-    Peb->FastPebUnlockRoutine = (PVOID)&RtlLeaveCriticalSection;
+    Peb->FastPebLockRoutine = NULL;   /* Win64 PEB+0x40 is AtlThunkSListPtr */
+    Peb->FastPebUnlockRoutine = NULL;
     Peb->InheritedAddressSpace = FALSE;
     RtlInitializeHeapManager();
     Peb->ProcessHeap = RtlCreateHeap( HEAP_GROWABLE,    // Flags
@@ -858,8 +858,8 @@ Return Value:
     if ( !NT_SUCCESS(st) ) {
         return st;
         }
-    Peb->FastPebLockRoutine = (PVOID)&RtlEnterCriticalSection;
-    Peb->FastPebUnlockRoutine = (PVOID)&RtlLeaveCriticalSection;
+    Peb->FastPebLockRoutine = NULL;   /* Win64 PEB+0x40 is AtlThunkSListPtr */
+    Peb->FastPebUnlockRoutine = NULL;
 
     RtlInitializeHeapManager();
     Peb->ProcessHeap = RtlCreateHeap( HEAP_GROWABLE | HEAP_CLASS_0,

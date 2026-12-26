@@ -468,7 +468,7 @@ def build_ntdll():
     # Note: DBGPRINT.C defines DbgPrint using varargs/DebugPrint, we provide DbgPrint in ntdll_arm64_rt.c
     rtl_srcs = [s for s in rtl_srcs if os.path.basename(s).lower() not in ("dbgprint.c",)]
 
-    ntdll_defs = COMMON_DEFS + ["-D_NTSYSTEM_=1"]
+    ntdll_defs = COMMON_DEFS + ["-D_NTSYSTEM_=1", "-D_NTDLL_USER_=1"]
     rtl_extra = ["-std=gnu89", "-I" + os.path.join(ROOT, "PRIVATE/NTOS/RTL")] + ntdll_defs + COMMON_INC
     dll_extra = ["-std=gnu89", "-I" + os.path.join(ROOT, "PRIVATE/NTOS/DLL"),
                  "-I" + os.path.join(ROOT, "PRIVATE/CSR/INC")] + ntdll_defs + COMMON_INC

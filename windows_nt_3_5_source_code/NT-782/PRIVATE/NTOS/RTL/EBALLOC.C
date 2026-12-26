@@ -31,29 +31,35 @@ typedef VOID (*PEB_LOCK_ROUTINE)(PVOID FastLock);
 VOID
 RtlAcquirePebLock( VOID )
 {
-    PEB_LOCK_ROUTINE LockRoutine;
     PPEB Peb;
 
     RTL_PAGED_CODE();
 
     Peb = NtCurrentPeb();
 
-    LockRoutine = (PEB_LOCK_ROUTINE)Peb->FastPebLockRoutine;
-    ASSERT(LockRoutine);
-    (LockRoutine)(Peb->FastPebLock);
+#ifdef _NTDLL_USER_
+    RtlEnterCriticalSection((PRTL_CRITICAL_SECTION)Peb->FastPebLock);
+#else
+    if (Peb && Peb->FastPebLockRoutine) {
+        ((PEB_LOCK_ROUTINE)Peb->FastPebLockRoutine)(Peb->FastPebLock);
+    }
+#endif
 }
 
 VOID
 RtlReleasePebLock( VOID )
 {
-    PEB_LOCK_ROUTINE LockRoutine;
     PPEB Peb;
 
     RTL_PAGED_CODE();
 
     Peb = NtCurrentPeb();
 
-    LockRoutine = (PEB_LOCK_ROUTINE)Peb->FastPebUnlockRoutine;
-    ASSERT(LockRoutine);
-    (LockRoutine)(Peb->FastPebLock);
+#ifdef _NTDLL_USER_
+    RtlLeaveCriticalSection((PRTL_CRITICAL_SECTION)Peb->FastPebLock);
+#else
+    if (Peb && Peb->FastPebUnlockRoutine) {
+        ((PEB_LOCK_ROUTINE)Peb->FastPebUnlockRoutine)(Peb->FastPebLock);
+    }
+#endif
 }

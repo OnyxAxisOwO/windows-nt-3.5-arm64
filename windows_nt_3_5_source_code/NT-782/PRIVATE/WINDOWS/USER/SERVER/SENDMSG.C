@@ -233,12 +233,12 @@ BOOL _ReplyMessage(
 * 03-20-92 ScottLu      Created.
 \***************************************************************************/
 
-LONG xxxSendMessageFF(
+LONG_PTR xxxSendMessageFF(
     PWND pwnd,
     UINT message,
-    DWORD wParam,
-    LONG lParam,
-    DWORD xParam)
+    WPARAM wParam,
+    LPARAM lParam,
+    ULONG_PTR xParam)
 {
     DBG_UNREFERENCED_PARAMETER(pwnd);
 
@@ -274,12 +274,12 @@ LONG xxxSendMessageFF(
 * 08-10-92 ChrisBl      Created.
 \***************************************************************************/
 
-LONG xxxSendMessageEx(
+LONG_PTR xxxSendMessageEx(
     PWND pwnd,
     UINT message,
-    DWORD wParam,
-    LONG lParam,
-    DWORD xParam)
+    WPARAM wParam,
+    LPARAM lParam,
+    ULONG_PTR xParam)
 {
     /*
      * extract values from the xParam if from TimeOut call
@@ -342,11 +342,11 @@ LONG xxxSendMessageEx(
 * 01-13-91 DavidPe      Ported.
 \***********************************************************************/
 
-LONG xxxSendMessage(
+LONG_PTR xxxSendMessage(
     PWND pwnd,
     UINT message,
-    DWORD wParam,
-    LONG lParam)
+    WPARAM wParam,
+    LPARAM lParam)
 {
     return xxxSendMessageTimeout( pwnd, message, wParam, lParam,
             SMTO_NORMAL, 0, NULL );
@@ -373,11 +373,11 @@ LONG xxxSendMessage(
 * 07-13-92 ChrisBl      Created/extended from SendMessage
 \***********************************************************************/
 
-LONG xxxSendMessageTimeout(
+LONG_PTR xxxSendMessageTimeout(
     PWND pwnd,
     UINT message,
-    DWORD wParam,
-    LONG lParam,
+    WPARAM wParam,
+    LPARAM lParam,
     UINT fuFlags,
     UINT uTimeout,
     LPLONG lpdwResult)
@@ -516,8 +516,8 @@ LONG xxxSendMessageTimeout(
                 SCMS_FLAGS_ANSI : 0;
 
         lRet = ScSendMessage(hwnd, message, wParam, lParam,
-                (DWORD)pwnd->lpfnWndProc,
-                (DWORD)(gpsi->apfnClientA.pfnDispatchMessage),
+                (ULONG_PTR)pwnd->lpfnWndProc,
+                (ULONG_PTR)(gpsi->apfnClientA.pfnDispatchMessage),
                 dwSCMSFlags);
     }
 
@@ -544,8 +544,8 @@ LONG xxxSendMessageTimeout(
 void QueueNotifyMessage(
     PWND pwnd,
     UINT message,
-    DWORD wParam,
-    LONG lParam)
+    WPARAM wParam,
+    LPARAM lParam)
 {
     TL tlpwnd;
 
@@ -579,8 +579,8 @@ void QueueNotifyMessage(
 BOOL xxxSendNotifyMessage(
     PWND pwnd,
     UINT message,
-    DWORD wParam,
-    LONG lParam)
+    WPARAM wParam,
+    LPARAM lParam)
 {
     /*
      * If this is a broadcast of one of the system
@@ -624,8 +624,8 @@ BOOL xxxSendNotifyMessage(
 BOOL xxxSendMessageCallback(
     PWND pwnd,
     UINT message,
-    DWORD wParam,
-    LONG lParam,
+    WPARAM wParam,
+    LPARAM lParam,
     SENDASYNCPROC lpResultCallBack,
     DWORD dwData,
     BOOL fClientRequest)
@@ -759,8 +759,8 @@ BOOL xxxSendMessageCallback(
         DWORD dwSMSCFlags = TestWF(pwnd, WFANSIPROC) ? SCMS_FLAGS_ANSI : 0;
 
         lRet = ScSendMessage(hwnd, message, wParam, lParam,
-                (DWORD)(pwnd->lpfnWndProc),
-                (DWORD)(gpsi->apfnClientA.pfnDispatchMessage),
+                (ULONG_PTR)(pwnd->lpfnWndProc),
+                (ULONG_PTR)(gpsi->apfnClientA.pfnDispatchMessage),
                 dwSMSCFlags);
 
         if (lpResultCallBack != NULL) {
@@ -790,11 +790,11 @@ BOOL xxxSendMessageCallback(
 * 07-13-92 ChrisBl       Created/extended from xxxInterSendMsg
 \***********************************************************************/
 
-LONG xxxInterSendMsgEx(
+LONG_PTR xxxInterSendMsgEx(
     PWND pwnd,
     UINT message,
-    DWORD wParam,
-    DWORD lParam,
+    WPARAM wParam,
+    LPARAM lParam,
     PTHREADINFO ptiSender,
     PTHREADINFO ptiReceiver,
     PINTRSENDMSGEX pism)
@@ -1214,8 +1214,8 @@ VOID xxxReceiveMessage(
 
                 lRet = ScSendMessageSMS(hwnd, psms->message, psms->wParam,
                         psms->lParam,
-                        (DWORD)psms->spwnd->lpfnWndProc,
-                        (DWORD)(gpsi->apfnClientA.pfnDispatchMessage),
+                        (ULONG_PTR)psms->spwnd->lpfnWndProc,
+                        (ULONG_PTR)(gpsi->apfnClientA.pfnDispatchMessage),
                         dwSMSCFlags,
                         psms);
             }

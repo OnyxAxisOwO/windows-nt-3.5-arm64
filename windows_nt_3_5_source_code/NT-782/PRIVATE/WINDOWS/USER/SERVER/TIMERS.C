@@ -512,7 +512,7 @@ BOOL DoTimer(
                 StoreQMessage(pqmsg, ptmr->spwnd,
                         (UINT)((ptmr->flags & TMRF_SYSTEM) ?
                         WM_SYSTIMER : WM_TIMER),
-                        (DWORD)ptmr->nID, (LONG)ptmr->pfn, 0, 0);
+                        (WPARAM)ptmr->nID, (LPARAM)ptmr->pfn, 0, 0);
                 SetWakeBit(pti, QS_POSTMESSAGE);
             }
 

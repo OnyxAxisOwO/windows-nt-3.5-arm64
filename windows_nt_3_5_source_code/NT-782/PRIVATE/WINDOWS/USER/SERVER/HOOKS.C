@@ -465,7 +465,7 @@ PHOOK _ServerSetWindowsHookEx(
      * hook.  Do this by subtracting the 'hmod' (which is a pointer to the
      * linear and contiguous .exe header) from the function index.
      */
-    phkNew->offPfn = ((DWORD)pfnFilterProc) - ((DWORD)hmod);
+    phkNew->offPfn = ((ULONG_PTR)pfnFilterProc) - ((ULONG_PTR)hmod);
 
 #ifdef HOOKBATCH
     phkNew->cEventMessages = 0;

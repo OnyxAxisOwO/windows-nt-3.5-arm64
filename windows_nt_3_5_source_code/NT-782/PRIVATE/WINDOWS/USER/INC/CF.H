@@ -1860,10 +1860,10 @@ RECVCALL(fnOPTOUTLPDWORDOPTOUTLPDWORD, FNOPTOUTLPDWORDOPTOUTLPDWORDMSG)
 typedef struct _FNHKINLPCBTCSTRUCTMSG {
     CSR_QLPC_API_MSG csr;
     UINT msg;
-    DWORD wParam;
+    WPARAM wParam;
     CREATESTRUCT cs;
     HWND hwndInsertAfter;
-    DWORD xpfnProc;
+    ULONG_PTR xpfnProc;
     int pszName;
     int pszClass;
     BOOL bAnsi;
@@ -1873,9 +1873,9 @@ typedef struct _FNHKINLPCBTCSTRUCTMSG {
 #ifdef SENDSIDE
 DWORD fnHkINLPCBTCSTRUCT(
     UINT msg,
-    DWORD wParam,
+    WPARAM wParam,
     LPCBT_CREATEWND pcbt,
-    DWORD xpfnProc,
+    ULONG_PTR xpfnProc,
     BOOL bAnsi)
 {
     BEGINSEND(FNHKINLPCBTCSTRUCT);
@@ -1945,11 +1945,11 @@ RECVCALL(fnHkINLPCBTCSTRUCT, FNHKINLPCBTCSTRUCTMSG)
 typedef struct _FNHKINLPCBTMDICCSTRUCTMSG {
     CSR_QLPC_API_MSG csr;
     UINT msg;
-    DWORD wParam;
+    WPARAM wParam;
     CREATESTRUCT cs;
     MDICREATESTRUCT mdics;
     HWND hwndInsertAfter;
-    DWORD xpfnProc;
+    ULONG_PTR xpfnProc;
     int szTitle;
     int szClass;
     int pszName;
@@ -1960,9 +1960,9 @@ typedef struct _FNHKINLPCBTMDICCSTRUCTMSG {
 #ifdef SENDSIDE
 DWORD fnHkINLPCBTMDICCSTRUCT(
     UINT msg,
-    DWORD wParam,
+    WPARAM wParam,
     LPCBT_CREATEWND pcbt,
-    DWORD xpfnProc,
+    ULONG_PTR xpfnProc,
     BOOL bAnsi)
 {
     BEGINSEND(FNHKINLPCBTMDICCSTRUCT);

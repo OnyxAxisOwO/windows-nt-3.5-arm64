@@ -2698,8 +2698,8 @@ void StoreMessage(
     LPMSG pmsg,
     PWND pwnd,
     UINT message,
-    DWORD wParam,
-    LONG lParam,
+    WPARAM wParam,
+    LPARAM lParam,
     DWORD time)
 {
     CheckCritIn();
@@ -2726,8 +2726,8 @@ void StoreQMessage(
     PQMSG pqmsg,
     PWND pwnd,
     UINT message,
-    DWORD wParam,
-    LONG lParam,
+    WPARAM wParam,
+    LPARAM lParam,
     DWORD dwQEvent,
     DWORD dwExtraInfo)
 {

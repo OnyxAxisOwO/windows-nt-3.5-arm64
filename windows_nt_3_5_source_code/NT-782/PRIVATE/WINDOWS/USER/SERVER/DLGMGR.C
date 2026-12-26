@@ -588,8 +588,8 @@ LONG xxxDefDlgProc(
              * gets the right value to return before returning to the thunk).
              */
             result = ScSendMessage(HW(pwnd), message, wParam, lParam,
-                    (DWORD)((PDIALOG)(pwnd))->lpfnDlg,
-                    (DWORD)(gpsi->apfnClientA.pfnDispatchDlgProc),
+                    (ULONG_PTR)((PDIALOG)(pwnd))->lpfnDlg,
+                    (ULONG_PTR)(gpsi->apfnClientA.pfnDispatchDlgProc),
                     ((PDIALOG)pwnd)->flags & DLGF_ANSI ? SCMS_FLAGS_ANSI : 0);
         }
     }

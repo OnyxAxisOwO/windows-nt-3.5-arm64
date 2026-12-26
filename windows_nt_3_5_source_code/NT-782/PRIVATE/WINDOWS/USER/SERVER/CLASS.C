@@ -223,11 +223,11 @@ PCLS InternalRegisterClass(
      * would an application re-register a class that isn't "subclassed"?
      */
     if (!(pcls->flags & CSF_SERVERSIDEPROC)) {
-        dwT = MapClientToServerPfn((DWORD)pcls->lpfnWndProc);
-        if (dwT != 0) {
+        ULONG_PTR dwT64 = MapClientToServerPfn((ULONG_PTR)pcls->lpfnWndProc);
+        if (dwT64 != 0) {
             pcls->flags |= CSF_SERVERSIDEPROC;
             pcls->flags &= ~CSF_ANSIPROC;
-            pcls->lpfnWndProc = (WNDPROC_PWND)dwT;
+            pcls->lpfnWndProc = (WNDPROC_PWND)dwT64;
         }
     }
 
@@ -551,9 +551,9 @@ ATOM _GetClassInfo(
      */
     if (pcls->flags & CSF_SERVERSIDEPROC) {
         pwc->lpfnWndProc =
-                (WNDPROC)MapServerToClientPfn((DWORD)pcls->lpfnWndProc, bAnsi);
+                (WNDPROC)MapServerToClientPfn((ULONG_PTR)pcls->lpfnWndProc, bAnsi);
     } else if (pwc->lpfnWndProc =
-                (WNDPROC)MapClientNeuterToClientPfn((DWORD)pcls->lpfnWndProc, bAnsi)) {
+                (WNDPROC)MapClientNeuterToClientPfn((ULONG_PTR)pcls->lpfnWndProc, bAnsi)) {
         ; // Do Nothing
     } else {
         pwc->lpfnWndProc = (WNDPROC)pcls->lpfnWndProc;
@@ -569,7 +569,7 @@ ATOM _GetClassInfo(
     if (dwCPDType) {
         DWORD dwCPD;
 
-        dwCPD = GetCPD(pcls, dwCPDType | CPD_CLASS, (DWORD)pwc->lpfnWndProc);
+        dwCPD = GetCPD(pcls, dwCPDType | CPD_CLASS, (ULONG_PTR)pwc->lpfnWndProc);
 
         if (dwCPD) {
             pwc->lpfnWndProc = (WNDPROC)dwCPD;
@@ -1071,18 +1071,18 @@ DWORD SetClassData(
          * can call.
          */
         if (pcls->flags & CSF_SERVERSIDEPROC) {
-            dwOld = MapServerToClientPfn((DWORD)pcls->lpfnWndProc, bAnsi);
+            dwOld = (DWORD)MapServerToClientPfn((ULONG_PTR)pcls->lpfnWndProc, bAnsi);
             pcls->flags &= ~CSF_SERVERSIDEPROC;
 
             UserAssert(!(pcls->flags & CSF_ANSIPROC));
             if (bAnsi) {
                 pcls->flags |= CSF_ANSIPROC;
             }
-        } else if (dwOld = MapClientNeuterToClientPfn((DWORD)pcls->lpfnWndProc,
+        } else if (dwOld = (DWORD)MapClientNeuterToClientPfn((ULONG_PTR)pcls->lpfnWndProc,
                 bAnsi)) {
             ; // Do Nothing
         } else {
-	        dwOld = (DWORD)pcls->lpfnWndProc;
+	        dwOld = (DWORD)(ULONG_PTR)pcls->lpfnWndProc;
 
             /*
              * Need to return a CallProc handle if there is an Ansi/Unicode mismatch

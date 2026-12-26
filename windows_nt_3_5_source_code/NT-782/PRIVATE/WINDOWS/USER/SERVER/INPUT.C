@@ -614,14 +614,14 @@ LONG xxxDispatchMessage(
      * how we don't convert the pwnd into an hwnd before calling the proc.
      */
     if (TestWF(pwnd, WFSERVERSIDEPROC)) {
-        UINT fnMessageType;
+        SFNSCSENDMESSAGE fnMessageType;
 
-        fnMessageType = pmsg->message >= WM_USER ? (UINT)SfnDWORD : (UINT)gapfnScSendMessage[pmsg->message];
+        fnMessageType = pmsg->message >= WM_USER ? SfnDWORD : gapfnScSendMessage[pmsg->message];
 
         /*
          * Convert the WM_CHAR from ANSI to UNICODE if the source was ANSI
          */
-        if (fnMessageType == (UINT)SfnINWPARAMCHAR && TestWF(pwnd, WFANSIPROC))
+        if (fnMessageType == SfnINWPARAMCHAR && TestWF(pwnd, WFANSIPROC))
             RtlMBMessageWParamCharToWCS(pmsg->message, (PDWORD)&pmsg->wParam);
 
         lRet = pwnd->lpfnWndProc(pwnd, pmsg->message, pmsg->wParam,
@@ -645,7 +645,7 @@ LONG xxxDispatchMessage(
         }
 
         lRet = CallClientProc(pmsg->hwnd, pmsg->message,
-                 pmsg->wParam, pmsg->lParam, (DWORD)lpfnWndProc);
+                 pmsg->wParam, pmsg->lParam, (ULONG_PTR)lpfnWndProc);
     }
 
     /*
@@ -715,8 +715,8 @@ void AdjustForCoalescing(
 BOOL _PostMessage(
     PWND pwnd,
     UINT message,
-    DWORD wParam,
-    LONG lParam)
+    WPARAM wParam,
+    LPARAM lParam)
 {
     PQMSG pqmsg;
     BOOL fPwndUnlock;
@@ -856,8 +856,8 @@ BOOL _PostQuitMessage(
 BOOL _PostThreadMessage(
     DWORD idThread,
     UINT message,
-    DWORD wParam,
-    LONG lParam)
+    WPARAM wParam,
+    LPARAM lParam)
 {
     PTHREADINFO pti;
     PQMSG pqmsg;

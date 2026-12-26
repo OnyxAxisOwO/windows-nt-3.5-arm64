@@ -33,13 +33,13 @@
 * 04-12-91 ScottLu      Created.
 \***************************************************************************/
 
-LONG SfnINLBOXSTRING(
+LONG_PTR SfnINLBOXSTRING(
     HWND hwnd,
     UINT msg,
-    DWORD wParam,
-    LONG lParam,
-    DWORD xParam,
-    DWORD xpfn,
+    WPARAM wParam,
+    LPARAM lParam,
+    ULONG_PTR xParam,
+    ULONG_PTR xpfn,
     DWORD dwSCMSFlags,
     PSMS psms)
 {
@@ -89,13 +89,13 @@ LONG SfnINLBOXSTRING(
 * 04-12-91 ScottLu      Created.
 \***************************************************************************/
 
-LONG SfnOUTLBOXSTRING(
+LONG_PTR SfnOUTLBOXSTRING(
     HWND hwnd,
     UINT msg,
-    DWORD wParam,
-    LONG lParam,
-    DWORD xParam,
-    DWORD xpfn,
+    WPARAM wParam,
+    LPARAM lParam,
+    ULONG_PTR xParam,
+    ULONG_PTR xpfn,
     DWORD dwSCMSFlags,
     PSMS psms)
 {
@@ -145,8 +145,8 @@ LONG SfnOUTLBOXSTRING(
          * time the size of this string.  We add one character because
          * LB_GETTEXTLEN excludes the null terminator.
          */
-        cchUnicode = ScSendMessageSMS(hwnd, LB_GETTEXTLEN, wParam, (LONG)&cbANSI, xParam,
-                (DWORD)xpfn, dwSCMSFlags, psms);
+        cchUnicode = ScSendMessageSMS(hwnd, LB_GETTEXTLEN, wParam, (LPARAM)&cbANSI, xParam,
+                (ULONG_PTR)xpfn, dwSCMSFlags, psms);
 
         if (bSpecialThunk && cchUnicode > MAX_PATH)
             cchUnicode = MAX_PATH;
@@ -187,13 +187,13 @@ LONG SfnOUTLBOXSTRING(
 * 04-12-91 ScottLu      Created.
 \***************************************************************************/
 
-LONG SfnINCBOXSTRING(
+LONG_PTR SfnINCBOXSTRING(
     HWND hwnd,
     UINT msg,
-    DWORD wParam,
-    LONG lParam,
-    DWORD xParam,
-    DWORD xpfn,
+    WPARAM wParam,
+    LPARAM lParam,
+    ULONG_PTR xParam,
+    ULONG_PTR xpfn,
     DWORD dwSCMSFlags,
     PSMS psms)
 {
@@ -243,13 +243,13 @@ LONG SfnINCBOXSTRING(
 * 04-12-91 ScottLu      Created.
 \***************************************************************************/
 
-LONG SfnOUTCBOXSTRING(
+LONG_PTR SfnOUTCBOXSTRING(
     HWND hwnd,
     UINT msg,
-    DWORD wParam,
-    LONG lParam,
-    DWORD xParam,
-    DWORD xpfn,
+    WPARAM wParam,
+    LPARAM lParam,
+    ULONG_PTR xParam,
+    ULONG_PTR xpfn,
     DWORD dwSCMSFlags,
     PSMS psms)
 {
@@ -285,7 +285,7 @@ LONG SfnOUTCBOXSTRING(
          * GETTEXTLEN excludes the null terminator.
          */
         cchUnicode = ScSendMessageSMS(hwnd, CB_GETLBTEXTLEN, wParam,
-                (LONG)&cbANSI, xParam, (DWORD)xpfn, dwSCMSFlags, psms);
+                (LPARAM)&cbANSI, xParam, (ULONG_PTR)xpfn, dwSCMSFlags, psms);
     }
 
     if (cchUnicode == CB_ERR) {
@@ -313,13 +313,13 @@ LONG SfnOUTCBOXSTRING(
 * 04-24-91 DarrinM      Created.
 \***************************************************************************/
 
-LONG SfnINLPCREATESTRUCT(
+LONG_PTR SfnINLPCREATESTRUCT(
     HWND hwnd,
     UINT msg,
-    DWORD wParam,
-    LONG lParam,
-    DWORD xParam,
-    DWORD xpfn,
+    WPARAM wParam,
+    LPARAM lParam,
+    ULONG_PTR xParam,
+    ULONG_PTR xpfn,
     DWORD dwSCMSFlags,
     PSMS psms)
 {
@@ -342,13 +342,13 @@ LONG SfnINLPCREATESTRUCT(
                 ((PWND)HtoP(hwnd))->pcls->atomClassName ==
                 atomSysClass[ICLS_MDICLIENT]) {
             return SfnINLPCLIENTCREATESTRUCT(hwnd, msg, wParam,
-                    (LONG)pcs, xParam, xpfn, dwSCMSFlags, psms);
+                    (LPARAM)pcs, xParam, xpfn, dwSCMSFlags, psms);
         }
         return SfnINLPNORMALCREATESTRUCT(hwnd, msg, wParam,
-                (LONG)pcs, xParam, xpfn, dwSCMSFlags, psms);
+                (LPARAM)pcs, xParam, xpfn, dwSCMSFlags, psms);
     } else {
         return SfnINLPMDICHILDCREATESTRUCT(hwnd, msg, wParam,
-                (LONG)pcs, xParam, xpfn, dwSCMSFlags, psms);
+                (LPARAM)pcs, xParam, xpfn, dwSCMSFlags, psms);
     }
 }
 

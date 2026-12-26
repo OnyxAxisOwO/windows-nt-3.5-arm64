@@ -456,7 +456,7 @@ VOID UserResetDC(HDC hdc);
 
 #define CallClientProc(hwnd, msg, wParam, lParam, xpfn) \
             SfnDWORD(hwnd, msg, wParam, lParam, xpfn,          \
-                ((DWORD)(gpsi->apfnClientA.pfnDispatchMessage)), TRUE, NULL)
+                ((ULONG_PTR)(gpsi->apfnClientA.pfnDispatchMessage)), TRUE, NULL)
 #define ScSendMessageSMS(hwnd, msg, wParam, lParam, xParam, xpfn, dwSCMSFlags, psms) \
         (((msg) & ~MSGFLAG_MASK) >= WM_USER) ? \
         SfnDWORD(hwnd, msg, wParam, lParam, xParam, xpfn, dwSCMSFlags, psms) : \
@@ -804,8 +804,8 @@ _inline PPROCESSINFO PpiCurrent( void ) { _asm mov eax, fs:[0x3c] }
 #define SETHMODLOADED(x, hmod)  (PtiCurrent()->ppi->ahmodLibLoaded[x] = hmod)
 #define CLEARHMODLOADED(x)      (PtiCurrent()->ppi->ahmodLibLoaded[x] = NULL)
 #define PFNHOOK(phk) (phk->ihmod == -1 ? (PROC)phk->offPfn : \
-        (PROC)(((DWORD)(PtiCurrent()->ppi->ahmodLibLoaded[phk->ihmod])) + \
-        ((DWORD)(phk->offPfn))))
+        (PROC)(((ULONG_PTR)(PtiCurrent()->ppi->ahmodLibLoaded[phk->ihmod])) + \
+        ((ULONG_PTR)(phk->offPfn))))
 
 
 /*
@@ -826,8 +826,13 @@ typedef struct tagSMS {   /* sms */
 
     LONG    lRet;                       // message return value
     UINT    flags;                      // SMF_ flags
+#ifdef _ARM64_
+    WPARAM  wParam;                     // message fields...
+    LPARAM  lParam;
+#else
     DWORD   wParam;                     // message fields...
     DWORD   lParam;
+#endif
     UINT    message;
     struct tagWND *spwnd;
 } SMS, *PSMS;
@@ -1262,6 +1267,15 @@ typedef struct tagOWNERDRAWITEM {
 /*
  * Message thunks.
  */
+#ifdef _ARM64_
+typedef LONG_PTR (APIENTRY *SFNSCSENDMESSAGE)(HWND, UINT, WPARAM, LPARAM,
+        ULONG_PTR, ULONG_PTR, DWORD, PSMS);
+
+#define SMESSAGEPROTO(func) \
+     LONG_PTR CALLBACK Sfn ## func(                                 \
+        HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam,          \
+        ULONG_PTR xParam, ULONG_PTR xpfnWndProc, DWORD dwSCMSFlags, PSMS psms)
+#else
 typedef LONG (APIENTRY *SFNSCSENDMESSAGE)(HWND, UINT, DWORD, LONG,
         DWORD, DWORD, DWORD, PSMS);
 
@@ -1269,6 +1283,7 @@ typedef LONG (APIENTRY *SFNSCSENDMESSAGE)(HWND, UINT, DWORD, LONG,
      LONG CALLBACK Sfn ## func(                                 \
         HWND hwnd, UINT msg, DWORD wParam, LONG lParam,         \
         DWORD xParam, DWORD xpfnWndProc, DWORD dwSCMSFlags, PSMS psms)
+#endif
 
 SMESSAGEPROTO(SENTDDEMSG);
 SMESSAGEPROTO(DDEINIT);
@@ -1423,13 +1438,13 @@ void ClientDied(void);
     if (CSR_SERVER_QUERYCLIENTTHREAD()->Flags & CSR_THREAD_TERMINATING) \
         ClientDied();
 
-LONG    xxxServerCallWindowProc(PWND pwnd, UINT message,
-        DWORD wParam, LONG lParam, DWORD xParam);
-LONG    xxxServerDefFrameProc(PWND pwnd, UINT message,
-        DWORD wParam, LONG lParam, DWORD xParam);
+LONG_PTR xxxServerCallWindowProc(PWND pwnd, UINT message,
+        WPARAM wParam, LPARAM lParam, ULONG_PTR xParam);
+LONG_PTR xxxServerDefFrameProc(PWND pwnd, UINT message,
+        WPARAM wParam, LPARAM lParam, ULONG_PTR xParam);
 BOOL    _QuerySendMessage(PMSG pmsg);
 VOID    SendMsgCleanup(PTHREADINFO ptiCurrent);
-LONG    xxxInterSendMsgEx(PWND, UINT, DWORD, DWORD, PTHREADINFO, PTHREADINFO, PINTRSENDMSGEX );
+LONG_PTR xxxInterSendMsgEx(PWND, UINT, WPARAM, LPARAM, PTHREADINFO, PTHREADINFO, PINTRSENDMSGEX );
 VOID    ClearSendMessages(PWND pwnd);
 PPCLS   GetClassPtr(ATOM atom, PPROCESSINFO ppi, HANDLE hModule);
 BOOL    ReferenceClass(PCLS pcls, PWND pwnd);
@@ -2170,10 +2185,10 @@ VOID InitBorderSysMetrics(VOID);
 VOID InitSizeBorderDimensions(VOID);
 VOID xxxFinalUserInit(VOID);
 VOID SetRedraw(PWND pwnd, BOOL fRedraw);
-VOID StoreMessage(LPMSG pmsg, PWND pwnd, UINT message, DWORD wParam,
-        LONG lParam, DWORD time);
-VOID StoreQMessage(PQMSG pqmsg, PWND pwnd, UINT message, DWORD wParam,
-        LONG lParam, DWORD flags, DWORD dwExtraInfo);
+VOID StoreMessage(LPMSG pmsg, PWND pwnd, UINT message, WPARAM wParam,
+        LPARAM lParam, DWORD time);
+VOID StoreQMessage(PQMSG pqmsg, PWND pwnd, UINT message, WPARAM wParam,
+        LPARAM lParam, DWORD flags, DWORD dwExtraInfo);
 VOID PSMTextOut(HDC hdc, int xLeft, int yTop, LPWSTR lpsz, int cb);
 BOOL PSMGetTextExtent(HDC hdc, LPWSTR lpstr, int cb, PSIZE psize);
 PWND GetTopLevelTiled(PWND pwnd);
@@ -2386,14 +2401,14 @@ BOOL xxxDestroyWindow(PWND pwnd);
 /*
  * SENDMSG.C
  */
-LONG xxxSendMessageFF(PWND pwnd, UINT message, DWORD wParam, LONG lParam, DWORD xParam);
-LONG xxxSendMessageEx(PWND pwnd, UINT message, DWORD wParam, LONG lParam, DWORD xParam);
-LONG xxxSendMessage(PWND pwnd, UINT message, DWORD wParam, LONG lParam);
-LONG xxxSendMessageTimeout(PWND pwnd, UINT message, DWORD wParam, LONG lParam,
+LONG_PTR xxxSendMessageFF(PWND pwnd, UINT message, WPARAM wParam, LPARAM lParam, ULONG_PTR xParam);
+LONG_PTR xxxSendMessageEx(PWND pwnd, UINT message, WPARAM wParam, LPARAM lParam, ULONG_PTR xParam);
+LONG_PTR xxxSendMessage(PWND pwnd, UINT message, WPARAM wParam, LPARAM lParam);
+LONG_PTR xxxSendMessageTimeout(PWND pwnd, UINT message, WPARAM wParam, LPARAM lParam,
         UINT fuFlags, UINT uTimeout, LPLONG lpdwResult);
-BOOL xxxSendNotifyMessage(PWND pwnd, UINT message, DWORD wParam, LONG lParam);
-void QueueNotifyMessage(PWND pwnd, UINT message, DWORD wParam, LONG lParam);
-BOOL xxxSendMessageCallback(PWND pwnd, UINT message, DWORD wParam, LONG lParam,
+BOOL xxxSendNotifyMessage(PWND pwnd, UINT message, WPARAM wParam, LPARAM lParam);
+void QueueNotifyMessage(PWND pwnd, UINT message, WPARAM wParam, LPARAM lParam);
+BOOL xxxSendMessageCallback(PWND pwnd, UINT message, WPARAM wParam, LPARAM lParam,
         SENDASYNCPROC lpResultCallBack, DWORD dwData, BOOL bClientReqest );
 BOOL _ReplyMessage(LONG lRet);
 BOOL _InSendMessage(VOID);
@@ -2477,9 +2492,9 @@ BOOL xxxInternalGetMessage(LPMSG lpmsg, HWND hwnd, UINT wMsgFilterMin,
 DWORD _GetMessagePos(VOID);
 LONG _GetMessageTime(VOID);
 LONG xxxDispatchMessage(LPMSG lpmsg);
-BOOL _PostMessage(PWND pwnd, UINT message, DWORD wParam, LONG lParam);
+BOOL _PostMessage(PWND pwnd, UINT message, WPARAM wParam, LPARAM lParam);
 BOOL _PostQuitMessage(int nExitCode);
-BOOL _PostThreadMessage(DWORD idThread, UINT message, DWORD wParam, LONG lParam);
+BOOL _PostThreadMessage(DWORD idThread, UINT message, WPARAM wParam, LPARAM lParam);
 BOOL xxxPostCloseMessage(PWND pwnd);
 BOOL _TranslateMessage(LPMSG pmsg, UINT flags);
 BOOL _GetInputState(VOID);
@@ -2868,10 +2883,10 @@ BOOL _CallMsgFilter(LPMSG lpMsg, int nCode);
 /*
  * SRVHOOK.C
  */
-DWORD fnHkINTRUEINLPCWPSTRUCT(PWND pwnd, UINT message, DWORD wParam,
-        DWORD lParam, DWORD xParam);
-DWORD fnHkINFALSEINLPCWPSTRUCT(PWND pwnd, UINT message, DWORD wParam,
-        DWORD lParam, DWORD xParam);
+LONG_PTR fnHkINTRUEINLPCWPSTRUCT(PWND pwnd, UINT message, WPARAM wParam,
+        LPARAM lParam, ULONG_PTR xParam);
+LONG_PTR fnHkINFALSEINLPCWPSTRUCT(PWND pwnd, UINT message, WPARAM wParam,
+        LPARAM lParam, ULONG_PTR xParam);
 
 /*
  * SRVRECT.C

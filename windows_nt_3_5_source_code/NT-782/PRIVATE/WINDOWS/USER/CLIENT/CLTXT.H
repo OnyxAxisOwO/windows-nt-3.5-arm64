@@ -87,7 +87,7 @@ DWORD TEXT_FN(fnHkINTRUEINLPCWPSTRUCT)(
     UINT message,
     WPARAM wParam,
     LPARAM lParam,
-    DWORD xParam)
+    ULONG_PTR xParam)
 {
     CWPSTRUCT cwp;
 
@@ -97,7 +97,7 @@ DWORD TEXT_FN(fnHkINTRUEINLPCWPSTRUCT)(
     cwp.lParam = lParam;
 
     return TEXT_FN(DispatchHook)(MAKELONG(HC_ACTION, WH_CALLWNDPROC),
-            TRUE, (DWORD)&cwp, (HOOKPROC)xParam);
+            TRUE, (LPARAM)&cwp, (HOOKPROC)xParam);
 }
 
 DWORD TEXT_FN(fnHkINFALSEINLPCWPSTRUCT)(
@@ -105,7 +105,7 @@ DWORD TEXT_FN(fnHkINFALSEINLPCWPSTRUCT)(
     UINT message,
     WPARAM wParam,
     LPARAM lParam,
-    DWORD xParam)
+    ULONG_PTR xParam)
 {
     CWPSTRUCT cwp;
 
@@ -115,7 +115,7 @@ DWORD TEXT_FN(fnHkINFALSEINLPCWPSTRUCT)(
     cwp.lParam = lParam;
 
     return TEXT_FN(DispatchHook)(MAKELONG(HC_ACTION, WH_CALLWNDPROC),
-            FALSE, (DWORD)&cwp, (HOOKPROC)xParam);
+            FALSE, (LPARAM)&cwp, (HOOKPROC)xParam);
 }
 
 /***************************************************************************\

@@ -1943,12 +1943,12 @@ CallDWP:
 * 04-17-91 DarrinM      Created.
 \***************************************************************************/
 
-LONG xxxServerDefFrameProc(
+LONG_PTR xxxServerDefFrameProc(
     PWND pwnd,
     UINT message,
-    DWORD wParam,
-    LONG lParam,
-    DWORD xParam)
+    WPARAM wParam,
+    LPARAM lParam,
+    ULONG_PTR xParam)
 {
     PWND pwndMDIClient;
     DWORD dw;

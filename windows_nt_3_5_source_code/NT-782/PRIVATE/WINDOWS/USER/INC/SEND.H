@@ -682,6 +682,28 @@ PBYTE ReserveLargeBytes_Client(
 
 #define MSGDATA() (mp.pmsg)
 
+#ifdef _ARM64_
+#define MESSAGECALL(api) \
+LONG_PTR api(            \
+    HWND hwnd,           \
+    UINT msg,            \
+    WPARAM wParam,       \
+    LPARAM lParam,       \
+    ULONG_PTR xParam,    \
+    ULONG_PTR xpfnProc,  \
+    BOOL bAnsi)
+
+#define SMESSAGECALL(api) \
+LONG_PTR Sfn ## api(      \
+    HWND hwnd,            \
+    UINT msg,             \
+    WPARAM wParam,        \
+    LPARAM lParam,        \
+    ULONG_PTR xParam,     \
+    ULONG_PTR xpfnProc,   \
+    DWORD dwSCMSFlags,    \
+    PSMS psms)
+#else
 #define MESSAGECALL(api) \
 LONG api(                \
     HWND hwnd,           \
@@ -702,6 +724,7 @@ LONG Sfn ## api(                \
     DWORD xpfnProc,      \
     DWORD dwSCMSFlags,   \
     PSMS psms)
+#endif
 
 #define BEGINSEND(api) \
 typedef struct _ ## api ## MSGPTRS { \

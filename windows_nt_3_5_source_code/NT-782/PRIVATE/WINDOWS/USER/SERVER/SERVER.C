@@ -148,12 +148,12 @@ void CalcSyncOnlyMessages(
 \***************************************************************************/
 
 #define WRAPPFN(pfn, type) \
-LONG xxxWrap ## pfn(                                   \
+LONG_PTR xxxWrap ## pfn(                               \
     PWND pwnd,                                         \
     UINT message,                                      \
-    DWORD wParam,                                      \
-    LONG lParam,                                       \
-    DWORD xParam)                                      \
+    WPARAM wParam,                                     \
+    LPARAM lParam,                                     \
+    ULONG_PTR xParam)                                  \
 {                                                      \
     return xxx ## pfn((type)pwnd, message, wParam, lParam);  \
 }
@@ -173,14 +173,14 @@ WRAPPFN(MDIActivateDlgProc, PWND)
 WRAPPFN(MB_DlgProc, PWND)
 WRAPPFN(DefWindowProc, PWND)
 
-DWORD xxxWrapCallNextHookEx(
+LONG_PTR xxxWrapCallNextHookEx(
     PWND pwnd,
     UINT message,
-    DWORD wParam,
-    LONG lParam,
-    DWORD xParam)
+    WPARAM wParam,
+    LPARAM lParam,
+    ULONG_PTR xParam)
 {
-    return xxxCallNextHookEx((int)pwnd, message, wParam);
+    return xxxCallNextHookEx((int)(LONG_PTR)pwnd, message, (DWORD)wParam);
 }
 
 /***************************************************************************\
@@ -191,12 +191,12 @@ DWORD xxxWrapCallNextHookEx(
 *
 \***************************************************************************/
 
-DWORD xxxUnusedFunctionId(
+LONG_PTR xxxUnusedFunctionId(
     PWND pwnd,
     UINT message,
-    DWORD wParam,
-    LONG lParam,
-    DWORD xParam)
+    WPARAM wParam,
+    LPARAM lParam,
+    ULONG_PTR xParam)
 {
     return 0;
 }
@@ -211,14 +211,14 @@ DWORD xxxUnusedFunctionId(
 * 21-Apr-1993 johnc   created
 \***************************************************************************/
 
-DWORD xxxWrapCallWindowProc(
+LONG_PTR xxxWrapCallWindowProc(
     PWND pwnd,
     UINT message,
-    DWORD wParam,
-    LONG lParam,
-    DWORD xParam)
+    WPARAM wParam,
+    LPARAM lParam,
+    ULONG_PTR xParam)
 {
-    DWORD dwRet = 0;
+    LONG_PTR dwRet = 0;
     PCALLPROCDATA pCPD;
 
     pCPD = HMValidateHandleNoRip((PVOID)xParam, TYPE_CALLPROC);
@@ -226,20 +226,20 @@ DWORD xxxWrapCallWindowProc(
     if (pCPD) {
         dwRet = ScSendMessage(HW(pwnd), message, wParam, lParam,
                     pCPD->pfnClientPrevious,
-                    (DWORD)(gpsi->apfnClientA.pfnDispatchMessage),
+                    (ULONG_PTR)(gpsi->apfnClientA.pfnDispatchMessage),
                     pCPD->wType & CPD_UNICODE_TO_ANSI ? SCMS_FLAGS_ANSI : 0);
     } else {
         /*
          * If it is not a real call proc handle it must be a special
          * handler for editwndproc.
          */
-        UserAssert( xParam == (DWORD)gpsi->apfnClientA.pfnEditWndProc ||
-                xParam == (DWORD)gpsi->apfnClientW.pfnEditWndProc);
+        UserAssert( xParam == (ULONG_PTR)gpsi->apfnClientA.pfnEditWndProc ||
+                xParam == (ULONG_PTR)gpsi->apfnClientW.pfnEditWndProc);
 
         dwRet = ScSendMessage(HW(pwnd), message, wParam, lParam,
-                    (DWORD)xParam,
-                    (DWORD)(gpsi->apfnClientA.pfnDispatchMessage),
-                    xParam == (DWORD)gpsi->apfnClientA.pfnEditWndProc ? SCMS_FLAGS_ANSI : 0);
+                    (ULONG_PTR)xParam,
+                    (ULONG_PTR)(gpsi->apfnClientA.pfnDispatchMessage),
+                    xParam == (ULONG_PTR)gpsi->apfnClientA.pfnEditWndProc ? SCMS_FLAGS_ANSI : 0);
     }
 
     return dwRet;

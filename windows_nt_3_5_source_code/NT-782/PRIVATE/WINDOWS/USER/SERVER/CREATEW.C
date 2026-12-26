@@ -766,7 +766,7 @@ CantFindClassMessageAndFail:
     /*
      * Send a NCCREATE message to the window.
      */
-    if (!xxxSendMessage(pwnd, WM_NCCREATE, 0L, (LONG)&cs)) {
+    if (!xxxSendMessage(pwnd, WM_NCCREATE, 0L, (LPARAM)&cs)) {
 
 MemError:
 
@@ -851,7 +851,7 @@ MemError:
     /*
      * Send a CREATE message to the window.
      */
-    if (xxxSendMessage(pwnd, WM_CREATE, 0L, (LONG)&cs) == -1L) {
+    if (xxxSendMessage(pwnd, WM_CREATE, 0L, (LPARAM)&cs) == -1L) {
         if (fLockParent)
             ThreadUnlock(&tlpwndParent);
         if (ThreadUnlock(&tlpwnd))

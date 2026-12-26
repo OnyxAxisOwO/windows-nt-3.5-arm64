@@ -1315,7 +1315,7 @@ LONG WINAPI CallWindowProcAorW(
             if ((message >= WM_USER) || gapfnScSendMessage[message] == fnDWORD) {
                 pfn = (WNDPROC)pCPD->pfnClientPrevious;
             } else {
-                return CsSendMessage(hwnd, message, wParam, lParam, (DWORD)pfn,
+                return CsSendMessage(hwnd, message, wParam, lParam, (ULONG_PTR)pfn,
                         FNID_CALLWINDOWPROC, bAnsi);
             }
         } else {
@@ -1365,7 +1365,7 @@ LRESULT WINAPI DefFrameProcW(
     LPARAM lParam)
 {
     return CsSendMessage(hwnd, message, wParam, lParam,
-        (DWORD)hwndMDIClient, FNID_DEFFRAMEPROC, FALSE);
+        (ULONG_PTR)hwndMDIClient, FNID_DEFFRAMEPROC, FALSE);
 }
 
 LRESULT WINAPI DefFrameProcA(
@@ -1447,13 +1447,13 @@ DWORD WINAPI _ClientGetListboxString(
 * 04-12-91 ScottLu Created.
 \***************************************************************************/
 
-LONG fnINLBOXSTRING(
+LONG_PTR fnINLBOXSTRING(
     HWND hwnd,
     UINT msg,
-    DWORD wParam,
-    LONG lParam,
-    DWORD xParam,
-    DWORD xpfn,
+    WPARAM wParam,
+    LPARAM lParam,
+    ULONG_PTR xParam,
+    ULONG_PTR xpfn,
     BOOL bAnsi)
 {
     DWORD dw;
@@ -1499,13 +1499,13 @@ LONG fnINLBOXSTRING(
 * 04-12-91 ScottLu Created.
 \***************************************************************************/
 
-LONG fnOUTLBOXSTRING(
+LONG_PTR fnOUTLBOXSTRING(
     HWND hwnd,
     UINT msg,
-    DWORD wParam,
-    LONG lParam,
-    DWORD xParam,
-    DWORD xpfn,
+    WPARAM wParam,
+    LPARAM lParam,
+    ULONG_PTR xParam,
+    ULONG_PTR xpfn,
     BOOL bAnsi)
 {
     DWORD cchUnicode;
@@ -1541,13 +1541,13 @@ LONG fnOUTLBOXSTRING(
 * 04-12-91 ScottLu Created.
 \***************************************************************************/
 
-LONG fnINCBOXSTRING(
+LONG_PTR fnINCBOXSTRING(
     HWND hwnd,
     UINT msg,
-    DWORD wParam,
-    LONG lParam,
-    DWORD xParam,
-    DWORD xpfn,
+    WPARAM wParam,
+    LPARAM lParam,
+    ULONG_PTR xParam,
+    ULONG_PTR xpfn,
     BOOL bAnsi)
 {
     DWORD dw;
@@ -1593,13 +1593,13 @@ LONG fnINCBOXSTRING(
 * 04-12-91 ScottLu Created.
 \***************************************************************************/
 
-LONG fnOUTCBOXSTRING(
+LONG_PTR fnOUTCBOXSTRING(
     HWND hwnd,
     UINT msg,
-    DWORD wParam,
-    LONG lParam,
-    DWORD xParam,
-    DWORD xpfn,
+    WPARAM wParam,
+    LPARAM lParam,
+    ULONG_PTR xParam,
+    ULONG_PTR xpfn,
     BOOL bAnsi)
 {
     DWORD cchUnicode;
@@ -1633,13 +1633,13 @@ LONG fnOUTCBOXSTRING(
 * 08-04-91 ScottLu Created.
 \***************************************************************************/
 
-LONG fnHDCDWORD(
+LONG_PTR fnHDCDWORD(
     HWND hwnd,
     UINT msg,
-    DWORD wParam,
-    LONG lParam,
-    DWORD xParam,
-    DWORD xpfn,
+    WPARAM wParam,
+    LPARAM lParam,
+    ULONG_PTR xParam,
+    ULONG_PTR xpfn,
     BOOL bAnsi)
 {
     wParam = (DWORD)GdiConvertDC((HDC)wParam);
@@ -1660,13 +1660,13 @@ LONG fnHDCDWORD(
 
 #define CCHCAPTIONMAX 80
 
-LONG fnHRGNDWORD(
+LONG_PTR fnHRGNDWORD(
     HWND hwnd,
     UINT msg,
-    DWORD wParam,
-    LONG lParam,
-    DWORD xParam,
-    DWORD xpfn,
+    WPARAM wParam,
+    LPARAM lParam,
+    ULONG_PTR xParam,
+    ULONG_PTR xpfn,
     BOOL bAnsi)
 {
 
@@ -1691,13 +1691,13 @@ LONG fnHRGNDWORD(
 * Wrote it.
 \**************************************************************************/
 
-LONG fnHFONTDWORD(
+LONG_PTR fnHFONTDWORD(
     HWND hwnd,
     UINT msg,
-    DWORD wParam,
-    LONG lParam,
-    DWORD xParam,
-    DWORD xpfn,
+    WPARAM wParam,
+    LPARAM lParam,
+    ULONG_PTR xParam,
+    ULONG_PTR xpfn,
     BOOL bAnsi)
 {
 
@@ -1722,13 +1722,13 @@ LONG fnHFONTDWORD(
 * Wrote it.
 \**************************************************************************/
 
-LONG fnHFONTDWORDDWORD(
+LONG_PTR fnHFONTDWORDDWORD(
     HWND hwnd,
     UINT msg,
-    DWORD wParam,
-    LONG lParam,
-    DWORD xParam,
-    DWORD xpfn,
+    WPARAM wParam,
+    LPARAM lParam,
+    ULONG_PTR xParam,
+    ULONG_PTR xpfn,
     BOOL bAnsi)
 {
     DWORD h = fnDWORD(hwnd, msg, wParam, lParam, xParam, xpfn, bAnsi);
@@ -1880,13 +1880,13 @@ LONG DispatchMessageWorker(
 * 04-24-91 DarrinM      Created.
 \***************************************************************************/
 
-LONG fnINLPCREATESTRUCT(
+LONG_PTR fnINLPCREATESTRUCT(
     HWND hwnd,
     UINT msg,
-    DWORD wParam,
-    LONG lParam,
-    DWORD xParam,
-    DWORD xpfn,
+    WPARAM wParam,
+    LPARAM lParam,
+    ULONG_PTR xParam,
+    ULONG_PTR xpfn,
     BOOL bAnsi)
 {
     LPCREATESTRUCT pcs = (LPCREATESTRUCT)lParam;
@@ -1910,13 +1910,13 @@ LONG fnINLPCREATESTRUCT(
               ((pwnd = ValidateHwnd(hwnd)) && (pwnd->lpfnWndProc == gpsi->aStoCidPfn[FNID_MDICLIENT-FNID_START]) ) ) ) {
 
         return fnINLPCLIENTCREATESTRUCT(hwnd, msg, wParam,
-                (LONG)pcs, xParam, xpfn, bAnsi);
+                (LPARAM)pcs, xParam, xpfn, bAnsi);
     } else if (pcs->dwExStyle & WS_EX_MDICHILD) {
         return fnINLPMDICHILDCREATESTRUCT(hwnd, msg, wParam,
-                (LONG)pcs, xParam, xpfn, bAnsi);
+                (LPARAM)pcs, xParam, xpfn, bAnsi);
     }
 
-    return fnINLPNORMALCREATESTRUCT(hwnd, msg, wParam, (LONG)pcs,
+    return fnINLPNORMALCREATESTRUCT(hwnd, msg, wParam, (LPARAM)pcs,
             xParam, xpfn, bAnsi);
 
 }

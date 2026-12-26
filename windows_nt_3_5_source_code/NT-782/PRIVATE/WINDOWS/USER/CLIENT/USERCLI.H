@@ -28,8 +28,13 @@
  * This prototype is needed in client\globals.h which is included unintentionally
  * from usersrv.h
  */
+#ifdef _ARM64_
+typedef LONG_PTR (APIENTRY *CFNSCSENDMESSAGE)(HWND, UINT, WPARAM, LPARAM,
+        ULONG_PTR, ULONG_PTR, BOOL);
+#else
 typedef LONG (APIENTRY *CFNSCSENDMESSAGE)(HWND, UINT, DWORD, LONG,
         DWORD, DWORD, BOOL);
+#endif
 
 /***************************************************************************\
 *
@@ -119,6 +124,19 @@ PCTI PctiCurrent(VOID);
  * This macro can check to see if a function pointer is a server side
  * procedure.
  */
+#ifdef _ARM64_
+#define ISSERVERSIDEPROC(p) (((ULONG_PTR)(p)) >= FNID_START && ((ULONG_PTR)(p)) <= FNID_END)
+
+typedef LRESULT (WINAPI *GENERICPROC)();
+
+#define CALLPROC(p) ((GENERICPROC)(p))
+
+#define CALLPROC_WOWCHECK(pfn, hwnd, msg, wParam, lParam)       \
+    (((WNDPROC)(pfn))(hwnd, msg, wParam, lParam))
+
+#define CALLPROC_WOWCHECKPWW(pfn, hwnd, msg, wParam, lParam, pww)       \
+    (((WNDPROC)(pfn))(hwnd, msg, wParam, lParam))
+#else
 #define ISSERVERSIDEPROC(p) (((DWORD)p) >= FNID_START && ((DWORD)p) <= FNID_END)
 
 /*
@@ -135,6 +153,7 @@ typedef int (WINAPI *GENERICPROC)();
 
 #define CALLPROC_WOWCHECKPWW(pfn, hwnd, msg, wParam, lParam, pww)       \
     ((WNDPROC_WOW & (DWORD)pfn) ? (*pfnWowWndProcEx)(hwnd, msg, wParam, lParam, (DWORD)pfn, pww) : ((WNDPROC)pfn)(hwnd, msg, wParam, lParam))
+#endif
 
 #define ValidateHwnd(hwnd)  ((PWND)ClientValidateHandle(hwnd, TYPE_WINDOW))
 #define ValidateHmenu(hwnd)  ((PMENU)ClientValidateHandle(hwnd, TYPE_MENU))
@@ -568,10 +587,17 @@ void RW_RegisterEdit(void);
 /*
  * Message thunks.
  */
+#ifdef _ARM64_
+#define MESSAGEPROTO(func) \
+LONG_PTR CALLBACK fn ## func(                                     \
+        HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, \
+        ULONG_PTR xParam, ULONG_PTR xpfnWndProc, BOOL bAnsi)
+#else
 #define MESSAGEPROTO(func) \
 LONG CALLBACK fn ## func(                                     \
         HWND hwnd, UINT msg, DWORD wParam, LONG lParam, \
         DWORD xParam, DWORD xpfnWndProc, BOOL bAnsi)
+#endif
 
 MESSAGEPROTO(SETLOCALE);
 MESSAGEPROTO(OPTOUTLPDWORDOPTOUTLPDWORD);
@@ -633,17 +659,17 @@ MESSAGEPROTO(NEXTMENU);
  * clhook.c
  */
 DWORD fnHkINTRUEINLPCWPSTRUCTW(HWND hwnd, UINT message, WPARAM wParam,
-        LPARAM lParam, DWORD xParam);
+        LPARAM lParam, ULONG_PTR xParam);
 DWORD fnHkINTRUEINLPCWPSTRUCTA(HWND hwnd, UINT message, WPARAM wParam,
-        LPARAM lParam, DWORD xParam);
+        LPARAM lParam, ULONG_PTR xParam);
 DWORD fnHkINFALSEINLPCWPSTRUCTW(HWND hwnd, UINT message, WPARAM wParam,
-        LPARAM lParam, DWORD xParam);
+        LPARAM lParam, ULONG_PTR xParam);
 DWORD fnHkINFALSEINLPCWPSTRUCTA(HWND hwnd, UINT message, WPARAM wParam,
-        LPARAM lParam, DWORD xParam);
+        LPARAM lParam, ULONG_PTR xParam);
 DWORD DispatchHookW(int dw, WPARAM wParam, LPARAM lParam, HOOKPROC pfn);
 DWORD DispatchHookA(int dw, WPARAM wParam, LPARAM lParam, HOOKPROC pfn);
-DWORD DispatchClientMessage(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam, WNDPROC pfn);
-DWORD DispatchDlgProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam, WNDPROC pfn);
+LRESULT DispatchClientMessage(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam, WNDPROC pfn);
+LRESULT DispatchDlgProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam, WNDPROC pfn);
 
 /*
  * client.c
@@ -702,8 +728,8 @@ BOOL   ServerSendMessageCallback(HWND hWnd, UINT wMsg, DWORD wParam, LONG lParam
 BOOL   ServerPostThreadMessage(DWORD id, UINT msg, DWORD wParam, LONG lParam, BOOL bAnsi);
 BOOL   ServerSystemParametersInfo(UINT wFlag, DWORD wParam, LPVOID lpData, UINT flags, BOOL bAnsi);
 BOOL   ServerCloseClipboard(VOID);
-DWORD  ServerGetListboxString(HWND hwnd, UINT msg, DWORD wParam, DWORD cb,
-         LPTSTR pString, DWORD xParam, DWORD xpfn, BOOL bAnsi);
+DWORD  ServerGetListboxString(HWND hwnd, UINT msg, WPARAM wParam, DWORD cb,
+         LPTSTR pString, ULONG_PTR xParam, ULONG_PTR xpfn, BOOL bAnsi);
 HANDLE ServerGetClipboardData(UINT fmt, LPBOOL lpfGlobalHandle);
 DWORD  ServerCallNoParam(DWORD xpfnProc);
 DWORD  ServerCallNoParamTranslate(DWORD xpfnProc);

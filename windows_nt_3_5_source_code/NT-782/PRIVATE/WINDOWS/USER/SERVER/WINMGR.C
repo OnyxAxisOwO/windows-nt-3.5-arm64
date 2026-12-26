@@ -61,8 +61,8 @@ LONG xxxCallWindowProc(
     UserAssert(bAnsi == 0 || bAnsi == SCMS_FLAGS_ANSI);
 
     lRet = ScSendMessage(hwnd, message, wParam, lParam,
-            (DWORD)pfn2,
-            (DWORD)(gpsi->apfnClientA.pfnDispatchMessage),
+            (ULONG_PTR)pfn2,
+            (ULONG_PTR)(gpsi->apfnClientA.pfnDispatchMessage),
             bAnsi);
 
     return lRet;

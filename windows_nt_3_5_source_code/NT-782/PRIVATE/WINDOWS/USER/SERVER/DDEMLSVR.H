@@ -39,5 +39,5 @@ PVOID _CsValidateInstance(HANDLE hInst);
 // CSR callbacks
 
 DWORD ClientEventCallback(PVOID pcii, PEVENT_PACKET pep);
-DWORD ClientGetDDEHookData(UINT message, LONG lParam, PDDEML_MSG_HOOK_DATA pdmhd);
+DWORD ClientGetDDEHookData(UINT message, LPARAM lParam, PDDEML_MSG_HOOK_DATA pdmhd);
 

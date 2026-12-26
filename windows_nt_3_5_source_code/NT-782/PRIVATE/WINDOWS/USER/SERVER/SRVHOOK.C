@@ -11,8 +11,8 @@
 #include "precomp.h"
 #pragma hdrstop
 
-LONG fnHkINLPCBTCREATESTRUCT(UINT msg, DWORD wParam, LPCBT_CREATEWND pcbt,
-    DWORD xpfnProc, BOOL bAnsi);
+LONG fnHkINLPCBTCREATESTRUCT(UINT msg, WPARAM wParam, LPCBT_CREATEWND pcbt,
+    ULONG_PTR xpfnProc, BOOL bAnsi);
 
 /***************************************************************************\
 * xxxHkCallHook
@@ -73,7 +73,7 @@ int xxxHkCallHook(
                 ((LPCWPSTRUCT)lParam)->message,
                 ((LPCWPSTRUCT)lParam)->wParam,
                 ((LPCWPSTRUCT)lParam)->lParam,
-                (DWORD)pfnHookProc, (DWORD)pfnHk, (phk->flags & HF_ANSI) ?
+                (ULONG_PTR)pfnHookProc, (ULONG_PTR)pfnHk, (phk->flags & HF_ANSI) ?
                         (SCMS_FLAGS_ANSI|SCMS_FLAGS_INONLY) : SCMS_FLAGS_INONLY);
     }
 
@@ -98,7 +98,7 @@ int xxxHkCallHook(
                     MAKELONG((WORD)nCode, (WORD)phk->iHook),
                     wParam,
                     (LPCBT_CREATEWND)lParam,
-                    (DWORD)pfnHookProc,
+                    (ULONG_PTR)pfnHookProc,
                     (phk->flags & HF_ANSI) ? TRUE : FALSE);
             break;
 
@@ -109,8 +109,8 @@ int xxxHkCallHook(
              * simple.
              */
             nRet = fnHkINLPRECT(MAKELONG((UINT)nCode, (UINT)phk->iHook),
-                    wParam, (LPRECT)lParam, (DWORD)pfnHookProc,
-                    (DWORD)ppfnClient->pfnDispatchHook);
+                    wParam, (LPRECT)lParam, (ULONG_PTR)pfnHookProc,
+                    (ULONG_PTR)ppfnClient->pfnDispatchHook);
             break;
 
         case HCBT_ACTIVATE:
@@ -119,7 +119,7 @@ int xxxHkCallHook(
              */
             nRet = fnHkINLPCBTACTIVATESTRUCT(MAKELONG((UINT)nCode,
                     (UINT)phk->iHook), wParam, (LPCBTACTIVATESTRUCT)lParam,
-                    (DWORD)pfnHookProc, (DWORD)ppfnClient->pfnDispatchHook);
+                    (ULONG_PTR)pfnHookProc, (ULONG_PTR)ppfnClient->pfnDispatchHook);
             break;
 
         default:
@@ -128,8 +128,8 @@ int xxxHkCallHook(
              * The rest of the cbt hooks are all dword parameters.
              */
             nRet = fnHkINDWORD(MAKELONG((UINT)nCode, (UINT)phk->iHook),
-                    wParam, lParam, (DWORD)pfnHookProc,
-                    (DWORD)ppfnClient->pfnDispatchHook, &phk->flags);
+                    wParam, lParam, (ULONG_PTR)pfnHookProc,
+                    (ULONG_PTR)ppfnClient->pfnDispatchHook, &phk->flags);
             break;
         }
         break;
@@ -140,8 +140,8 @@ int xxxHkCallHook(
          *
          */
         nRet = fnHkINDWORD(MAKELONG((UINT)nCode, (UINT)phk->iHook),
-                wParam, lParam, (DWORD)pfnHookProc,
-                (DWORD)ppfnClient->pfnDispatchHook, &phk->flags);
+                wParam, lParam, (ULONG_PTR)pfnHookProc,
+                (ULONG_PTR)ppfnClient->pfnDispatchHook, &phk->flags);
         break;
 
     case WH_KEYBOARD:
@@ -151,8 +151,8 @@ int xxxHkCallHook(
          * These are dword parameters and are therefore real easy.
          */
         nRet = fnHkINDWORD(MAKELONG((UINT)nCode, (UINT)phk->iHook),
-                wParam, lParam, (DWORD)pfnHookProc,
-                (DWORD)ppfnClient->pfnDispatchHook, &phk->flags);
+                wParam, lParam, (ULONG_PTR)pfnHookProc,
+                (ULONG_PTR)ppfnClient->pfnDispatchHook, &phk->flags);
         break;
 
     case WH_MSGFILTER:
@@ -165,8 +165,8 @@ int xxxHkCallHook(
          * it, the lpMsg structure contents can all be treated verbatim.
          */
         nRet = fnHkINLPMSG(MAKELONG((UINT)nCode, (UINT)phk->iHook),
-                wParam, (LPMSG)lParam, (DWORD)pfnHookProc,
-                (DWORD)ppfnClient->pfnDispatchHook,
+                wParam, (LPMSG)lParam, (ULONG_PTR)pfnHookProc,
+                (ULONG_PTR)ppfnClient->pfnDispatchHook,
                 (phk->flags & HF_ANSI) ? TRUE : FALSE, &phk->flags);
         break;
 
@@ -224,8 +224,8 @@ int xxxHkCallHook(
              */
 // MakeClientJournalPlaybackCall:
             nRet = fnHkOPTINLPEVENTMSG(MAKELONG((UINT)nCode, (UINT)phk->iHook),
-                    (DWORD)PtoH(phk), (LPEVENTMSG)lParam, (DWORD)pfnHookProc,
-                    (DWORD)ppfnClient->pfnDispatchHook);
+                    (WPARAM)PtoH(phk), (LPEVENTMSG)lParam, (ULONG_PTR)pfnHookProc,
+                    (ULONG_PTR)ppfnClient->pfnDispatchHook);
 #ifdef HOOKBATCH
         }
 
@@ -287,8 +287,8 @@ int xxxHkCallHook(
     case WH_JOURNALRECORD:
 
         nRet = fnHkOPTINLPEVENTMSG(MAKELONG((UINT)nCode, (UINT)phk->iHook),
-                wParam, (LPEVENTMSG)lParam, (DWORD)pfnHookProc,
-                (DWORD)ppfnClient->pfnDispatchHook);
+                wParam, (LPEVENTMSG)lParam, (ULONG_PTR)pfnHookProc,
+                (ULONG_PTR)ppfnClient->pfnDispatchHook);
         break;
 
     case WH_DEBUG:
@@ -296,8 +296,8 @@ int xxxHkCallHook(
          * This takes an lpDebugHookStruct.
          */
         nRet = fnHkINLPDEBUGHOOKSTRUCT(MAKELONG((UINT)nCode, (UINT)phk->iHook),
-                wParam, (LPDEBUGHOOKINFO)lParam, (DWORD)pfnHookProc,
-                (DWORD)ppfnClient->pfnDispatchHook);
+                wParam, (LPDEBUGHOOKINFO)lParam, (ULONG_PTR)pfnHookProc,
+                (ULONG_PTR)ppfnClient->pfnDispatchHook);
         break;
 
     case WH_MOUSE:
@@ -307,7 +307,7 @@ int xxxHkCallHook(
 MouseHook:
         nRet = fnHkINLPMOUSEHOOKSTRUCT(MAKELONG((UINT)nCode, (UINT)phk->iHook),
                 wParam, (LPMOUSEHOOKSTRUCT)lParam,
-                (DWORD)pfnHookProc, (DWORD)ppfnClient->pfnDispatchHook, &phk->flags);
+                (ULONG_PTR)pfnHookProc, (ULONG_PTR)ppfnClient->pfnDispatchHook, &phk->flags);
         break;
     }
 
@@ -326,12 +326,12 @@ MouseHook:
 #define VALIDATEPROC(x) (((DWORD)x) >= FNID_START && ((DWORD)x) <= FNID_END)
 #define CALLPROC(p)     FNID(p)
 
-DWORD fnHkINTRUEINLPCWPSTRUCT(
+LONG_PTR fnHkINTRUEINLPCWPSTRUCT(
     PWND pwnd,
     UINT message,
-    DWORD wParam,
-    DWORD lParam,
-    DWORD xParam)
+    WPARAM wParam,
+    LPARAM lParam,
+    ULONG_PTR xParam)
 {
     CWPSTRUCT cwp;
 
@@ -343,15 +343,15 @@ DWORD fnHkINTRUEINLPCWPSTRUCT(
     if (!VALIDATEPROC(xParam))
         return 0;
 
-    return CALLPROC(xParam)((PWND)HC_ACTION, TRUE, (UINT)&cwp, 0, 0);
+    return CALLPROC(xParam)((PWND)HC_ACTION, TRUE, (WPARAM)&cwp, 0, 0);
 }
 
-DWORD fnHkINFALSEINLPCWPSTRUCT(
+LONG_PTR fnHkINFALSEINLPCWPSTRUCT(
     PWND pwnd,
     UINT message,
-    DWORD wParam,
-    DWORD lParam,
-    DWORD xParam)
+    WPARAM wParam,
+    LPARAM lParam,
+    ULONG_PTR xParam)
 {
     CWPSTRUCT cwp;
 
@@ -363,7 +363,7 @@ DWORD fnHkINFALSEINLPCWPSTRUCT(
     if (!VALIDATEPROC(xParam))
         return 0;
 
-    return CALLPROC(xParam)((PWND)HC_ACTION, FALSE, (UINT)&cwp, 0, 0);
+    return CALLPROC(xParam)((PWND)HC_ACTION, FALSE, (WPARAM)&cwp, 0, 0);
 }
 
 /***************************************************************************\
@@ -378,9 +378,9 @@ DWORD fnHkINFALSEINLPCWPSTRUCT(
 
 LONG fnHkINLPCBTCREATESTRUCT(
     UINT msg,
-    DWORD wParam,
+    WPARAM wParam,
     LPCBT_CREATEWND pcbt,
-    DWORD xpfnProc,
+    ULONG_PTR xpfnProc,
     BOOL bAnsi)
 {
     LPCREATESTRUCT pcs = pcbt->lpcs;

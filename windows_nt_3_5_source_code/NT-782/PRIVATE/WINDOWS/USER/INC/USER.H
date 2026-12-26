@@ -136,10 +136,17 @@ typedef struct _FNGENERICMSG {
     CSR_QLPC_API_MSG csr;
     HWND hwnd;
     UINT msg;
+#ifdef _ARM64_
+    WPARAM wParam;
+    LPARAM lParam;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
+#else
     DWORD wParam;
     LONG lParam;
     DWORD xParam;
     DWORD xpfnProc;
+#endif
 } FNGENERICMSG, *PFNGENERICMSG;
 
 /*
@@ -524,8 +531,13 @@ typedef struct tagPROCESSINFO *PPROCESSINFO;
 DECLARE_HANDLE(HQ);
 DECLARE_HANDLE(HTHREADINFO);
 
+#ifdef _ARM64_
+typedef LONG_PTR (APIENTRY *WNDPROC_PWND)(PWND, UINT, WPARAM, LPARAM);
+typedef LONG_PTR (APIENTRY *WNDPROC_PWNDEX)(PWND, UINT, WPARAM, LPARAM, ULONG_PTR);
+#else
 typedef LONG (APIENTRY *WNDPROC_PWND)(PWND, UINT, DWORD, LONG);
 typedef LONG (APIENTRY *WNDPROC_PWNDEX)(PWND, UINT, DWORD, LONG, DWORD);
+#endif
 typedef BOOL (APIENTRY *WNDENUMPROC_PWND)(PWND, LPARAM);
 
 /*
@@ -1141,7 +1153,11 @@ typedef struct tagHOOK {   /* hk */
     PVOID           hheapDesktop;       // Allocation source
     struct tagHOOK *sphkNext;
     int             iHook;              // WH_xxx hook type
+#ifdef _ARM64_
+    ULONG_PTR       offPfn;
+#else
     DWORD           offPfn;
+#endif
     UINT            flags;              // HF_xxx flags
     int             ihmod;
     HTHREADINFO     htiHooked;
@@ -2906,8 +2922,8 @@ DWORD APIENTRY CsGetCPD(HWND hwnd, DWORD dwType, DWORD dwProc);
 
 
 DWORD ClientGetListboxString(HWND hwnd, UINT msg,
-        DWORD wParam, DWORD cb, LPTSTR lParam,
-        DWORD xParam, DWORD xpfn, BOOL bAnsi, BOOL bNotString);
+        WPARAM wParam, DWORD cb, LPTSTR lParam,
+        ULONG_PTR xParam, ULONG_PTR xpfn, BOOL bAnsi, BOOL bNotString);
 HCURSOR ClientLoadCreateCursorIcon(HANDLE hmod, LPCTSTR lpName,
         LPTSTR lpType);
 HMENU ClientLoadCreateMenu(HANDLE hmod, LPTSTR lpName);
@@ -2933,32 +2949,32 @@ BOOL CopyToClient(LPBYTE lpByte, LPBYTE lpByteClient,
  * Hook thunks.
  */
 DWORD CALLBACK fnHkINLPRECT(DWORD nCode,
-        DWORD wParam, LPRECT lParam,
-        DWORD xParam, DWORD xpfnProc);
+        WPARAM wParam, LPRECT lParam,
+        ULONG_PTR xParam, ULONG_PTR xpfnProc);
 DWORD CALLBACK fnHkINDWORD(DWORD nCode,
-        DWORD wParam, LONG lParam,
-        DWORD xParam, DWORD xpfnProc, LPDWORD lpFlags);
+        WPARAM wParam, LPARAM lParam,
+        ULONG_PTR xParam, ULONG_PTR xpfnProc, LPDWORD lpFlags);
 DWORD CALLBACK fnHkINLPMSG(DWORD nCode,
-        DWORD wParam, LPMSG lParam,
-        DWORD xParam, DWORD xpfnProc, BOOL bAnsi, LPDWORD lpFlags);
+        WPARAM wParam, LPMSG lParam,
+        ULONG_PTR xParam, ULONG_PTR xpfnProc, BOOL bAnsi, LPDWORD lpFlags);
 DWORD CALLBACK fnHkOPTINLPEVENTMSG(DWORD nCode,
-        DWORD wParam, LPEVENTMSGMSG lParam,
-        DWORD xParam, DWORD xpfnProc);
+        WPARAM wParam, LPEVENTMSGMSG lParam,
+        ULONG_PTR xParam, ULONG_PTR xpfnProc);
 DWORD CALLBACK fnHkINLPDEBUGHOOKSTRUCT(DWORD nCode,
-        DWORD wParam, LPDEBUGHOOKINFO lParam,
-        DWORD xParam, DWORD xpfnProc);
+        WPARAM wParam, LPDEBUGHOOKINFO lParam,
+        ULONG_PTR xParam, ULONG_PTR xpfnProc);
 DWORD CALLBACK fnHkINLPMOUSEHOOKSTRUCT(DWORD nCode,
-        DWORD wParam, LPMOUSEHOOKSTRUCT lParam,
-        DWORD xParam, DWORD xpfnProc, LPDWORD lpFlags);
+        WPARAM wParam, LPMOUSEHOOKSTRUCT lParam,
+        ULONG_PTR xParam, ULONG_PTR xpfnProc, LPDWORD lpFlags);
 DWORD CALLBACK fnHkINLPCBTACTIVATESTRUCT(DWORD nCode,
-        DWORD wParam, LPCBTACTIVATESTRUCT lParam,
-        DWORD xParam, DWORD xpfnProc);
+        WPARAM wParam, LPCBTACTIVATESTRUCT lParam,
+        ULONG_PTR xParam, ULONG_PTR xpfnProc);
 DWORD CALLBACK fnHkINLPCBTCSTRUCT(UINT msg,
-        DWORD wParam, LPCBT_CREATEWND pcbt,
-        DWORD xpfnProc, BOOL bAnsi);
+        WPARAM wParam, LPCBT_CREATEWND pcbt,
+        ULONG_PTR xpfnProc, BOOL bAnsi);
 DWORD CALLBACK fnHkINLPCBTMDICCSTRUCT(UINT msg,
-        DWORD wParam, LPCBT_CREATEWND pcbt,
-        DWORD xpfnProc, BOOL bAnsi);
+        WPARAM wParam, LPCBT_CREATEWND pcbt,
+        ULONG_PTR xpfnProc, BOOL bAnsi);
 
 DWORD _WOWDlgInit(HWND hwndDlg, LONG lParam);
 HANDLE _GetEditDS(VOID);

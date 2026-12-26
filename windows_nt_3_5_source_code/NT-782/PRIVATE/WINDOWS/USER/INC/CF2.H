@@ -27,10 +27,10 @@ typedef struct _FNINWPARAMCHARMSG {
     CSR_QLPC_API_MSG csr;
     HWND hwnd;
     UINT msg;
-    DWORD wParam;
-    LONG lParam;
-    DWORD xParam;
-    DWORD xpfnProc;
+    WPARAM wParam;
+    LPARAM lParam;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
 } FNINWPARAMCHARMSG;
 
 #ifdef SENDSIDE
@@ -52,7 +52,7 @@ MESSAGECALL(fnINWPARAMCHAR)
                 UserAssert(HIWORD(dwT) == 0);
                 wParam = MAKELONG(LOWORD(dwT),HIWORD(wParam));  // rebuild pos & key wParam
             } else {
-                RtlMBMessageWParamCharToWCS(msg, &wParam);
+                RtlMBMessageWParamCharToWCS(msg, (PDWORD)&wParam);
             }
         }
 
@@ -103,9 +103,9 @@ typedef struct _SERVERGETLISTBOXSTRINGMSG {
     CSR_QLPC_API_MSG csr;
     HWND hwnd;
     UINT msg;
-    DWORD wParam;
-    DWORD xParam;
-    DWORD xpfn;
+    WPARAM wParam;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfn;
     BOOL bNotString;
 } SERVERGETLISTBOXSTRINGMSG;
 
@@ -113,11 +113,11 @@ typedef struct _SERVERGETLISTBOXSTRINGMSG {
 DWORD ServerGetListboxString(
     HWND hwnd,
     UINT msg,
-    DWORD wParam,
+    WPARAM wParam,
     DWORD cchUnicode,
     LPTSTR pString,
-    DWORD xParam,
-    DWORD xpfn,
+    ULONG_PTR xParam,
+    ULONG_PTR xpfn,
     BOOL bAnsi)
 {
     BEGINSEND(SERVERGETLISTBOXSTRING)
@@ -398,19 +398,19 @@ RECVCALL(CsCreateWindowEx, CSCREATEWINDOWEXMSG)
 typedef struct _FNHKINLPRECTMSG {
     CSR_QLPC_API_MSG csr;
     DWORD nCode;
-    DWORD wParam;
+    WPARAM wParam;
     RECT rect;
-    DWORD xParam;
-    DWORD xpfnProc;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
 } FNHKINLPRECTMSG;
 
 #ifdef SENDSIDE
 DWORD fnHkINLPRECT(
     DWORD nCode,
-    DWORD wParam,
+    WPARAM wParam,
     LPRECT prect,
-    DWORD xParam,
-    DWORD xpfnProc)
+    ULONG_PTR xParam,
+    ULONG_PTR xpfnProc)
 {
     BEGINSEND(FNHKINLPRECT)
 
@@ -448,19 +448,19 @@ RECVCALL(fnHkINLPRECT, FNHKINLPRECTMSG)
 typedef struct _FNHKINDWORDMSG {
     CSR_QLPC_API_MSG csr;
     DWORD nCode;
-    DWORD wParam;
-    LONG lParam;
-    DWORD xParam;
-    DWORD xpfnProc;
+    WPARAM wParam;
+    LPARAM lParam;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
 } FNHKINDWORDMSG;
 
 #ifdef SENDSIDE
 DWORD fnHkINDWORD(
     DWORD nCode,
-    DWORD wParam,
-    LONG lParam,
-    DWORD xParam,
-    DWORD xpfnProc,
+    WPARAM wParam,
+    LPARAM lParam,
+    ULONG_PTR xParam,
+    ULONG_PTR xpfnProc,
     LPDWORD lpFlags)
 {
     BEGINSEND(FNHKINDWORD)
@@ -499,19 +499,19 @@ RECVCALL(fnHkINDWORD, FNHKINDWORDMSG)
 typedef struct _FNHKINLPMSGMSG {
     CSR_QLPC_API_MSG csr;
     DWORD nCode;
-    DWORD wParam;
+    WPARAM wParam;
     MSG msg;
-    DWORD xParam;
-    DWORD xpfnProc;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
 } FNHKINLPMSGMSG;
 
 #ifdef SENDSIDE
 DWORD fnHkINLPMSG(
     DWORD nCode,
-    DWORD wParam,
+    WPARAM wParam,
     LPMSG pmsg,
-    DWORD xParam,
-    DWORD xpfnProc,
+    ULONG_PTR xParam,
+    ULONG_PTR xpfnProc,
     BOOL bAnsi,
     LPDWORD lpFlags)
 {
@@ -551,19 +551,19 @@ RECVCALL(fnHkINLPMSG, FNHKINLPMSGMSG)
 typedef struct _FNHKINLPDEBUGHOOKSTRUCTMSG {
     CSR_QLPC_API_MSG csr;
     DWORD nCode;
-    DWORD wParam;
+    WPARAM wParam;
     DEBUGHOOKINFO debughookstruct;
-    DWORD xParam;
-    DWORD xpfnProc;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
 } FNHKINLPDEBUGHOOKSTRUCTMSG;
 
 #ifdef SENDSIDE
 DWORD fnHkINLPDEBUGHOOKSTRUCT(
     DWORD nCode,
-    DWORD wParam,
+    WPARAM wParam,
     LPDEBUGHOOKINFO pdebughookstruct,
-    DWORD xParam,
-    DWORD xpfnProc)
+    ULONG_PTR xParam,
+    ULONG_PTR xpfnProc)
 {
     BEGINSEND(FNHKINLPDEBUGHOOKSTRUCT)
 
@@ -601,20 +601,20 @@ RECVCALL(fnHkINLPDEBUGHOOKSTRUCT, FNHKINLPDEBUGHOOKSTRUCTMSG)
 typedef struct _FNHKOPTINLPEVENTMSGMSG {
     CSR_QLPC_API_MSG csr;
     DWORD nCode;
-    DWORD wParam;
+    WPARAM wParam;
     LPEVENTMSGMSG peventmsgmsg;
-    DWORD xParam;
-    DWORD xpfnProc;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
     EVENTMSG eventmsgmsg;
 } FNHKOPTINLPEVENTMSGMSG;
 
 #ifdef SENDSIDE
 DWORD fnHkOPTINLPEVENTMSG(
     DWORD nCode,
-    DWORD wParam,
+    WPARAM wParam,
     LPEVENTMSGMSG peventmsgmsg,
-    DWORD xParam,
-    DWORD xpfnProc)
+    ULONG_PTR xParam,
+    ULONG_PTR xpfnProc)
 {
     BEGINSEND(FNHKOPTINLPEVENTMSG)
 
@@ -655,19 +655,19 @@ RECVCALL(fnHkOPTINLPEVENTMSG, FNHKOPTINLPEVENTMSGMSG)
 typedef struct _FNHKINLPMOUSEHOOKSTRUCTMSG {
     CSR_QLPC_API_MSG csr;
     DWORD nCode;
-    DWORD wParam;
+    WPARAM wParam;
     MOUSEHOOKSTRUCT mousehookstruct;
-    DWORD xParam;
-    DWORD xpfnProc;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
 } FNHKINLPMOUSEHOOKSTRUCTMSG;
 
 #ifdef SENDSIDE
 DWORD fnHkINLPMOUSEHOOKSTRUCT(
     DWORD nCode,
-    DWORD wParam,
+    WPARAM wParam,
     LPMOUSEHOOKSTRUCT pmousehookstruct,
-    DWORD xParam,
-    DWORD xpfnProc,
+    ULONG_PTR xParam,
+    ULONG_PTR xpfnProc,
     LPDWORD lpFlags)
 {
     BEGINSEND(FNHKINLPMOUSEHOOKSTRUCT)
@@ -706,19 +706,19 @@ RECVCALL(fnHkINLPMOUSEHOOKSTRUCT, FNHKINLPMOUSEHOOKSTRUCTMSG)
 typedef struct _FNHKINLPCBTACTIVATESTRUCTMSG {
     CSR_QLPC_API_MSG csr;
     DWORD nCode;
-    DWORD wParam;
+    WPARAM wParam;
     CBTACTIVATESTRUCT cbtactivatestruct;
-    DWORD xParam;
-    DWORD xpfnProc;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
 } FNHKINLPCBTACTIVATESTRUCTMSG;
 
 #ifdef SENDSIDE
 DWORD fnHkINLPCBTACTIVATESTRUCT(
     DWORD nCode,
-    DWORD wParam,
+    WPARAM wParam,
     LPCBTACTIVATESTRUCT pcbtactivatestruct,
-    DWORD xParam,
-    DWORD xpfnProc)
+    ULONG_PTR xParam,
+    ULONG_PTR xpfnProc)
 {
     BEGINSEND(FNHKINLPCBTACTIVATESTRUCT)
 
@@ -757,10 +757,10 @@ typedef struct _FNDWORDOPTINLPMSGMSG {
     CSR_QLPC_API_MSG csr;
     HWND hwnd;
     UINT msg;
-    DWORD wParam;
+    WPARAM wParam;
     LPMSG pmsgstruct;
-    DWORD xParam;
-    DWORD xpfnProc;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
     MSG msgstruct;
 } FNDWORDOPTINLPMSGMSG;
 
@@ -813,10 +813,10 @@ typedef struct _FNCOPYGLOBALDATAMSG {
     CSR_QLPC_API_MSG csr;
     HWND hwnd;
     UINT msg;
-    DWORD wParam;
+    WPARAM wParam;
     DWORD pData;
-    DWORD xParam;
-    DWORD xpfnProc;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
     HANDLE hSection;
 } FNCOPYGLOBALDATAMSG;
 
@@ -882,11 +882,11 @@ typedef struct _FNCOPYDATAMSG {
     CSR_QLPC_API_MSG csr;
     HWND hwnd;
     UINT msg;
-    DWORD wParam;
+    WPARAM wParam;
     BOOL fDataPresent;
     COPYDATASTRUCT cds;
-    DWORD xParam;
-    DWORD xpfnProc;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
     HANDLE hSection;
 } FNCOPYDATAMSG;
 
@@ -965,10 +965,10 @@ typedef struct _FNSENTDDEMSGMSG {
     CSR_QLPC_API_MSG csr;
     HWND hwnd;
     UINT msg;
-    DWORD wParam;
+    WPARAM wParam;
     DWORD lParam;
-    DWORD xParam;
-    DWORD xpfnProc;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
 } FNSENTDDEMSGMSG;
 
 #ifdef SENDSIDE
@@ -1052,10 +1052,10 @@ typedef struct _FNDDEINITMSG {
     CSR_QLPC_API_MSG csr;
     HWND hwnd;
     UINT msg;
-    DWORD wParam;
-    LONG lParam;
-    DWORD xParam;
-    DWORD xpfnProc;
+    WPARAM wParam;
+    LPARAM lParam;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
 } FNDDEINITMSG;
 
 #ifdef SENDSIDE
@@ -1174,10 +1174,10 @@ typedef struct _FNPAINTMSG {
     CSR_QLPC_API_MSG csr;
     HWND hwnd;
     UINT msg;
-    DWORD wParam;
-    LONG lParam;
-    DWORD xParam;
-    DWORD xpfnProc;
+    WPARAM wParam;
+    LPARAM lParam;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
 } FNPAINTMSG;
 
 #ifdef SENDSIDE
@@ -1252,10 +1252,10 @@ typedef struct _FNDWORDMSG {
     CSR_QLPC_API_MSG csr;
     HWND hwnd;
     UINT msg;
-    DWORD wParam;
-    LONG lParam;
-    DWORD xParam;
-    DWORD xpfnProc;
+    WPARAM wParam;
+    LPARAM lParam;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
 } FNDWORDMSG;
 
 #ifdef SENDSIDE
@@ -1317,10 +1317,10 @@ typedef struct _FNSETLOCALEMSG {
     CSR_QLPC_API_MSG csr;
     HWND hwnd;
     UINT msg;
-    DWORD wParam;
-    LONG lParam;
-    DWORD xParam;
-    DWORD xpfnProc;
+    WPARAM wParam;
+    LPARAM lParam;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
 } FNSETLOCALEMSG;
 
 #ifdef SENDSIDE
@@ -1386,10 +1386,10 @@ typedef struct _FNINPAINTCLIPBRDMSG {
     CSR_QLPC_API_MSG csr;
     HWND hwnd;
     UINT msg;
-    DWORD wParam;
+    WPARAM wParam;
     PAINTSTRUCT ps;
-    DWORD xParam;
-    DWORD xpfnProc;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
 } FNINPAINTCLIPBRDMSG;
 
 #ifdef SENDSIDE
@@ -1469,10 +1469,10 @@ typedef struct _FNINSIZECLIPBRDMSG {
     CSR_QLPC_API_MSG csr;
     HWND hwnd;
     UINT msg;
-    DWORD wParam;
+    WPARAM wParam;
     RECT rc;
-    DWORD xParam;
-    DWORD xpfnProc;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
 } FNINSIZECLIPBRDMSG;
 
 #ifdef SENDSIDE
@@ -1540,9 +1540,9 @@ typedef struct _FNFULLSCREENMSG {
     CSR_QLPC_API_MSG csr;
     HWND hwnd;
     UINT msg;
-    DWORD wParam;
-    DWORD xParam;
-    DWORD xpfnProc;
+    WPARAM wParam;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
 } FNFULLSCREENMSG;
 
 #ifdef SENDSIDE
@@ -1598,9 +1598,9 @@ typedef struct _FNDRAGMSG {
     CSR_QLPC_API_MSG csr;
     HWND hwnd;
     UINT msg;
-    DWORD wParam;
-    DWORD xParam;
-    DWORD xpfnProc;
+    WPARAM wParam;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
     DROPSTRUCT ds;
 } FNDRAGMSG;
 
@@ -1655,9 +1655,9 @@ typedef struct _FNGETTEXTLENGTHSMSG {
     CSR_QLPC_API_MSG csr;
     HWND hwnd;
     UINT msg;
-    DWORD wParam;
-    DWORD xParam;
-    DWORD xpfnProc;
+    WPARAM wParam;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
     BOOL bAnsi;
 } FNGETTEXTLENGTHSMSG;
 
@@ -1722,10 +1722,10 @@ typedef struct _FNINLPNORMALCREATESTRUCTMSG {
     CSR_QLPC_API_MSG csr;
     HWND hwnd;
     UINT msg;
-    DWORD wParam;
+    WPARAM wParam;
     CREATESTRUCT cs;
-    DWORD xParam;
-    DWORD xpfnProc;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
     int pszName;
     int pszClass;
     HANDLE hSection;
@@ -1805,11 +1805,11 @@ typedef struct _FNINLPCLIENTCREATESTRUCTMSG {
     CSR_QLPC_API_MSG csr;
     HWND hwnd;
     UINT msg;
-    DWORD wParam;
+    WPARAM wParam;
     CREATESTRUCT cs;
     CLIENTCREATESTRUCT ccs;
-    DWORD xParam;
-    DWORD xpfnProc;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
     int pszName;
     int pszClass;
     HANDLE hSection;
@@ -1894,11 +1894,11 @@ typedef struct _FNINLPMDICHILDCREATESTRUCTMSG {
     CSR_QLPC_API_MSG csr;
     HWND hwnd;
     UINT msg;
-    DWORD wParam;
+    WPARAM wParam;
     MDICHILDCREATESTRUCT mdiccs;
     MDICREATESTRUCT mdics;
-    DWORD xParam;
-    DWORD xpfnProc;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
     int pszName;
     int pszClass;
     int szTitle;
@@ -1993,10 +1993,10 @@ typedef struct _FNINLPDROPSTRUCTMSG {
     CSR_QLPC_API_MSG csr;
     HWND hwnd;
     UINT msg;
-    DWORD wParam;
+    WPARAM wParam;
     DROPSTRUCT dropstruct;
-    DWORD xParam;
-    DWORD xpfnProc;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
 } FNINLPDROPSTRUCTMSG;
 
 #ifdef SENDSIDE
@@ -2048,10 +2048,10 @@ typedef struct _FNINLPMDICREATESTRUCTMSG {
     CSR_QLPC_API_MSG csr;
     HWND hwnd;
     UINT msg;
-    DWORD wParam;
+    WPARAM wParam;
     MDICREATESTRUCT mdics;
-    DWORD xParam;
-    DWORD xpfnProc;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
     int szClass;
     int szTitle;
 } FNINLPMDICREATESTRUCTMSG;
@@ -2127,10 +2127,10 @@ typedef struct _FNINOUTLPPOINT5MSG {
     CSR_QLPC_API_MSG csr;
     HWND hwnd;
     UINT msg;
-    DWORD wParam;
+    WPARAM wParam;
     POINT5 point5;
-    DWORD xParam;
-    DWORD xpfnProc;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
 } FNINOUTLPPOINT5MSG;
 
 #ifdef SENDSIDE
@@ -2185,9 +2185,9 @@ typedef struct _FNINSTRINGMSG {
     CSR_QLPC_API_MSG csr;
     HWND hwnd;
     UINT msg;
-    DWORD wParam;
-    DWORD xParam;
-    DWORD xpfnProc;
+    WPARAM wParam;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
     LPBYTE pstr;
     HANDLE hSection;
 } FNINSTRINGMSG;
@@ -2271,10 +2271,10 @@ typedef struct _FNINSTRINGNULLMSG {
     CSR_QLPC_API_MSG csr;
     HWND hwnd;
     UINT msg;
-    DWORD wParam;
+    WPARAM wParam;
     int pstr OPTIONAL;
-    DWORD xParam;
-    DWORD xpfnProc;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
     HANDLE hSection;
 } FNINSTRINGNULLMSG;
 
@@ -2341,11 +2341,11 @@ typedef struct _FNINOUTNCCALCSIZEMSG {
     CSR_QLPC_API_MSG csr;
     HWND hwnd;
     UINT msg;
-    DWORD wParam;
+    WPARAM wParam;
     NCCALCSIZE_PARAMS params;
     WINDOWPOS pos;
-    DWORD xParam;
-    DWORD xpfnProc;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
 } FNINOUTNCCALCSIZEMSG;
 
 #ifdef SENDSIDE
@@ -2451,10 +2451,10 @@ typedef struct _FNINOUTLPRECTMSG {
     CSR_QLPC_API_MSG csr;
     HWND hwnd;
     UINT msg;
-    DWORD wParam;
+    WPARAM wParam;
     RECT rect;
-    DWORD xParam;
-    DWORD xpfnProc;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
 } FNINOUTLPRECTMSG;
 
 #ifdef SENDSIDE
@@ -2508,10 +2508,10 @@ typedef struct _FNOUTLPRECTMSG {
     CSR_QLPC_API_MSG csr;
     HWND hwnd;
     UINT msg;
-    DWORD wParam;
+    WPARAM wParam;
     RECT rect;
-    DWORD xParam;
-    DWORD xpfnProc;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
 } FNOUTLPRECTMSG;
 
 #ifdef SENDSIDE
@@ -2564,10 +2564,10 @@ typedef struct _FNINLPCOMPAREITEMSTRUCTMSG {
     CSR_QLPC_API_MSG csr;
     HWND hwnd;
     UINT msg;
-    DWORD wParam;
+    WPARAM wParam;
     COMPAREITEMSTRUCT compareitemstruct;
-    DWORD xParam;
-    DWORD xpfnProc;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
 } FNINLPCOMPAREITEMSTRUCTMSG;
 
 #ifdef SENDSIDE
@@ -2619,10 +2619,10 @@ typedef struct _FNINLPDELETEITEMSTRUCTMSG {
     CSR_QLPC_API_MSG csr;
     HWND hwnd;
     UINT msg;
-    DWORD wParam;
+    WPARAM wParam;
     DELETEITEMSTRUCT deleteitemstruct;
-    DWORD xParam;
-    DWORD xpfnProc;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
 } FNINLPDELETEITEMSTRUCTMSG;
 
 #ifdef SENDSIDE
@@ -2674,10 +2674,10 @@ typedef struct _FNINLPHLPSTRUCTMSG {
     CSR_QLPC_API_MSG csr;
     HWND hwnd;
     UINT msg;
-    DWORD wParam;
+    WPARAM wParam;
     LPHLP lphlp;
-    DWORD xParam;
-    DWORD xpfnProc;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
 } FNINLPHLPSTRUCTMSG;
 
 #ifdef SENDSIDE
@@ -2729,10 +2729,10 @@ typedef struct _FNINLPDRAWITEMSTRUCTMSG {
     CSR_QLPC_API_MSG csr;
     HWND hwnd;
     UINT msg;
-    DWORD wParam;
+    WPARAM wParam;
     DRAWITEMSTRUCT drawitemstruct;
-    DWORD xParam;
-    DWORD xpfnProc;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
 } FNINLPDRAWITEMSTRUCTMSG;
 
 #ifdef SENDSIDE
@@ -2804,13 +2804,13 @@ typedef struct _FNWMCTLCOLORMSG {
     CSR_QLPC_API_MSG csr;
     HWND hwnd;
     UINT msg;
-    DWORD wParam;
-    LONG lParam;
-    DWORD xParam;
+    WPARAM wParam;
+    LPARAM lParam;
+    ULONG_PTR xParam;
     DWORD crText;
     DWORD crBack;
     DWORD iBkMode;
-    DWORD xpfnProc;
+    ULONG_PTR xpfnProc;
 } FNWMCTLCOLORMSG;
 
 #ifdef SENDSIDE
@@ -2892,10 +2892,10 @@ typedef struct _FNINLPMEASUREITEMSTRUCTMSG {
     CSR_QLPC_API_MSG csr;
     HWND hwnd;
     UINT msg;
-    DWORD wParam;
+    WPARAM wParam;
     MEASUREITEMSTRUCT measureitemstruct;
-    DWORD xParam;
-    DWORD xpfnProc;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
 } FNINLPMEASUREITEMSTRUCTMSG;
 
 #ifdef SENDSIDE
@@ -2950,8 +2950,8 @@ typedef struct _FNOUTSTRINGMSG {
     HWND hwnd;
     UINT msg;
     DWORD cchMax;
-    DWORD xParam;
-    DWORD xpfnProc;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
     HANDLE hSection;
 } FNOUTSTRINGMSG;
 
@@ -3057,9 +3057,9 @@ typedef struct _FNINCNTOUTSTRING {
     CSR_QLPC_API_MSG csr;
     HWND hwnd;
     UINT msg;
-    DWORD wParam;
-    DWORD xParam;
-    DWORD xpfnProc;
+    WPARAM wParam;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
     WORD cchMax;
     HANDLE hSection;
 } FNINCNTOUTSTRINGMSG;
@@ -3168,8 +3168,8 @@ typedef struct _FNINCNTOUTSTRINGNULL {
     HWND hwnd;
     UINT msg;
     DWORD cchMax;
-    DWORD xParam;
-    DWORD xpfnProc;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
     HANDLE hSection;
 } FNINCNTOUTSTRINGNULLMSG;
 
@@ -3261,9 +3261,9 @@ typedef struct _FNPOUTLPINTMSG {
     CSR_QLPC_API_MSG csr;
     HWND hwnd;
     UINT msg;
-    DWORD wParam;
-    DWORD xParam;
-    DWORD xpfnProc;
+    WPARAM wParam;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
     HANDLE hSection;
 } FNPOUTLPINTMSG;
 
@@ -3332,10 +3332,10 @@ typedef struct _FNPOPTINLPUINTMSG {
     CSR_QLPC_API_MSG csr;
     HWND hwnd;
     UINT msg;
-    DWORD wParam;
+    WPARAM wParam;
     int pw;
-    DWORD xParam;
-    DWORD xpfnProc;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
 } FNPOPTINLPUINTMSG;
 
 #ifdef SENDSIDE
@@ -3387,10 +3387,10 @@ typedef struct _FNINOUTLPWINDOWPOSMSG {
     CSR_QLPC_API_MSG csr;
     HWND hwnd;
     UINT msg;
-    DWORD wParam;
+    WPARAM wParam;
     WINDOWPOS wp;
-    DWORD xParam;
-    DWORD xpfnProc;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
 } FNINOUTLPWINDOWPOSMSG;
 
 #ifdef SENDSIDE
@@ -3445,10 +3445,10 @@ typedef struct _FNINLPWINDOWPOSMSG {
     CSR_QLPC_API_MSG csr;
     HWND hwnd;
     UINT msg;
-    DWORD wParam;
+    WPARAM wParam;
     WINDOWPOS wp;
-    DWORD xParam;
-    DWORD xpfnProc;
+    ULONG_PTR xParam;
+    ULONG_PTR xpfnProc;
 } FNINLPWINDOWPOSMSG;
 
 #ifdef SENDSIDE
@@ -3741,14 +3741,14 @@ typedef struct _SCROLLCHILDRENMSG {
     CSR_QLPC_API_MSG csr;
     HWND hwnd;
     UINT wMsg;
-    DWORD wParam;
+    WPARAM wParam;
 } SCROLLCHILDRENMSG;
 
 #ifdef SENDSIDE
 VOID ScrollChildren(
     HWND hwnd,
     UINT wMsg,
-    DWORD wParam)
+    WPARAM wParam)
 {
     BEGINSEND(SCROLLCHILDREN)
 

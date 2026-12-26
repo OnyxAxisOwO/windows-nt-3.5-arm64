@@ -1758,13 +1758,16 @@ HANDLE h)
 * 19-Aug-1992 mikeke   created
 \***************************************************************************/
 
-DWORD DispatchClientMessage(
+LRESULT DispatchClientMessage(
     HWND hwnd,
     UINT message,
     WPARAM wParam,
     LPARAM lParam,
     WNDPROC pfn)
 {
+#ifdef _ARM64_
+    return ((WNDPROC)pfn)(hwnd, message, wParam, lParam);
+#else
     PWND pwnd;
 
     /*
@@ -1784,6 +1787,7 @@ DWORD DispatchClientMessage(
     } else {
         return ((WNDPROC)pfn)(hwnd, message, wParam, lParam);
     }
+#endif
 }
 
 /***************************************************************************\
@@ -1792,14 +1796,14 @@ DWORD DispatchClientMessage(
 * 19-Aug-1992 scottlu   Created.
 \***************************************************************************/
 
-DWORD DispatchDlgProc(
+LRESULT DispatchDlgProc(
     HWND hwnd,
     UINT message,
     WPARAM wParam,
     LPARAM lParam,
     WNDPROC pfn)
 {
-    DWORD lRet;
+    LRESULT lRet;
 
     /*
      * Sometimes apps will set the dialog result for a message, then return

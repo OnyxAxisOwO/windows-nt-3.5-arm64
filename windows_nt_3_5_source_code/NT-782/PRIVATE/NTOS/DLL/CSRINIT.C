@@ -174,6 +174,8 @@ Return Value:
           *ConnectionInformationLength == 0
         )
        ) {
+        DbgPrint("CSRDLL: ClientConnect(idx=%lu) INVALID_PARAM lenPtr=%p\n",
+                 ServerDllIndex, ConnectionInformationLength);
         return( STATUS_INVALID_PARAMETER );
         }
 
@@ -298,6 +300,8 @@ Return Value:
                                                       a->ConnectionInformationLength
                                                     );
             if (CaptureBuffer == NULL) {
+                DbgPrint("CSRDLL: ClientConnect(idx=%lu) CsrAllocateCaptureBuffer(len=%lu) NULL! CsrPortHeap=%p\n",
+                         ServerDllIndex, a->ConnectionInformationLength, CsrPortHeap);
                 return( STATUS_NO_MEMORY );
                 }
 
@@ -323,9 +327,13 @@ Return Value:
                                                          ),
                                       sizeof( *a )
                                     );
+        if (!NT_SUCCESS(Status)) {
+            DbgPrint("CSRDLL: ClientConnect(idx=%lu) failed Status=0x%08X RetVal=0x%08X\n",
+                     ServerDllIndex, (ULONG)Status, (ULONG)m.ReturnValue);
+        }
 
         if (CaptureBuffer != NULL) {
-            if (ARGUMENT_PRESENT( ConnectionInformation )) {
+            if (NT_SUCCESS(Status) && ARGUMENT_PRESENT( ConnectionInformation )) {
                 RtlMoveMemory( ConnectionInformation,
                                a->ConnectionInformation,
                                *ConnectionInformationLength
@@ -463,17 +471,8 @@ CsrpConnectToServer(
 #endif
     CsrObjectDirectory = ConnectionInformation.ObjectDirectory;
 
-    CsrPortMemoryRemoteDelta = (ULONG)ClientView.ViewRemoteBase -
-                               (ULONG)ClientView.ViewBase;
-
-    IF_CSR_DEBUG( LPC ) {
-        DbgPrint( "CSRDLL: ClientView: Base=%lX  RemoteBase=%lX  Delta: %lX  Size=%lX\n",
-                  (ULONG)ClientView.ViewBase,
-                  (ULONG)ClientView.ViewRemoteBase,
-                  CsrPortMemoryRemoteDelta,
-                  (ULONG)ClientView.ViewSize
-                );
-        }
+    CsrPortMemoryRemoteDelta = (ULONG_PTR)ClientView.ViewRemoteBase -
+                               (ULONG_PTR)ClientView.ViewBase;
 
     //
     // Create a sparse heap in the share memory section.  Initially

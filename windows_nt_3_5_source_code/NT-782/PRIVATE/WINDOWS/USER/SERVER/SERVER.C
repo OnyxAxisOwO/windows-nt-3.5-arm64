@@ -673,6 +673,7 @@ NTSTATUS UserServerDllInitialization(
     rescalls.pfnFindResourceExA = FindResourceExA;
     rescalls.pfnFindResourceExW = FindResourceExW;
     rescalls.pfnLoadResource = LoadResource;
+    rescalls.pfnSizeofResource = SizeofResource;
 
     /*
      * Save server process id.
@@ -718,9 +719,11 @@ NTSTATUS UserServerDllInitialization(
     /*
      * Create the heap for the logon desktop
      */
+    DbgPrint("USERSRV: CreateDesktopHeap(size=%lu KB) ghheapSharedRO=%p\n", gdwDesktopSectionSize, ghheapSharedRO);
     ghsectionLogonDesktop = CreateDesktopHeap(&ghheapLogonDesktop,
             gdwDesktopSectionSize);
     if (ghsectionLogonDesktop == NULL) {
+        DbgPrint("USERSRV: FAIL CreateDesktopHeap err=%lu\n", GetLastError());
         Status = STATUS_DLL_INIT_FAILED;
         goto LeaveCritExit;
     }
@@ -740,9 +743,11 @@ NTSTATUS UserServerDllInitialization(
      */
     gpsi = (PSERVERINFO)SharedAlloc(sizeof(SERVERINFO));
     if (gpsi == NULL) {
+        DbgPrint("USERSRV: FAIL SharedAlloc(SERVERINFO) ghheapSharedRO=%p\n", ghheapSharedRO);
         Status = STATUS_DLL_INIT_FAILED;
         goto LeaveCritExit;
     }
+    DbgPrint("USERSRV: gpsi=%p hModuleWin=%p hModuleUser32=%p\n", gpsi, hModuleWin, hModuleUser32);
     gpsi->RipFlags = RIPF_PROMPTONERROR | RIPF_PROMPTONWARNING;
     gpsi->dwDefaultHeapSize = gdwDesktopSectionSize * 1024;
 
@@ -907,12 +912,15 @@ NTSTATUS UserServerDllInitialization(
     /*
      * Initialize GDI
      */
+    DbgPrint("USERSRV: Calling GDI Initialize()\n");
     OpenProfileUserMapping();
     if ( !Initialize() ) {
+        DbgPrint("USERSRV: FAIL GDI Initialize() returned FALSE\n");
         Status = STATUS_DLL_INIT_FAILED;
         goto LeaveCritExit;
     }
     CloseProfileUserMapping();
+    DbgPrint("USERSRV: GDI Initialize() OK! Loading display driver...\n");
 
     fGdiEnabled = TRUE;
 
@@ -1490,12 +1498,14 @@ TryNewRefresh:
                  */
 
                 displayInstalled = TRUE;
+                DbgPrint("USERSRV: Display driver loaded! ghdev=%p calling UserInitScreen()\n", ghdev);
 
                 /*
                  * Now init the restof USER
                  */
 
                 UserInitScreen();
+                DbgPrint("USERSRV: UserInitScreen() complete (%dx%d)\n", gcxScreen, gcyScreen);
             }
         }
     }

@@ -2875,7 +2875,7 @@ BaseDllWriteApplicationVariables(
                         }
                     s1 -= 1;
                     }
-                a->VariableName.Length = (USHORT)(s1 - a->VariableName.Buffer);
+                a->VariableName.Length = (USHORT)((PCHAR)s1 - a->VariableName.Buffer);
                 if (a->VariableName.Length == 0) {
                     break;
                     }
@@ -2894,10 +2894,10 @@ BaseDllWriteApplicationVariables(
                     break;
                     }
 
-                a->ValueLength = (USHORT)(s - a->ValueBuffer);
+                a->ValueLength = (USHORT)((PCHAR)s - a->ValueBuffer);
                 n--;
                 s++;
-                CurrentVariableLength = s - (PCHAR)CurrentVariableStart;
+                CurrentVariableLength = (ULONG)((PCHAR)s - (PCHAR)CurrentVariableStart);
                 CurrentValueBuffer = s;
                 CurrentValueLength = n;
 

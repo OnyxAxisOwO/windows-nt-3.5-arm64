@@ -479,6 +479,7 @@ BOOL TranslateCharsetInfo( DWORD *lpSrc, PCHARSETINFO lpCs,
 }
 
 WINUSERAPI
+SHORT
 WINAPI VkKeyScanExA(
     CHAR  ch,
     DWORD   dwhkl)
@@ -488,6 +489,7 @@ WINAPI VkKeyScanExA(
 }
 
 WINUSERAPI
+SHORT
 WINAPI VkKeyScanExW(
     WCHAR  ch,
     DWORD   dwhkl)

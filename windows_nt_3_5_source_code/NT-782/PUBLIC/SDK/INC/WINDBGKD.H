@@ -126,7 +126,7 @@ typedef DWORD DBGKD_CONTROL_SET, *PDBGKD_CONTROL_SET;
 
 #endif // _ALPHA_
 
-#if defined(_PPC_)
+#if defined(_PPC_) || defined(_ARM64_)
 
 // end_ntddk end_nthal
 

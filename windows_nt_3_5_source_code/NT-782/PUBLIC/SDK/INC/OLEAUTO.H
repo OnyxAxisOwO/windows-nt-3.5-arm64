@@ -555,7 +555,11 @@ struct tagVARIANT{
       long          lVal;           /* VT_I4                */
       float         fltVal;         /* VT_R4                */
       double        dblVal;         /* VT_R8                */
+#ifndef __cplusplus
       VARIANT_BOOL  bool;           /* VT_BOOL              */
+#else
+      VARIANT_BOOL  boolVal;        /* VT_BOOL              */
+#endif
       SCODE         scode;          /* VT_ERROR             */
       CY            cyVal;          /* VT_CY                */
       DATE          date;           /* VT_DATE              */

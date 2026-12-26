@@ -1446,6 +1446,7 @@ Return Value:
     KPRIORITY NewPriority;
     PKPROCESS Process;
     ULONG Processor;
+    PKQUEUE Queue;
     PKTHREAD Thread;
     PKWAIT_BLOCK WaitBlock;
     PLIST_ENTRY WaitEntry;

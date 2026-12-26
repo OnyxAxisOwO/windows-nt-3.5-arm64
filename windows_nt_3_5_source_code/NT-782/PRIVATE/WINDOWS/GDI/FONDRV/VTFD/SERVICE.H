@@ -9,7 +9,7 @@
 * Copyright (c) 1990 Microsoft Corporation
 \**************************************************************************/
 
-#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_)
+#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_) || defined(_ARM64_)
 
 typedef FLOAT EFLOAT;
 
@@ -36,7 +36,7 @@ typedef struct _VECTORFL
 
 VOID vLTimesVtfl(LONG l, VECTORFL *pvtfl, POINTQF *pptq);
 
-#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_)
+#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_) || defined(_ARM64_)
 #define vEToEF(e, pef)	    ( *pef = e)
 #define bIsZero(ef)         ( ef == 0 )
 #define bPositive(ef)       ( ef >= 0 )

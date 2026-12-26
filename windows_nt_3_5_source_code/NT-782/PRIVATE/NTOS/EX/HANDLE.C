@@ -254,7 +254,11 @@ AllocateHandleTableEntries(
     CountFreeEntries = HandleTable->CountTableEntries -
                        OldCountTableEntries;
     while (CountFreeEntries--) {
+#if defined(_ARM64_)
+        ((PFREEHANDLETABLEENTRY)FreeEntries)->Next = (ULONG)(ULONG_PTR)HandleTable->FreeEntries;
+#else
         ((PFREEHANDLETABLEENTRY)FreeEntries)->Next = HandleTable->FreeEntries;
+#endif
         HandleTable->FreeEntries = SetFreePointer( FreeEntries );
         FreeEntries += HandleTable->SizeTableEntry;
         }
@@ -441,15 +445,24 @@ Return Value:
         for (i=0; i < NewHandleTable->CountTableEntries; i++) {
             if (TestFreePointer( NewHandleTableEntry->Pointer[0] )) {
 DontDup:
+#if defined(_ARM64_)
+                ((PFREEHANDLETABLEENTRY)NewHandleTableEntry)->Next =
+                    (ULONG)(ULONG_PTR)NewHandleTable->FreeEntries;
+#else
                 ((PFREEHANDLETABLEENTRY)NewHandleTableEntry)->Next =
                     NewHandleTable->FreeEntries;
+#endif
                 NewHandleTable->FreeEntries =
                     SetFreePointer( NewHandleTableEntry );
                 }
             else {
                 if (ARGUMENT_PRESENT( DupHandleProcedure )) {
                     if (LogSizeTableEntry == 0) {
+#if defined(_ARM64_)
+                        DupOkay = (*DupHandleProcedure)( (PVOID)(ULONG_PTR)NewHandleTableEntry->Pointer[0] );
+#else
                         DupOkay = (*DupHandleProcedure)( NewHandleTableEntry->Pointer[0] );
+#endif
                         }
                     else {
                         DupOkay = (*DupHandleProcedure)( &NewHandleTableEntry->Pointer[0] );
@@ -512,9 +525,15 @@ Return Value:
              i++, HandleTableEntry += HandleTable->SizeTableEntry) {
             if (!TestFreePointer( HandleTableEntry->Pointer[0] )) {
                 if (HandleTable->LogSizeTableEntry == 0) {
+#if defined(_ARM64_)
+                    (*DestroyHandleProcedure)( INDEX_TO_HANDLE( i ),
+                                               (PVOID)(ULONG_PTR)HandleTableEntry->Pointer[0]
+                                             );
+#else
                     (*DestroyHandleProcedure)( INDEX_TO_HANDLE( i ),
                                                HandleTableEntry->Pointer[0]
                                              );
+#endif
                     }
                 else {
                     (*DestroyHandleProcedure)( INDEX_TO_HANDLE( i ),
@@ -623,7 +642,11 @@ Return Value:
          i++, HandleTableEntry += HandleTable->SizeTableEntry) {
         if (!TestFreePointer( HandleTableEntry->Pointer[0] )) {
             if (HandleTable->LogSizeTableEntry == 0) {
+#if defined(_ARM64_)
+                HandleTableEntryPointer = (PVOID)(ULONG_PTR)HandleTableEntry->Pointer[0];
+#else
                 HandleTableEntryPointer = HandleTableEntry->Pointer[0];
+#endif
                 }
             else {
                 HandleTableEntryPointer = &HandleTableEntry->Pointer[0];
@@ -737,7 +760,11 @@ Return Value:
         FreeHandleEntry = GetFreePointer( HandleTable->FreeEntries );
         }
 
+#if defined(_ARM64_)
+    HandleTable->FreeEntries = (PFREEHANDLETABLEENTRY)(ULONG_PTR)FreeHandleEntry->Next;
+#else
     HandleTable->FreeEntries = FreeHandleEntry->Next;
+#endif
 
     TableIndex =
         ((PHANDLETABLEENTRY)FreeHandleEntry - HandleTable->TableEntries) >>
@@ -750,7 +777,11 @@ Return Value:
                      );
         }
     else {
+#if defined(_ARM64_)
+        ((PHANDLETABLEENTRY)FreeHandleEntry)->Pointer[0] = (ULONG)(ULONG_PTR)Pointer;
+#else
         ((PHANDLETABLEENTRY)FreeHandleEntry)->Pointer[0] = Pointer;
+#endif
         }
 
     ExUnlockHandleTable( HandleTable );
@@ -809,7 +840,11 @@ Return Value:
 
         if (!TestFreePointer( FreeHandleEntry->Next )) {
             Result = TRUE;
+#if defined(_ARM64_)
+            FreeHandleEntry->Next = (ULONG)(ULONG_PTR)HandleTable->FreeEntries;
+#else
             FreeHandleEntry->Next = HandleTable->FreeEntries;
+#endif
             HandleTable->FreeEntries = SetFreePointer( FreeHandleEntry );
             }
         else {
@@ -1131,7 +1166,11 @@ ExSnapShotHandleTables(
                 ) {
                 if (!TestFreePointer( HandleTableEntry->Pointer[0] )) {
                     if (HandleTable->LogSizeTableEntry == 0) {
+#if defined(_ARM64_)
+                        HandleTableEntryPointer = (PVOID)(ULONG_PTR)HandleTableEntry->Pointer[0];
+#else
                         HandleTableEntryPointer = HandleTableEntry->Pointer[0];
+#endif
                         }
                     else {
                         HandleTableEntryPointer = &HandleTableEntry->Pointer[0];

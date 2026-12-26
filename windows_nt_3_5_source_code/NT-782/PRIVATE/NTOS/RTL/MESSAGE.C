@@ -108,12 +108,13 @@ RtlFormatMessage(
 {
     ULONG Column;
     int cchRemaining, cchWritten;
-    PULONG ArgumentsArray = (PULONG)Arguments;
-    ULONG rgInserts[ 200 ], cSpaces;
+    PULONG_PTR ArgumentsArray = (PULONG_PTR)Arguments;
+    ULONG_PTR rgInserts[ 200 ];
+    ULONG cSpaces;
     ULONG MaxInsert, CurInsert;
     ULONG PrintParameterCount;
-    ULONG PrintParameter1;
-    ULONG PrintParameter2;
+    ULONG_PTR PrintParameter1;
+    ULONG_PTR PrintParameter2;
     WCHAR PrintFormatString[ 32 ];
     WCHAR c;
     PWSTR s, s1;
@@ -190,10 +191,10 @@ RtlFormatMessage(
 
                     while (CurInsert >= MaxInsert) {
                         if (ArgumentsAreAnArray) {
-                            rgInserts[ MaxInsert++ ] = *((PULONG)Arguments)++;
+                            { PULONG_PTR _p = (PULONG_PTR)Arguments; rgInserts[ MaxInsert++ ] = *_p++; Arguments = (va_list *)_p; }
                             }
                         else {
-                            rgInserts[ MaxInsert++ ] = va_arg(*Arguments, ULONG);
+                            rgInserts[ MaxInsert++ ] = va_arg(*Arguments, ULONG_PTR);
                             }
                         }
 
@@ -202,18 +203,18 @@ RtlFormatMessage(
                     PrintParameter2 = 0;
                     if (PrintParameterCount > 0) {
                         if (ArgumentsAreAnArray) {
-                            PrintParameter1 = rgInserts[ MaxInsert++ ] = *((PULONG)Arguments)++;
+                            { PULONG_PTR _p = (PULONG_PTR)Arguments; PrintParameter1 = rgInserts[ MaxInsert++ ] = *_p++; Arguments = (va_list *)_p; }
                             }
                         else {
-                            PrintParameter1 = rgInserts[ MaxInsert++ ] = va_arg( *Arguments, ULONG );
+                            PrintParameter1 = rgInserts[ MaxInsert++ ] = va_arg( *Arguments, ULONG_PTR );
                             }
 
                         if (PrintParameterCount > 1) {
                             if (ArgumentsAreAnArray) {
-                                PrintParameter2 = rgInserts[ MaxInsert++ ] = *((PULONG)Arguments)++;
+                                { PULONG_PTR _p = (PULONG_PTR)Arguments; PrintParameter2 = rgInserts[ MaxInsert++ ] = *_p++; Arguments = (va_list *)_p; }
                                 }
                             else {
-                                PrintParameter2 = rgInserts[ MaxInsert++ ] = va_arg( *Arguments, ULONG );
+                                PrintParameter2 = rgInserts[ MaxInsert++ ] = va_arg( *Arguments, ULONG_PTR );
                                 }
                             }
                         }

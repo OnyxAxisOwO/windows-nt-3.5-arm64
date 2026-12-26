@@ -1763,12 +1763,12 @@ VOID  xxxLBBlockHilite(PLBIV, INT, BOOL);
 
 int   LBGetSetItemHeightHandler(PLBIV plb, UINT message, int item, UINT height);
 VOID  LBDropObjectHandler(PLBIV, PDROPSTRUCT);
-LONG  LBGetItemData(PLBIV, INT);
+ULONG_PTR LBGetItemData(PLBIV, INT);
 
 ICHLB LBGetText(PLBIV, BOOL, INT, LPWSTR);
 
 VOID  xxxLBSetFont(PLBIV, HANDLE, BOOL);
-int LBSetItemData(PLBIV, INT, LONG);
+int LBSetItemData(PLBIV, INT, ULONG_PTR);
 
 BOOL  LBSetTabStops(PLBIV, INT, LPINT);
 

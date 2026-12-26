@@ -1305,7 +1305,7 @@ BltLnkRect(
             iyPat = (cyPat - 1) - ((-(LONG)iyPat - 1) % cyPat);
         }
 
-        pjPat = pBlt->pjPat + (iyPat * pBlt->lDeltaPat);
+        pjPat = pBlt->pjPat + ((LONG)iyPat * pBlt->lDeltaPat);
 
         #if DBG_BLTLNK
             if (DbgBltLnk >= 2)
@@ -1458,7 +1458,7 @@ BltLnkRect(
         //
 
         bmskMaskInfo.pjMskBase    = pBlt->pjMsk;
-        bmskMaskInfo.pjMsk        = pBlt->pjMsk + (iyMsk * pBlt->lDeltaMsk);
+        bmskMaskInfo.pjMsk        = pBlt->pjMsk + ((LONG)iyMsk * pBlt->lDeltaMsk);
         bmskMaskInfo.ixMsk        = ixMsk;
         bmskMaskInfo.cxMsk        = pBlt->cxMsk;
         bmskMaskInfo.iyMsk        = iyMsk;
@@ -1869,7 +1869,7 @@ BltLnkRect(
                     {
                         iyMsk = pBlt->cyMsk - 1;
                         bmskMaskInfo.pjMsk = pBlt->pjMsk +
-                                             (pBlt->lDeltaMsk * (pBlt->cyMsk - 1));
+                                             (pBlt->lDeltaMsk * (LONG)(pBlt->cyMsk - 1));
                     }
                     else
                     {
@@ -1996,7 +1996,7 @@ BltLnkRect(
                         {
                             iyPat = cyPat - 1;
                             pjPat = pBlt->pjPat +
-                                              (pBlt->lDeltaPat * (cyPat - 1));
+                                              (pBlt->lDeltaPat * (LONG)(cyPat - 1));
                         }
                         else
                         {
@@ -2057,7 +2057,7 @@ BltLnkRect(
                     {
                         iyMsk = pBlt->cyMsk - 1;
                         bmskMaskInfo.pjMsk = pBlt->pjMsk +
-                                             (pBlt->lDeltaMsk * (pBlt->cyMsk - 1));
+                                             (pBlt->lDeltaMsk * (LONG)(pBlt->cyMsk - 1));
                     }
                     else
                     {
@@ -2178,7 +2178,7 @@ BltLnkRect(
                         {
                             iyPat = cyPat - 1;
                             pjPat = pBlt->pjPat +
-                                              (pBlt->lDeltaPat * (cyPat - 1));
+                                              (pBlt->lDeltaPat * (LONG)(cyPat - 1));
                         }
                         else
                         {
@@ -2239,7 +2239,7 @@ BltLnkRect(
                     {
                         iyMsk = pBlt->cyMsk - 1;
                         bmskMaskInfo.pjMsk = pBlt->pjMsk +
-                                             (pBlt->lDeltaMsk * (pBlt->cyMsk - 1));
+                                             (pBlt->lDeltaMsk * (LONG)(pBlt->cyMsk - 1));
                     }
                     else
                     {
@@ -2344,7 +2344,7 @@ BltLnkRect(
                     {
                         iyPat = cyPat - 1;
                         pjPat = pBlt->pjPat +
-                                          (pBlt->lDeltaPat * (cyPat - 1));
+                                          (pBlt->lDeltaPat * (LONG)(cyPat - 1));
                     }
                     else
                     {
@@ -2500,7 +2500,7 @@ BltLnkRect(
                     {
                         iyMsk = pBlt->cyMsk - 1;
                         bmskMaskInfo.pjMsk = pBlt->pjMsk +
-                                             (pBlt->lDeltaMsk * (pBlt->cyMsk - 1));
+                                             (pBlt->lDeltaMsk * (LONG)(pBlt->cyMsk - 1));
                     }
                     else
                     {

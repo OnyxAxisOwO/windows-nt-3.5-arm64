@@ -336,7 +336,7 @@ typedef struct _FONTCONTEXT     // fc
 
 // I hate to have this function defined like this [bodind],
 
-voidPtr FS_CALLBACK_PROTO pvGetPointerCallback    (long  clientID, long dp, long cjData);
+voidPtr FS_CALLBACK_PROTO pvGetPointerCallback    (LONG_PTR clientID, long dp, long cjData);
 void    FS_CALLBACK_PROTO vReleasePointerCallback (voidPtr pv);
 
 BOOL bGrabXform (PFONTCONTEXT pfc);

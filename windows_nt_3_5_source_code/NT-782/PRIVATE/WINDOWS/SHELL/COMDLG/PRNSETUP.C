@@ -140,7 +140,7 @@ CHAR szExtDeviceMode[] = "ExtDeviceMode";
 static TCHAR    szFilePort[] = TEXT("FILE:");
 
 static TCHAR    szSystemDir[SYSDIRMAX];
-static TCHAR    szNull[] = TEXT("");
+extern TCHAR    szNull[];
 static TCHAR    szDriverExt[] = TEXT(".DRV");
 static TCHAR    szDriver[] = TEXT("winspool");
 static TCHAR    szPort[] = TEXT("LPT1:");
@@ -1480,7 +1480,7 @@ SetDeviceCapsToCmb(
                   }
 
                   lpszT1 += cchSize1;
-                  ((WORD*)lpszT2)++;
+                  lpszT2 = (LPWSTR)((WORD *)lpszT2 + 1);
                }
 
                if ((fwCap1 == DC_PAPERNAMES) &&
@@ -3265,7 +3265,7 @@ PrintDlgA(
                (LPWSTR)pPDW->lpPrintTemplateName, cbLen);
          }
       } else {
-         (DWORD)pPDW->lpPrintTemplateName = (DWORD)pPDA->lpPrintTemplateName;
+         pPDW->lpPrintTemplateName = (LPCWSTR)pPDA->lpPrintTemplateName;
       }
    } else {
       pPDW->lpPrintTemplateName = NULL;
@@ -3284,7 +3284,7 @@ PrintDlgA(
                (LPWSTR)pPDW->lpSetupTemplateName, cbLen);
          }
       } else {
-         (DWORD)pPDW->lpSetupTemplateName = (DWORD)pPDA->lpSetupTemplateName;
+         pPDW->lpSetupTemplateName = (LPCWSTR)pPDA->lpSetupTemplateName;
       }
    } else {
       pPDW->lpSetupTemplateName = NULL;

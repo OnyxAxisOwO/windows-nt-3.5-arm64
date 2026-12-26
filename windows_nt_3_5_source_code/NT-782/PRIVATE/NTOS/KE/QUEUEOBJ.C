@@ -247,7 +247,7 @@ Return Value:
     //
 
     OldQueue = (PKQUEUE)Thread->SuspendApc.NormalContext;
-    (PKQUEUE)Thread->SuspendApc.NormalContext = Queue;
+    Thread->SuspendApc.NormalContext = (PVOID)Queue;
     if (Queue != OldQueue) {
 
         //
@@ -470,7 +470,11 @@ Return Value:
 
                 Thread->WaitReason = 0;
                 if (WaitStatus != STATUS_KERNEL_APC) {
+#if defined(_ARM64_)
+                    return (PLIST_ENTRY)(ULONG_PTR)(ULONG)WaitStatus;
+#else
                     return (PLIST_ENTRY)WaitStatus;
+#endif
                 }
 
                 if (ARGUMENT_PRESENT(Timeout)) {

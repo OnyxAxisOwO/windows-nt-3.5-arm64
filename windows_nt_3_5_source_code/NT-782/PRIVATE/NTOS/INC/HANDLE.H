@@ -40,20 +40,23 @@ Revision History:
 // must be zero.
 //
 
+#if defined(_ARM64_)
+typedef struct _HANDLETABLEENTRY {
+    ULONG Pointer[ 1 ];
+} HANDLETABLEENTRY, *PHANDLETABLEENTRY;
+
+typedef struct _FREEHANDLETABLEENTRY {
+    ULONG Next;
+} FREEHANDLETABLEENTRY, *PFREEHANDLETABLEENTRY;
+#else
 typedef struct _HANDLETABLEENTRY {
     PVOID Pointer[ 1 ];
 } HANDLETABLEENTRY, *PHANDLETABLEENTRY;
 
-
-//
-// Free Handle Table Entry Structure.  Low order bit of Next field is set
-// to one so free handle table entries can be distinguised from allocated
-// entries.
-//
-
 typedef struct _FREEHANDLETABLEENTRY {
     struct _FREEHANDLETABLEENTRY *Next;
 } FREEHANDLETABLEENTRY, *PFREEHANDLETABLEENTRY;
+#endif
 
 #define HANDLE_FREE_BIT 0x00000001
 #define HANDLE_FREE_BIT_MASK (~HANDLE_FREE_BIT)

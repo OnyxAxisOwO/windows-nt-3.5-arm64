@@ -137,17 +137,17 @@ DWORD ServerGetListboxString(
 
         if (MSGDATA()->bNotString) {
             /*
-             * This is a 4-byte "object" for ownerdraw listboxes without
+             * This is a pointer-sized "object" for ownerdraw listboxes without
              * the LBS_HASSTRINGS style.
              */
-            UNALIGNED DWORD * lpdwT;
-            lpdwT = (UNALIGNED DWORD *)pString;
-            *lpdwT = *(UNALIGNED DWORD *)(MSGDATA() + 1);
+            UNALIGNED ULONG_PTR * lpdwT;
+            lpdwT = (UNALIGNED ULONG_PTR *)pString;
+            *lpdwT = *(UNALIGNED ULONG_PTR *)(MSGDATA() + 1);
 
             if (bAnsi) {
-                retval = sizeof(DWORD)/sizeof(CHAR);    // 4 CHARs just like win3.1
+                retval = sizeof(ULONG_PTR)/sizeof(CHAR);
             } else {
-                retval = sizeof(DWORD)/sizeof(WCHAR);   // 2 WCHARs
+                retval = sizeof(ULONG_PTR)/sizeof(WCHAR);
             }
 
         } else if (bAnsi) {
@@ -184,7 +184,7 @@ RECVCALL(ServerGetListboxString, SERVERGETLISTBOXSTRINGMSG)
         pwnd,
         CALLDATA(msg),
         CALLDATA(wParam),
-        (LONG)FIRSTFIXUP(pString),
+        (LPARAM)FIRSTFIXUP(pString),
         CALLDATA(xParam));
 
     /*

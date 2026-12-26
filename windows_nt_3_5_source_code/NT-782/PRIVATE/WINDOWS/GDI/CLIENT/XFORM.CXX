@@ -518,7 +518,7 @@ VOID vConvertXformToMatrix(CONST XFORM *pxf, PMATRIX pmx)
 
 BOOL bWorldMatrixInRange(PMATRIX pmx)
 {
-#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_)
+#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_) || defined(_ARM64_)
 // gerritv ask wendy if this is okay to remove
 /*
     EFLOAT ef = pmx->efM11;

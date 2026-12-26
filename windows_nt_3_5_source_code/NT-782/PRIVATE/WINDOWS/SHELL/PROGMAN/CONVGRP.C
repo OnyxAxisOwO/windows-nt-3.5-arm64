@@ -276,7 +276,7 @@ int ConvertToUnicodeGroup(LPGROUPDEF_A lpGroupORI, LPHANDLE lphNewGroup)
         //
         // This is the first tag id, goto start of item tags.
         //
-        (LPBYTE)lptag_A += lptag_A->cb;
+        lptag_A = (__typeof__(lptag_A))((LPBYTE)lptag_A + lptag_A->cb);
 
         while (lptag_A->wID != ID_LASTTAG) {
 
@@ -324,7 +324,7 @@ int ConvertToUnicodeGroup(LPGROUPDEF_A lpGroupORI, LPHANDLE lphNewGroup)
                 bAlloc = FALSE;
             }
 
-            (LPBYTE)lptag_A += lptag_A->cb ;      //  go to next tag
+            lptag_A = (__typeof__(lptag_A))((LPBYTE)lptag_A + lptag_A->cb);      //  go to next tag
         }
     }
 

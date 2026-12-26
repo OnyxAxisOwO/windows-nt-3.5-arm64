@@ -142,10 +142,10 @@ extern LONG glAllocChance;
 //
 
 typedef struct _HMG_LOOKASIDE_ENTRY {
-    ULONG Base;
-    ULONG Limit;
+    ULONG_PTR Base;
+    ULONG_PTR Limit;
     ULONG Size;
-    ULONG Free;
+    ULONG_PTR Free;
 } HMG_LOOKASIDE_ENTRY, *PHMG_LOOKASIDE_ENTRY;
 
 

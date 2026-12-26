@@ -946,18 +946,18 @@ PCALLPROCDATA FindPCPD(
 DWORD MapClientToServerPfn(
     DWORD dw)
 {
-    DWORD *pdw;
+    PROC *ppfn;
     int i;
 
-    pdw = (DWORD *)&gpsi->apfnClientW;
-    for (i = FNID_WNDPROCSTART; i <= FNID_WNDPROCEND; i++, pdw++) {
-        if (*pdw == dw)
+    ppfn = (PROC *)&gpsi->apfnClientW;
+    for (i = FNID_WNDPROCSTART; i <= FNID_WNDPROCEND; i++, ppfn++) {
+        if ((DWORD)(ULONG_PTR)*ppfn == dw)
        return (DWORD)STOCID(i);
     }
 
-    pdw = (DWORD *)&gpsi->apfnClientA;
-    for (i = FNID_WNDPROCSTART; i <= FNID_WNDPROCEND; i++, pdw++) {
-        if (*pdw == dw)
+    ppfn = (PROC *)&gpsi->apfnClientA;
+    for (i = FNID_WNDPROCSTART; i <= FNID_WNDPROCEND; i++, ppfn++) {
+        if ((DWORD)(ULONG_PTR)*ppfn == dw)
        return (DWORD)STOCID(i);
     }
 

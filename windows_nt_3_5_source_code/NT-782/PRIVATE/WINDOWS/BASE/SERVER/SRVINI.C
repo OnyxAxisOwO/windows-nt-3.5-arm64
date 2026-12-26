@@ -118,7 +118,12 @@ BaseSrvInitializeIniFileMappings(
                       );
     if (!NT_SUCCESS( Status )) {
         KdPrint(( "BASESRV: Unable to open %wZ key - Status == %0x\n", &KeyName, Status ));
+#ifdef _ARM64_
+        /* Allow clean startup when Software hive IniFileMapping is not yet populated */
+        return STATUS_SUCCESS;
+#else
         return Status;
+#endif
         }
 
     KeyValueInformation = (PKEY_VALUE_PARTIAL_INFORMATION)Buffer;

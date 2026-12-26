@@ -176,7 +176,7 @@ RtlpValidateHeap(
 VOID
 RtlpInsertUnCommittedPages(
     IN PHEAP_SEGMENT Segment,
-    IN ULONG Address,
+    IN ULONG_PTR Address,
     IN ULONG Size
     );
 
@@ -426,7 +426,7 @@ RtlpDestroyUnCommittedRange(
 VOID
 RtlpInsertUnCommittedPages(
     IN PHEAP_SEGMENT Segment,
-    IN ULONG Address,
+    IN ULONG_PTR Address,
     IN ULONG Size
     )
 {
@@ -500,7 +500,7 @@ RtlpFindAndCommitPages(
     NTSTATUS Status;
     PHEAP_ENTRY FirstEntry, LastEntry;
     PHEAP_UNCOMMMTTED_RANGE PreviousUnCommittedRange, UnCommittedRange, *pp;
-    ULONG Address;
+    ULONG_PTR Address;
 
     RTL_PAGED_CODE();
 
@@ -508,7 +508,7 @@ RtlpFindAndCommitPages(
     pp = &Segment->UnCommittedRanges;
     while (UnCommittedRange = *pp) {
         if (UnCommittedRange->Size >= *Size &&
-            (!ARGUMENT_PRESENT( AddressWanted ) || UnCommittedRange->Address == (ULONG)AddressWanted )
+            (!ARGUMENT_PRESENT( AddressWanted ) || UnCommittedRange->Address == (ULONG_PTR)AddressWanted )
            ) {
             Address = UnCommittedRange->Address;
             Status = ZwAllocateVirtualMemory( NtCurrentProcess(),
@@ -710,7 +710,7 @@ RtlpInitializeHeapSegment(
 
     if (NumberOfUnCommittedPages) {
         RtlpInsertUnCommittedPages( Segment,
-                                    (ULONG)UnCommittedAddress,
+                                    (ULONG_PTR)UnCommittedAddress,
                                     NumberOfUnCommittedPages * PAGE_SIZE
                                   );
         }
@@ -1692,7 +1692,8 @@ RtlpDeCommitFreeBlock(
     )
 {
     NTSTATUS Status;
-    ULONG DeCommitAddress, DeCommitSize;
+    ULONG_PTR DeCommitAddress, DeCommitEnd;
+    ULONG DeCommitSize;
     USHORT LeadingFreeSize, TrailingFreeSize;
     PHEAP_SEGMENT Segment;
     PHEAP_FREE_ENTRY LeadingFreeBlock, TrailingFreeBlock;
@@ -1712,17 +1713,17 @@ RtlpDeCommitFreeBlock(
         }
     else
     if (LeadingFreeBlock->PreviousSize != 0) {
-        if (DeCommitAddress == (ULONG)LeadingFreeBlock) {
+        if (DeCommitAddress == (ULONG_PTR)LeadingFreeBlock) {
             LeadingBusyBlock = (PHEAP_ENTRY)LeadingFreeBlock - LeadingFreeBlock->PreviousSize;
             }
         }
 
     TrailingBusyBlock = NULL;
     TrailingFreeBlock = (PHEAP_FREE_ENTRY)((PHEAP_ENTRY)FreeBlock + FreeSize);
-    DeCommitSize = ROUND_DOWN_TO_POWER2( (ULONG)TrailingFreeBlock, PAGE_SIZE );
-    TrailingFreeSize = (PHEAP_ENTRY)TrailingFreeBlock - (PHEAP_ENTRY)DeCommitSize;
+    DeCommitEnd = ROUND_DOWN_TO_POWER2( (ULONG_PTR)TrailingFreeBlock, PAGE_SIZE );
+    TrailingFreeSize = (USHORT)((PHEAP_ENTRY)TrailingFreeBlock - (PHEAP_ENTRY)DeCommitEnd);
     if (TrailingFreeSize == (sizeof( HEAP_ENTRY ) >> HEAP_GRANULARITY_SHIFT)) {
-        DeCommitSize -= PAGE_SIZE;
+        DeCommitEnd -= PAGE_SIZE;
         TrailingFreeSize += PAGE_SIZE >> HEAP_GRANULARITY_SHIFT;
         }
     else
@@ -1731,8 +1732,8 @@ RtlpDeCommitFreeBlock(
         }
 
     TrailingFreeBlock = (PHEAP_FREE_ENTRY)((PHEAP_ENTRY)TrailingFreeBlock - TrailingFreeSize);
-    if (DeCommitSize > DeCommitAddress) {
-        DeCommitSize -= DeCommitAddress;
+    if (DeCommitEnd > DeCommitAddress) {
+        DeCommitSize = (ULONG)(DeCommitEnd - DeCommitAddress);
         }
     else {
         DeCommitSize = 0;
@@ -1896,6 +1897,7 @@ RtlAllocateHeap(
         //
 
         if (Heap->Signature != HEAP_SIGNATURE) {
+            DbgPrint( "RTL: RtlAllocateHeap Invalid heap header - %p sig=0x%08X\n", Heap, Heap->Signature );
             HeapDebugPrint( ( "RTL: Invalid heap header - %lx\n", Heap ) );
             HeapDebugBreak();
             return( NULL );
@@ -2152,6 +2154,9 @@ LookInNonDedicatedList:
                 goto SplitFreeBlock;
                 }
             else {
+                DbgPrint( "RTL: RtlAllocateHeap(%p, sz=%lu, idx=%lu) OOM! TotalFree=%lu FL0=(%p,%p) Flags=0x%X\n",
+                          Heap, Size, AllocationIndex, Heap->TotalFreeSize,
+                          Heap->FreeLists[0].Flink, Heap->FreeLists[0].Blink, Heap->Flags );
                 Status = STATUS_NO_MEMORY;
                 BusyBlock = NULL;
                 }
@@ -3288,7 +3293,7 @@ RtlSetUserValueHeap(
 #endif // DBG
                 if (BusyBlock->Flags & HEAP_ENTRY_EXTRA_PRESENT) {
                     ExtraStuff = RtlpGetExtraStuffPointer( BusyBlock );
-                    ExtraStuff->Settable = (ULONG)UserValue;
+                    ExtraStuff->Settable = (ULONG_PTR)UserValue;
                     Result = TRUE;
                     }
                 }

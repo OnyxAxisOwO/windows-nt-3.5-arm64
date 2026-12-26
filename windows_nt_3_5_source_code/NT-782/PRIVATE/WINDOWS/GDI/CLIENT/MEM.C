@@ -46,7 +46,7 @@ PVOID pvReserveMem(ULONG cj)
       )
     )
     {
-	if (cj == cjReserved)
+	if (cjReserved >= cj)
 	    return(pv);
 	else
 	    NtFreeVirtualMemory

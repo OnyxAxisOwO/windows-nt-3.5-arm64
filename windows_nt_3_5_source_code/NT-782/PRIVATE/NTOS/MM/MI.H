@@ -41,6 +41,10 @@ Revision History:
 #include "..\mm\alpha\mialpha.h"
 #endif
 
+#ifdef _ARM64_
+#include "..\mm\arm64\miarm64.h"
+#endif
+
 #define MM_EMPTY_LIST ((ULONG)0xFFFFFFFF)
 
 #define MM_EMPTY_PTE_LIST ((ULONG)0xFFFFF)

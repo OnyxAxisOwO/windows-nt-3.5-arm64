@@ -25,7 +25,7 @@
 
 #define abs(x) max((x),-(x))
 
-#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_)
+#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_) || defined(_ARM64_)
 
 #define  vLToE(pe,l)           (*(pe) = (FLOAT)(l))
 
@@ -72,7 +72,7 @@ BmfdQueryFont (
     DHPDEV dhpdev,
     HFF    hff,
     ULONG  iFace,
-    ULONG  *pid
+    ULONG_PTR *pid
     );
 
 PVOID
@@ -81,7 +81,7 @@ BmfdQueryFontTree (
     HFF     hff,
     ULONG   iFace,
     ULONG   iMode,
-    ULONG   *pid
+    ULONG_PTR *pid
     );
 
 LONG

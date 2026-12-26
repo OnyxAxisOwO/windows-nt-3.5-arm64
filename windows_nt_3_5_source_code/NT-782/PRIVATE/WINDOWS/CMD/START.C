@@ -177,7 +177,7 @@ Start(
 
                 } else {
 
-                    PutStdErr(MSG_START_INVALID_PARAMETER,1,(ULONG)szParam);
+                    PutStdErr(MSG_START_INVALID_PARAMETER,1,(ULONG_PTR)szParam);
                     return( FAILURE );
 
                 }
@@ -223,7 +223,7 @@ Start(
 
                         mystrcpy(szT, TEXT("\\"));
                         mystrcat(szT, szParam );
-                        PutStdErr(MSG_INVALID_SWITCH, ONEARG,(ULONG)(szT) );
+                        PutStdErr(MSG_INVALID_SWITCH, ONEARG,(ULONG_PTR)(szT) );
                         return( FAILURE );
                     }
                 }
@@ -238,7 +238,7 @@ Start(
                 else {
                     mystrcpy(szT, TEXT("\\"));
                     mystrcat(szT, szParam );
-                    PutStdErr(MSG_INVALID_SWITCH, ONEARG,(ULONG)(szT) );
+                    PutStdErr(MSG_INVALID_SWITCH, ONEARG,(ULONG_PTR)(szT) );
                     return( FAILURE );
                     }
                 break;
@@ -259,7 +259,7 @@ Start(
                 else {
                     mystrcpy(szT, TEXT("\\"));
                     mystrcat(szT, szParam );
-                    PutStdErr(MSG_INVALID_SWITCH, ONEARG,(ULONG)(szT) );
+                    PutStdErr(MSG_INVALID_SWITCH, ONEARG,(ULONG_PTR)(szT) );
                     return( FAILURE );
                     }
                 break;
@@ -272,7 +272,7 @@ Start(
                 else {
                     mystrcpy(szT, TEXT("\\"));
                     mystrcat(szT, szParam );
-                    PutStdErr(MSG_INVALID_SWITCH, ONEARG,(ULONG)(szT) );
+                    PutStdErr(MSG_INVALID_SWITCH, ONEARG,(ULONG_PTR)(szT) );
                     return( FAILURE );
                     }
                 break;
@@ -285,7 +285,7 @@ Start(
                 else {
                     mystrcpy(szT, TEXT("\\"));
                     mystrcat(szT, szParam );
-                    PutStdErr(MSG_INVALID_SWITCH, ONEARG,(ULONG)(szT) );
+                    PutStdErr(MSG_INVALID_SWITCH, ONEARG,(ULONG_PTR)(szT) );
                     return( FAILURE );
                     }
                 break;
@@ -298,7 +298,7 @@ Start(
                 else {
                     mystrcpy(szT, TEXT("\\"));
                     mystrcat(szT, szParam );
-                    PutStdErr(MSG_INVALID_SWITCH, ONEARG,(ULONG)(szT) );
+                    PutStdErr(MSG_INVALID_SWITCH, ONEARG,(ULONG_PTR)(szT) );
                     return( FAILURE );
                     }
                 break;
@@ -312,7 +312,7 @@ Start(
                 } else {
                         mystrcpy(szT, TEXT("\\"));
                         mystrcat(szT, szParam );
-                        PutStdErr(MSG_INVALID_SWITCH, ONEARG,(ULONG)(szT) );
+                        PutStdErr(MSG_INVALID_SWITCH, ONEARG,(ULONG_PTR)(szT) );
                         return( FAILURE );
                 }
 
@@ -325,7 +325,7 @@ Start(
                 //
                 mystrcpy(szT, TEXT("\\"));
                 mystrcat(szT, szParam );
-                PutStdErr(MSG_INVALID_SWITCH, ONEARG,(ULONG)(szT) );
+                PutStdErr(MSG_INVALID_SWITCH, ONEARG,(ULONG_PTR)(szT) );
                 return( FAILURE );
 
 
@@ -470,7 +470,7 @@ Start(
 
                 } else {
 
-                    PutStdErr( MSG_CMD_FILE_NOT_FOUND, (ULONG)szPgmArgs);
+                    PutStdErr( MSG_CMD_FILE_NOT_FOUND, ONEARG, (ULONG_PTR)szPgmArgs);
                 }
             }
 

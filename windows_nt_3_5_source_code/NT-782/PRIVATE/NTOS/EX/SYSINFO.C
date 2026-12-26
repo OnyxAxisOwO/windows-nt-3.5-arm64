@@ -591,6 +591,8 @@ Return Value:
 #else
 #ifdef ALPHA
                 ProcessorInfo->ProcessorType = PROCESSOR_ALPHA_21064;
+#elif defined(_ARM64_)
+                ProcessorInfo->ProcessorType = PROCESSOR_ARM64_GENERIC;
 #else
                 *** Error *** Processor Type not defined
 #endif // Alpha

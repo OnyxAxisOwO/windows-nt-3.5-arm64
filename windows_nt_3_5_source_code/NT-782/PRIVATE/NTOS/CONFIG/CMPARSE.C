@@ -607,7 +607,7 @@ Return Value:
         // Cell is indeed an exit cell, unmap it HERE, set Hive and Cell
         // to new values.
         //
-        *Hive = pcell->u.KeyNode.u1.ChildHiveReference.KeyHive;
+        *Hive = (PHHIVE)(ULONG_PTR)pcell->u.KeyNode.u1.ChildHiveReference.KeyHive;
         *Cell = pcell->u.KeyNode.u1.ChildHiveReference.KeyCell;
         return TRUE;
 
@@ -1008,7 +1008,7 @@ Return Value:
         //
         // Fill in the link node's pointer to the root node
         //
-        Link->u.KeyNode.u1.ChildHiveReference.KeyHive = Context->ChildHive.KeyHive;
+        Link->u.KeyNode.u1.ChildHiveReference.KeyHive = (ULONG)(ULONG_PTR)Context->ChildHive.KeyHive;
         Link->u.KeyNode.u1.ChildHiveReference.KeyCell = ChildCell;
 
         //

@@ -113,7 +113,7 @@ RtlQueryModuleInformation(
                     break;
                     }
                 }
-            ModuleInfo->OffsetToFileName = (USHORT)(s - AnsiString.Buffer);
+            ModuleInfo->OffsetToFileName = (USHORT)((PCHAR)s - AnsiString.Buffer);
 
             ModuleInfo++;
             }
@@ -159,7 +159,7 @@ RtlQueryModuleInformation(
                         break;
                         }
                     }
-                ModuleInfo->OffsetToFileName = (USHORT)(s - AnsiString.Buffer);
+                ModuleInfo->OffsetToFileName = (USHORT)((PCHAR)s - AnsiString.Buffer);
 
                 ModuleInfo++;
                 }

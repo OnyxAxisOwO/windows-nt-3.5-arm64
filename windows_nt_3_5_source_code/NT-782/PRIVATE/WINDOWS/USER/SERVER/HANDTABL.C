@@ -1260,8 +1260,8 @@ void HMDestroyObject(
      * threads.
      */
     if (gabfProcessOwned[phe->bType]) {
-        ((PPROCOBJHEAD)phe->phead)->ppi = (PPROCESSINFO)phe->pOwner =
-                PpiCurrent();
+        phe->pOwner = PpiCurrent();
+        ((PPROCOBJHEAD)phe->phead)->ppi = (PPROCESSINFO)phe->pOwner;
     } else {
         pti = PtiCurrent();
         if ((PTHREADINFO)phe->pOwner != pti)

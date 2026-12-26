@@ -960,8 +960,8 @@ INT WINAPI WinMain(
  * Moved here, along with goto statement below for appropriate cleanup.
  *                 10 July 1991    ClarkC
  */
-    if ((FARPROC)lpfnRegisterPenApp = GetProcAddress((HINSTANCE)GetSystemMetrics(SM_PENWINDOWS),
-        "RegisterPenApp"))
+    if ((lpfnRegisterPenApp = (VOID (FAR PASCAL *)(WORD, BOOL))GetProcAddress((HINSTANCE)GetSystemMetrics(SM_PENWINDOWS),
+        "RegisterPenApp")) != NULL)
         (*lpfnRegisterPenApp)(1, TRUE);
 
     if (!NPInit(hInstance, hPrevInstance, SkipProgramName (lpCmdLine), cmdShow))

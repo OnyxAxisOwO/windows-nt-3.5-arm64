@@ -123,7 +123,7 @@ BEGIN
     POPUP           "&Help"
     BEGIN
         MENUITEM    "&Contents",                IDM_HELPINDEX
-        MENUITEM    "&Search for Help on..."    IDM_HELPSEARCH
+        MENUITEM    "&Search for Help on...",   IDM_HELPSEARCH
         MENUITEM    "&How to Use Help",         IDM_HELPHELP
 #if 0
         MENUITEM    "&Index",                   IDM_HELPINDEX
@@ -263,9 +263,7 @@ BEGIN                                              /* Maximum # of chars: */
     IDS_WINHELPERR          "Unable to show help information."
     IDS_ITEMINGROUP         "Item '%s' in group '%s' " /*64*/
     /* Take care with this message, it is almost the maximum length */
-    IDS_LOWMEMONEXTRACT     "There is not enough memory to convert all the program icons.\nThe icons which are not converted will appear black.You can\nfix this by choosing FILE.PROPERTIES from the program manager\n(with the defective item highlighted)
-
-nd pressing OK."
+    IDS_LOWMEMONEXTRACT     "There is not enough memory to convert all the program icons.\nThe icons which are not converted will appear black.You can\nfix this by choosing FILE.PROPERTIES from the program manager\n(with the defective item highlighted) and pressing OK."
     IDS_DEFICONSFILE        "progman.exe"
     IDS_COMMDLGLOADERR      "Unable to load a library required for this operation."
     IDS_REGISTRYERROR       "An error has occurred in the registry.\nThe Program Manager's settings and groups cannot be accessed."
@@ -288,8 +286,8 @@ nd pressing OK."
 
 #ifdef JAPAN
 //for Bad port name
-    IDS_BADPORTPATHTITLE,   "ñ≥å¯Ç»ÉtÉ@ÉCÉãñºÇ≈Ç∑ÅB"              /* 32 */
-    IDS_BADPORTPATHMSG,     "%s\n\rÇ±ÇÃÉtÉ@ÉCÉãñºÇÕÉfÉoÉCÉXñºÇ∆ÇµÇƒó\ñÒÇ≥ÇÍÇƒÇ¢Ç‹Ç∑ÅB\nÇŸÇ©ÇÃÉtÉ@ÉCÉãñºÇégÇ¡ÇƒÇ≠ÇæÇ≥Ç¢ÅB"
+    IDS_BADPORTPATHTITLE,   "ÁÑ°Âäπ„Å™„Éï„Ç°„Ç§„É´Âêç„Åß„Åô„ÄÇ"              /* 32 */
+    IDS_BADPORTPATHMSG,     "%s\n\r„Åì„ÅÆ„Éï„Ç°„Ç§„É´Âêç„ÅØ„Éá„Éê„Ç§„ÇπÂêç„Å®„Åó„Å¶‰∫àÁ¥Ñ„Åï„Çå„Å¶„ÅÑ„Åæ„Åô„ÄÇ\n„Åª„Åã„ÅÆ„Éï„Ç°„Ç§„É´Âêç„Çí‰Ωø„Å£„Å¶„Åè„Å†„Åï„ÅÑ„ÄÇ"
 
 #endif
 

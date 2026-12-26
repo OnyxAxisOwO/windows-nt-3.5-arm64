@@ -1130,7 +1130,7 @@ BOOL APIENTRY GreSetColorAdjustment(HDC hdc, COLORADJUSTMENT *pcaNew)
 // MIPS and Alpha can do this as part of InterlockedIncrement().
 //
 
-#if !defined(_MIPS_) && !defined(_ALPHA_) && !defined(_PPC_)
+#if !defined(_MIPS_) && !defined(_ALPHA_) && !defined(_PPC_) && !defined(_ARM64_)
 
 //
 // Increments the uniqueness and sees if it went up by 1; if not, someone else

@@ -517,6 +517,11 @@ Return Value:
     if ( lpStartupInfo->lpDesktop ) {
         RtlInitUnicodeString( &DesktopInfo, lpStartupInfo->lpDesktop );
         }
+    else if ( NtCurrentPeb()->ProcessParameters &&
+              NtCurrentPeb()->ProcessParameters->DesktopInfo.Length > 0 &&
+              NtCurrentPeb()->ProcessParameters->DesktopInfo.Buffer != NULL ) {
+        DesktopInfo = NtCurrentPeb()->ProcessParameters->DesktopInfo;
+        }
     else {
         RtlInitUnicodeString( &DesktopInfo, (PWSTR)"\0\0");
         }

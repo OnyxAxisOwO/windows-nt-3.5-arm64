@@ -291,7 +291,7 @@ LBOOL bInitSystemFont ()
         if ((FastGetProfileStringW (
                 PMAP_GREINIT,
                 (LPWSTR) L"FONTS.FON",
-                (LPWSTR) L"",
+                (LPWSTR) L"vgasys.fon",
                 (LPWSTR) awchFontFile,
                 MAX_PATH
                 ) == MAX_PATH)
@@ -433,6 +433,7 @@ LBOOL bInitSystemFont ()
 
     if (!bFontLoaded)
     {
+        DbgPrint("GRE: bInitSystemFont() FAILED (both FONTS.FON and winsrv.dll fallback failed)\n");
         WARNING("gdisrv!bInitSystemFont(): no system font\n");
         return FALSE;
     }
@@ -468,7 +469,7 @@ LBOOL bInitSystemFixedFont ()
     if ((FastGetProfileStringW (
             PMAP_GREINIT,
             (LPWSTR) L"FIXEDFON.FON",
-            (LPWSTR) L"",
+            (LPWSTR) L"vgafix.fon",
             (LPWSTR) awchFontFile,
             MAX_PATH
             ) == MAX_PATH)
@@ -562,7 +563,7 @@ LBOOL bInitOEMFont ()
     if ((FastGetProfileStringW (
             PMAP_GREINIT,
             (LPWSTR) L"OEMFONT.FON",
-            (LPWSTR) L"",
+            (LPWSTR) L"vgaoem.fon",
             (LPWSTR) awchFontFile,
             MAX_PATH
             ) == MAX_PATH)

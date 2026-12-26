@@ -767,7 +767,7 @@ LBOOL PFFMEMOBJ::bLoadFontFileTable (
     {
         FD_GLYPHSET *pfdg;
         PIFIMETRICS pifi;  // storage for the pointer to ifi
-        ULONG idGlyphSet, idMetrics;
+        ULONG_PTR idGlyphSet, idMetrics;
 
     // Grab the IFIMETRICS pointer.
 
@@ -866,8 +866,8 @@ LBOOL PFFMEMOBJ::bLoadDeviceFontTable (
         PIFIMETRICS     pifi;           // pointer to font's IFIMETRICS
         FD_GLYPHSET     *pfdg;          // pointer to font's GLYPHSETs
 
-        ULONG           idifi;          // driver id's
-        ULONG           idfdg;
+        ULONG_PTR       idifi;          // driver id's
+        ULONG_PTR       idfdg;
 
     // Get pointer to metrics
 
@@ -943,9 +943,9 @@ LBOOL PFFMEMOBJ::bAddEntry
 (
     ULONG       iFont,              // index of the font (IFI or device)
     FD_GLYPHSET *pfdg,              // pointer to UNICODE->HGLYPH map
-    ULONG       idfdg,              // driver id for FD_GLYPHSET
+    ULONG_PTR   idfdg,              // driver id for FD_GLYPHSET
     PIFIMETRICS pifi,               // pointer to IFIMETRICS
-    ULONG       idifi,              // driver id for IFIMETRICS
+    ULONG_PTR   idifi,              // driver id for IFIMETRICS
     PFE         **pppfeEUDC         // returns PFE for EUDC font file
 )
 
@@ -955,9 +955,9 @@ LBOOL PFFMEMOBJ::bAddEntry
 (
     ULONG       iFont,              // index of the font (IFI or device)
     FD_GLYPHSET *pfdg,              // pointer to UNICODE->HGLYPH map
-    ULONG       idfdg,              // driver id for FD_GLYPHSET
+    ULONG_PTR   idfdg,              // driver id for FD_GLYPHSET
     PIFIMETRICS pifi,               // pointer to IFIMETRICS
-    ULONG       idifi               // driver id for IFIMETRICS
+    ULONG_PTR   idifi               // driver id for IFIMETRICS
 )
 
 #endif

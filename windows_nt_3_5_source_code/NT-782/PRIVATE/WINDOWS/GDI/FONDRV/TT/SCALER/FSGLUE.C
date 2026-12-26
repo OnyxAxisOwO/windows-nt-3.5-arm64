@@ -426,20 +426,23 @@ FS_PUBLIC uint32  fsg_PrivateFontSpaceSize (
 
 	PrivateSpaceOffsets->offset_storage         = 0L;
 	PrivateSpaceOffsets->offset_functions       = PrivateSpaceOffsets->offset_storage         + (uint32)sizeof (F26Dot6) * (uint32)pMaxProfile->maxStorage;
+	ALIGN(void *, PrivateSpaceOffsets->offset_functions);
 	PrivateSpaceOffsets->offset_instrDefs       = PrivateSpaceOffsets->offset_functions   + (uint32)sizeof (fnt_funcDef) * (uint32)pMaxProfile->maxFunctionDefs;
+	ALIGN(void *, PrivateSpaceOffsets->offset_instrDefs);
 	PrivateSpaceOffsets->offset_controlValues   = PrivateSpaceOffsets->offset_instrDefs   + (uint32)sizeof (fnt_instrDef) * (uint32)pMaxProfile->maxInstructionDefs;     /* <4> */
 	PrivateSpaceOffsets->offset_globalGS        = PrivateSpaceOffsets->offset_controlValues + (uint32)sizeof (F26Dot6) *
 		((uint32)SFAC_LENGTH (ClientInfo, sfnt_controlValue) / (uint32)sizeof (sfnt_ControlValue));
+	ALIGN(void *, PrivateSpaceOffsets->offset_globalGS);
 	PrivateSpaceOffsets->offset_FontProgram     = PrivateSpaceOffsets->offset_globalGS    + (uint32)sizeof (fnt_GlobalGraphicStateType);
 	PrivateSpaceOffsets->offset_PreProgram      = PrivateSpaceOffsets->offset_FontProgram + (uint32)SFAC_LENGTH (ClientInfo, sfnt_fontProgram);
 	PrivateSpaceOffsets->offset_TwilightZone    = PrivateSpaceOffsets->offset_PreProgram      + (uint32)SFAC_LENGTH (ClientInfo, sfnt_preProgram);
-	ALIGN(int32, PrivateSpaceOffsets->offset_TwilightZone);
+	ALIGN(void *, PrivateSpaceOffsets->offset_TwilightZone);
 /*
 	Setup the twilight zone element data structure. This data structure will
 	contain all of the address into the twilight zone outline space.
 */
 	PrivateSpaceOffsets->offset_TwilightOutline = PrivateSpaceOffsets->offset_TwilightZone + (uint32)sizeof (fnt_ElementType);
-	ALIGN(int32, PrivateSpaceOffsets->offset_TwilightOutline);
+	ALIGN(void *, PrivateSpaceOffsets->offset_TwilightOutline);
 
 /*
 	Setup Twilight Zone outline space. This space contains all of the components
@@ -662,7 +665,7 @@ FS_PUBLIC uint32    fsg_WorkSpaceSetOffsets (
 	Set up the GlyphData array. This array contains the information needed
 	to describe composites and components for a glyph.
 */
-	ALIGN(int32, ulWorkSpacePos);
+	ALIGN(void *, ulWorkSpacePos);
 	WorkSpaceOffsets->ulGlyphDataOffset = ulWorkSpacePos;
 	ulWorkSpacePos += (uint32)sizeof(GlyphData) * ulGlyphDataCount;
 

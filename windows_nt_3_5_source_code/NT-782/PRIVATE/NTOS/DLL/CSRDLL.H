@@ -142,8 +142,8 @@ PCSR_THREAD (*CsrpLocateThreadInProcess)(PCSR_PROCESS, PCLIENT_ID);
 
 SYSTEM_BASIC_INFORMATION CsrNtSysInfo;
 
-#define ROUND_UP_TO_PAGES(SIZE) (((ULONG)(SIZE) + CsrNtSysInfo.PageSize - 1) & ~(CsrNtSysInfo.PageSize - 1))
-#define ROUND_DOWN_TO_PAGES(SIZE) (((ULONG)(SIZE)) & ~(CsrNtSysInfo.PageSize - 1))
+#define ROUND_UP_TO_PAGES(SIZE) (((ULONG_PTR)(SIZE) + CsrNtSysInfo.PageSize - 1) & ~((ULONG_PTR)CsrNtSysInfo.PageSize - 1))
+#define ROUND_DOWN_TO_PAGES(SIZE) (((ULONG_PTR)(SIZE)) & ~((ULONG_PTR)CsrNtSysInfo.PageSize - 1))
 
 //
 // The CsrDebugFlag is non-zero if the Client Application was
@@ -179,7 +179,7 @@ HANDLE CsrPortHandle;
 //
 
 PVOID CsrPortHeap;
-ULONG CsrPortMemoryRemoteDelta;
+ULONG_PTR CsrPortMemoryRemoteDelta;
 
 //
 // The CsrDllHandle global variable contains the DLL handle for the WINDLL

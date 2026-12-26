@@ -1390,8 +1390,9 @@ DialogHookProc(
 
 VOID
 InputThread(
-    PDESKTOP pdesk)
+    PVOID pVoid)
 {
+    PDESKTOP pdesk = (PDESKTOP)pVoid;
     MSG msg;
     PTEB Teb;
     PTHREADINFO pti;
@@ -3111,7 +3112,7 @@ UnlockConsole(
     // this code avoids a deadlock between grabbing the console
     // lock and then grabbing the process structure lock.
     //
-#if defined(_X86_)
+#if defined(_X86_) || defined(_ARM64_)
     if (Console->ConsoleLock.RecursionCount == 1) {
 #endif
 #if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_)
@@ -3177,7 +3178,7 @@ ShutdownConsole(
 
     // recursion count is the number of times the console has been locked.
 
-#if defined(_X86_)
+#if defined(_X86_) || defined(_ARM64_)
     RecursionCount = Console->ConsoleLock.RecursionCount;
 #endif
 #if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_)

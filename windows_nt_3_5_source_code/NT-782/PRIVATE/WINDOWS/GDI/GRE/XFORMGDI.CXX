@@ -373,7 +373,7 @@ int     nCount)
 
 BOOL bWorldMatrixInRange(PMATRIX pmx)
 {
-#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_)
+#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_) || defined(_ARM64_)
 /*
     EFLOAT ef = pmx->efM11;
     ef.vAbs();

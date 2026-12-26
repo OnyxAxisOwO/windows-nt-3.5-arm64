@@ -4875,7 +4875,7 @@ SetActiveScreenBuffer(
 
     OldScreenInfo = ScreenInfo->Console->CurrentScreenBuffer;
     if (ScreenInfo->Flags & CONSOLE_TEXTMODE_BUFFER) {
-#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_)
+#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_) || defined(_ARM64_)
         if (ScreenInfo->Console->FullScreenFlags & CONSOLE_FULLSCREEN) {
             return STATUS_INVALID_PARAMETER;
         }

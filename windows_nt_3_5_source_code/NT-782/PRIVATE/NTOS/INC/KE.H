@@ -500,6 +500,12 @@ typedef struct _KTHREAD {
 
 #endif
 
+#if defined(_ARM64_)
+
+    struct _KTRAP_FRAME *TrapFrame;
+
+#endif
+
     UCHAR KernelApcDisable;
     UCHAR Spare4;
 
@@ -532,7 +538,7 @@ typedef struct _KPROCESS {
 
 #endif
 
-#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_)
+#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_) || defined(_ARM64_)
 
     ULONG ProcessPid;
     ULONG ProcessSequence;
@@ -1392,7 +1398,7 @@ KfReleaseSpinLock (
 #define KeAcquireSpinLock(a,b)  *(b) = KfAcquireSpinLock(a)
 #define KeReleaseSpinLock(a,b)  KfReleaseSpinLock(a,b)
 
-#elif defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_)
+#elif defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_) || defined(_ARM64_)
 
 __declspec(dllimport)
 VOID
@@ -1479,7 +1485,7 @@ KfRaiseIrql (
 #define KeLowerIrql(a)      KfLowerIrql(a)
 #define KeRaiseIrql(a,b)    *(b) = KfRaiseIrql(a)
 
-#elif defined(_MIPS_) || defined(_PPC_)
+#elif defined(_MIPS_) || defined(_PPC_) || defined(_ARM64_)
 
 __declspec(dllimport)
 VOID
@@ -1823,7 +1829,7 @@ extern volatile KSYSTEM_TIME KeTickCount;           // ntddk nthal ntifs
 
 // begin_nthal
 
-#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_)
+#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_) || defined(_ARM64_)
 
 extern ULONG KeNumberProcessIds;
 extern ULONG KeNumberTbEntries;

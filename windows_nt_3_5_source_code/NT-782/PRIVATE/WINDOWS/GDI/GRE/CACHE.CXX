@@ -39,7 +39,7 @@ QueryKey(
 
 {
     UNICODE_STRING UnicodeString;
-    UCHAR buffer[500];
+    UCHAR buffer[500] __attribute__((aligned(8)));
     ULONG cbStringSize;
     NTSTATUS Status;
 
@@ -378,7 +378,7 @@ BOOL RFONTOBJ::bInitCache()
 
     GLYPHDATA **ppgd = (GLYPHDATA **)&(wcgp->agpRun[wcgp->cRuns]);
 
-    for ( i = 0; i < wcgp->cRuns; i += 1 )
+    for ( ULONG i = 0; i < wcgp->cRuns; i += 1 )
     {
 
         GPRUN *pRun = &wcgp->agpRun[i];
@@ -875,8 +875,9 @@ COUNT RFONTOBJ::cGetGlyphDataCache(
         return c;
 
     GLYPHPOS *pgpEnd = pgpStart + c;
+    GLYPHPOS *pgp;
 
-    for ( GLYPHPOS *pgp = pgpStart; pgp < pgpEnd; pgp += 1 )
+    for ( pgp = pgpStart; pgp < pgpEnd; pgp += 1 )
     {
         GLYPHDEF *pgdf = pgp->pgdf;
         ASSERTGDI(pgdf != NULL, "cGetGlyphDataCache - pgdf == NULL");

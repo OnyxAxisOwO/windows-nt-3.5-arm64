@@ -1,0 +1,10 @@
+# ARM64 port build artifacts and disk images
+arm64_port/build/
+arm64_port/tools/qrun
+
+# Python bytecode
+__pycache__/
+*.py[cod]
+
+# macOS metadata
+.DS_Store

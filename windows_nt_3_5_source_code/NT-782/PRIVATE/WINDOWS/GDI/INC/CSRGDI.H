@@ -56,7 +56,7 @@ PCSR_QLPC_STACK pstackConnect();
  *
 \**************************************************************************/
 
-#define RESETUSERPOLLCOUNT() ((DWORD)NtCurrentTeb()->User32Reserved0 = 0)
+#define RESETUSERPOLLCOUNT() (NtCurrentTeb()->User32Reserved0 = 0)
 
 /**************************************************************************\
  *
@@ -252,7 +252,7 @@ PCSR_QLPC_STACK pstackConnect();
     cLeft -= cc;                           \
     if (cLeft<0) goto MSGLOGERROR;         \
     RtlMoveMemory(pvar,(psz),cc);          \
-    pvar = (PBYTE) ((ULONG) (pvar+cc+3) & -4);\
+    pvar = (PBYTE) ((ULONG_PTR) (pvar+cc+3) & ~(ULONG_PTR)3);\
     }
 
 #define COPYSTRINGOPT(psz)                    \
@@ -264,7 +264,7 @@ PCSR_QLPC_STACK pstackConnect();
       cLeft -= cc;                            \
       if (cLeft<0) goto MSGLOGERROR;          \
       RtlMoveMemory(pvar,(psz),cc);           \
-      pvar = (PBYTE) ((ULONG) (pvar+cc+3) & -4); \
+      pvar = (PBYTE) ((ULONG_PTR) (pvar+cc+3) & ~(ULONG_PTR)3); \
     }
 
 #define COPYUNICODESTRING(pwsz, cwch)      \
@@ -275,7 +275,7 @@ PCSR_QLPC_STACK pstackConnect();
     cLeft -= cc;                           \
     if (cLeft<0) goto MSGLOGERROR;         \
     RtlMoveMemory(pvar,(pwsz),cc);         \
-    pvar = (PBYTE) ((ULONG) (pvar+cc+3) & -4);\
+    pvar = (PBYTE) ((ULONG_PTR) (pvar+cc+3) & ~(ULONG_PTR)3);\
     }
 
 #define COPYUNICODESTRING0(pwsz)           \
@@ -286,7 +286,7 @@ PCSR_QLPC_STACK pstackConnect();
     cLeft -= cc;                           \
     if (cLeft<0) goto MSGLOGERROR;         \
     RtlMoveMemory(pvar,(pwsz),cc);         \
-    pvar = (PBYTE) ((ULONG) (pvar+cc+3) & -4);\
+    pvar = (PBYTE) ((ULONG_PTR) (pvar+cc+3) & ~(ULONG_PTR)3);\
     }
 
 #define COPYMEM(pv,c)                      \
@@ -294,13 +294,13 @@ PCSR_QLPC_STACK pstackConnect();
     cLeft -= (c);                          \
     if (cLeft<0) goto MSGLOGERROR;         \
     RtlMoveMemory(pvar,(pv),(c));          \
-    pvar = (PBYTE) ((ULONG) (pvar+(c)+3)&-4);
+    pvar = (PBYTE) ((ULONG_PTR) (pvar+(c)+3) & ~(ULONG_PTR)3);
 
 #define SKIPMEM(c)                         \
     pvar-(PBYTE)pmsg;                      \
     cLeft -= (c);                          \
     if (cLeft<0) goto MSGLOGERROR;         \
-    pvar = (PBYTE) ((ULONG) (pvar+(c)+3)&-4);
+    pvar = (PBYTE) ((ULONG_PTR) (pvar+(c)+3) & ~(ULONG_PTR)3);
 
 #define NEXTOFFSET(c)                      \
     pvar-(PBYTE)pmsg;                      \
@@ -319,7 +319,7 @@ PCSR_QLPC_STACK pstackConnect();
       cLeft -= (c);                           \
       if (cLeft<0) goto MSGLOGERROR;          \
       RtlMoveMemory(pvar,(pv),(c));           \
-      pvar = (PBYTE) ((ULONG) (pvar+(c)+3) & -4); \
+      pvar = (PBYTE) ((ULONG_PTR) (pvar+(c)+3) & ~(ULONG_PTR)3); \
     }
 
 //!!! these will have to be changed to take into account proper NLS
@@ -330,7 +330,7 @@ PCSR_QLPC_STACK pstackConnect();
     cLeft -= ((c) << 1);                                      \
     if (cLeft<0) goto MSGLOGERROR;                            \
     vToUnicodeN((LPWSTR)pvar, (DWORD)(c), (psz), (DWORD)(c)); \
-    pvar = (PBYTE) ((ULONG) (pvar+((c) << 1)+3) & -4);
+    pvar = (PBYTE) ((ULONG_PTR) (pvar+((c) << 1)+3) & ~(ULONG_PTR)3);
 
 #define CVTASCITOUNICODEOPT(psz,c)                                \
     ((psz) != NULL) ? pvar-(PBYTE)pmsg : 0;                       \
@@ -339,7 +339,7 @@ PCSR_QLPC_STACK pstackConnect();
         cLeft -= ((c) << 1);                                      \
         if (cLeft<0) goto MSGLOGERROR;                            \
         vToUnicodeN((LPWSTR)pvar, (DWORD)(c), (psz), (DWORD)(c)); \
-        pvar = (PBYTE) ((ULONG) (pvar+((c) << 1)+3) & -4);        \
+        pvar = (PBYTE) ((ULONG_PTR) (pvar+((c) << 1)+3) & ~(ULONG_PTR)3);        \
     }
 
 #define CVTASCITOUNICODE0(psz)                                  \
@@ -350,7 +350,7 @@ PCSR_QLPC_STACK pstackConnect();
     cLeft -= (cc << 1);                                         \
     if (cLeft<0) goto MSGLOGERROR;                              \
     vToUnicodeN((LPWSTR)pvar, (DWORD)(cc), (psz), (DWORD)(cc)); \
-    pvar = (PBYTE) ((ULONG) (pvar+(cc << 1)+3) & -4);           \
+    pvar = (PBYTE) ((ULONG_PTR) (pvar+(cc << 1)+3) & ~(ULONG_PTR)3);           \
     }
 
 
@@ -361,14 +361,14 @@ PCSR_QLPC_STACK pstackConnect();
     cLeft -= ((c) << 1);                                   \
     if (cLeft<0) goto MSGLOGERROR;                         \
     vToUnicodeNx((LPWSTR)pvar, (psz), (DWORD)(c), (UINT)codepage);          \
-    pvar = (PBYTE) ((ULONG) (pvar+((c) << 1)+3) & -4);
+    pvar = (PBYTE) ((ULONG_PTR) (pvar+((c) << 1)+3) & ~(ULONG_PTR)3);
 
 #define CVTASCITOUNICODEWCX(psz,c,wc,codepage)             \
     pvar-(PBYTE)pmsg;                                      \
     cLeft -= ((c) << 1);                                   \
     if (cLeft<0) goto MSGLOGERROR;                         \
     wc = ulToUnicodeNx((LPWSTR)pvar, (psz), (DWORD)(c), (UINT)codepage);    \
-    pvar = (PBYTE) ((ULONG) (pvar+((c) << 1)+3) & -4);
+    pvar = (PBYTE) ((ULONG_PTR) (pvar+((c) << 1)+3) & ~(ULONG_PTR)3);
 
 #define CVTASCITOUNICODEOPTX(psz,c,codepage)              \
     ((psz) != NULL) ? pvar-(PBYTE)pmsg : 0;                \
@@ -377,7 +377,7 @@ PCSR_QLPC_STACK pstackConnect();
         cLeft -= ((c) << 1);                               \
         if (cLeft<0) goto MSGLOGERROR;                     \
         vToUnicodeNx((LPWSTR)pvar, (psz), (DWORD)(c), (UINT)codepage);      \
-        pvar = (PBYTE) ((ULONG) (pvar+((c) << 1)+3) & -4); \
+        pvar = (PBYTE) ((ULONG_PTR) (pvar+((c) << 1)+3) & ~(ULONG_PTR)3); \
     }
 
 #define CVTASCITOUNICODEOPTWCX(psz,c,wc,codepage)          \
@@ -387,7 +387,7 @@ PCSR_QLPC_STACK pstackConnect();
         cLeft -= ((c) << 1);                               \
         if (cLeft<0) goto MSGLOGERROR;                     \
         wc = ulToUnicodeNx((LPWSTR)pvar, (psz), (DWORD)(c), (UINT)codepage);      \
-        pvar = (PBYTE) ((ULONG) (pvar+((c) << 1)+3) & -4); \
+        pvar = (PBYTE) ((ULONG_PTR) (pvar+((c) << 1)+3) & ~(ULONG_PTR)3); \
     }
 
 

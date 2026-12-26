@@ -182,7 +182,7 @@ Revision History:
     RtlFillMemory(pPrimCount, SizePerEntry, PRIM_INVALID_DENSITY);
 
     *pCount = (WORD)DestEdge.FirstByteSkipPels; // if zero then no mask
-    (LPBYTE)pCount += SizePerEntry;             // goto next one
+    pCount = (LPWORD)((LPBYTE)pCount + SizePerEntry);             // goto next one
 
     //
     // Starting the first stretch ratio, the pCount is point to to the last
@@ -190,7 +190,7 @@ Revision History:
     //
 
     *pCount = StretchRatio.First;
-    (LPBYTE)pCount += SizePerEntry;                         // goto next one
+    pCount = (LPWORD)((LPBYTE)pCount + SizePerEntry);                         // goto next one
 
     //
     // If we only have 1 stretch, then it will never have last one, at here
@@ -209,7 +209,7 @@ Revision History:
 
 
                 *pCount = (WORD)StretchRatio.Single;
-                (LPBYTE)pCount += SizePerEntry;             // goto next one
+                pCount = (LPWORD)((LPBYTE)pCount + SizePerEntry);             // goto next one
 
                 SETDBGVAR(DbgTotalPels+, (LONG)StretchRatio.Single);
             }
@@ -222,14 +222,14 @@ Revision History:
 
                     StretchRatio.Error       -= StretchRatio.Sub;
                     *pCount = (WORD)StretchRatio.MaxFactor;
-                    (LPBYTE)pCount += SizePerEntry;         // goto next one
+                    pCount = (LPWORD)((LPBYTE)pCount + SizePerEntry);         // goto next one
 
                     SETDBGVAR(DbgTotalPels+, (LONG)StretchRatio.MaxFactor);
 
                 } else {
 
                     *pCount = (WORD)StretchRatio.MinFactor;
-                    (LPBYTE)pCount += SizePerEntry;         // goto next one
+                    pCount = (LPWORD)((LPBYTE)pCount + SizePerEntry);         // goto next one
 
                     SETDBGVAR(DbgTotalPels+, (LONG)StretchRatio.MinFactor);
                 }
@@ -246,7 +246,7 @@ Revision History:
     if (StretchRatio.StretchSize) {
 
         *pCount = (WORD)StretchRatio.Last;
-        (LPBYTE)pCount += SizePerEntry;         // goto next one
+        pCount = (LPWORD)((LPBYTE)pCount + SizePerEntry);         // goto next one
 
         SETDBGVAR(DbgTotalPels+, (LONG)StretchRatio.Last);
     }

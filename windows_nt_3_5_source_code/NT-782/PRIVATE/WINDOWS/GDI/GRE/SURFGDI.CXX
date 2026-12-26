@@ -719,7 +719,7 @@ BOOL bDoGetSetBitmapBits(SURFOBJ *psoDst, SURFOBJ *psoSrc, BOOL bGetBits)
 
         // Move pointer to current scanline in bitmap.
 
-            pjBitmap += ((lInitOffset / cjScanInput) * lDeltaBitmap);
+            pjBitmap += ((LONG)(lInitOffset / cjScanInput) * lDeltaBitmap);
 
             ULONG ulTemp,ulCopy;
 
@@ -804,7 +804,7 @@ BOOL bDoGetSetBitmapBits(SURFOBJ *psoDst, SURFOBJ *psoSrc, BOOL bGetBits)
 
     // Move pointer to current scanline in bitmap.
 
-        pjBitmap += ((lInitOffset / cjScanInput) * lDeltaBitmap);
+        pjBitmap += ((LONG)(lInitOffset / cjScanInput) * lDeltaBitmap);
 
         ULONG ulTemp,ulCopy;
 

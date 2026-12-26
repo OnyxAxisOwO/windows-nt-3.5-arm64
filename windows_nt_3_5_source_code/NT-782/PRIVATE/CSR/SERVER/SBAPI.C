@@ -127,7 +127,7 @@ ProtectHandle(Thread->ThreadHandle);
     for (i=0;i<CSR_MAX_SERVER_DLL;i++) {
         if (CsrLoadedServerDll[i] != NULL && CsrLoadedServerDll[i]->PerProcessDataLength) {
             Process->ServerDllPerProcessData[i] = ProcessDataPtr;
-            ProcessDataPtr = (PVOID)QUAD_ALIGN((ULONG)ProcessDataPtr + CsrLoadedServerDll[i]->PerProcessDataLength);
+            ProcessDataPtr = (PVOID)QUAD_ALIGN((ULONG_PTR)ProcessDataPtr + CsrLoadedServerDll[i]->PerProcessDataLength);
         }
         else {
             Process->ServerDllPerProcessData[i] = NULL;

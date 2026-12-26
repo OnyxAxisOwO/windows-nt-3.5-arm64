@@ -56,6 +56,10 @@ Revision History:
 #include "ntppc.h"
 #endif // _PPC_
 
+#ifdef _ARM64_
+#include "ntarm64.h"
+#endif // _ARM64_
+
 //
 //  Each NT Component that exports system call APIs to user programs
 //  should have its own include file included here.

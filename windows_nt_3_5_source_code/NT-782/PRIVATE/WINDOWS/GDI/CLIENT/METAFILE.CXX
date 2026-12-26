@@ -211,7 +211,7 @@ LPCWSTR  lpDescription
 
     if (!(pmdc = pmdcAllocMDC((HDC) LHANDLE(idc), pwszFilename, lpDescription)))
         goto CreateEnhMetaFileW_error;
-    pLocalTable[idc].metalink = (ULONG) pmdc;
+    pLocalTable[idc].metalink = (ULONG_PTR) pmdc;
 
 // Add the Frame Rect if one was specified; if not it will be fixed up
 // by CloseEnhMetaFile.

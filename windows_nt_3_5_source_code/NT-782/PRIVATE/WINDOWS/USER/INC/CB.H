@@ -3970,6 +3970,9 @@ HANDLE ClientFindFirstFile(
 
         *pFindData = MSGDATA()->finddata;
 
+        if (retval == (DWORD)-1)
+            return INVALID_HANDLE_VALUE;
+
     ENDSEND(HANDLE,0);
 }
 #endif // SENDSIDE

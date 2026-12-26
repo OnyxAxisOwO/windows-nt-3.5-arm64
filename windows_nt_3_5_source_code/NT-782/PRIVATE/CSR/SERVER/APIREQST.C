@@ -409,6 +409,9 @@ CsrApiRequestThread(
         ReceiveMsg.ReturnValue = (ULONG)STATUS_SUCCESS;
         if (ReceiveMsg.CaptureBuffer != NULL) {
             if (!CsrCaptureArguments( Thread, &ReceiveMsg )) {
+                DbgPrint("CSRSRV: CsrCaptureArguments FAILED api=0x%08X ret=0x%08X cap=%p view=[%p..%p]\n",
+                         ApiNumber, ReceiveMsg.ReturnValue, ReceiveMsg.CaptureBuffer,
+                         Thread->Process->ClientViewBase, Thread->Process->ClientViewBounds);
                 ReplyPortHandle = Thread->Process->ClientPort;
                 CsrDereferenceThread(Thread);
                 goto failit;
@@ -628,8 +631,9 @@ CsrCaptureArguments(
 {
     PCSR_CAPTURE_HEADER ClientCaptureBuffer;
     PCSR_CAPTURE_HEADER ServerCaptureBuffer;
-    PULONG PointerOffsets;
-    ULONG PointerDelta, Length, CountPointers, Pointer;
+    PULONG_PTR PointerOffsets;
+    ULONG_PTR PointerDelta, Pointer;
+    ULONG Length, CountPointers;
 
     try {
         ClientCaptureBuffer = m->CaptureBuffer;
@@ -658,20 +662,20 @@ CsrCaptureArguments(
         }
 
     RtlMoveMemory( ServerCaptureBuffer, ClientCaptureBuffer, Length );
-    PointerDelta = (ULONG)ServerCaptureBuffer - (ULONG)ClientCaptureBuffer;
+    PointerDelta = (ULONG_PTR)ServerCaptureBuffer - (ULONG_PTR)ClientCaptureBuffer;
 
-    ServerCaptureBuffer->MessagePointerOffsets = (PULONG)
+    ServerCaptureBuffer->MessagePointerOffsets = (PULONG_PTR)
         ((PCHAR)ServerCaptureBuffer->MessagePointerOffsets + PointerDelta);
     PointerOffsets = ServerCaptureBuffer->MessagePointerOffsets;
     CountPointers = ServerCaptureBuffer->CountMessagePointers;
     while (CountPointers--) {
         Pointer = *PointerOffsets++;
         if (Pointer != 0) {
-            Pointer += (ULONG)m;
-            if ((PCH)*(PULONG)Pointer >= t->Process->ClientViewBase &&
-                (PCH)*(PULONG)Pointer < t->Process->ClientViewBounds
+            Pointer += (ULONG_PTR)m;
+            if ((PCH)(*(PULONG_PTR)Pointer) >= t->Process->ClientViewBase &&
+                (PCH)(*(PULONG_PTR)Pointer) < t->Process->ClientViewBounds
                ) {
-                *(PULONG)Pointer += PointerDelta;
+                *(PULONG_PTR)Pointer += PointerDelta;
                 }
             else {
                 IF_DEBUG {
@@ -683,18 +687,18 @@ CsrCaptureArguments(
                 }
             }
         }
-    ServerCaptureBuffer->CapturePointerOffsets = (PULONG)
+    ServerCaptureBuffer->CapturePointerOffsets = (PULONG_PTR)
         ((PCHAR)ServerCaptureBuffer->CapturePointerOffsets + PointerDelta);
     PointerOffsets = ServerCaptureBuffer->CapturePointerOffsets;
     CountPointers = ServerCaptureBuffer->CountCapturePointers;
     while (CountPointers--) {
         Pointer = *PointerOffsets++;
         if (Pointer != 0) {
-            Pointer += (ULONG)ServerCaptureBuffer;
-            if ((PCH)*(PULONG)Pointer >= t->Process->ClientViewBase &&
-                (PCH)*(PULONG)Pointer < t->Process->ClientViewBounds
+            Pointer += (ULONG_PTR)ServerCaptureBuffer;
+            if ((PCH)(*(PULONG_PTR)Pointer) >= t->Process->ClientViewBase &&
+                (PCH)(*(PULONG_PTR)Pointer) < t->Process->ClientViewBounds
                ) {
-                *(PULONG)Pointer += PointerDelta;
+                *(PULONG_PTR)Pointer += PointerDelta;
                 }
             else {
                 IF_DEBUG {
@@ -725,8 +729,9 @@ CsrReleaseCapturedArguments(
 {
     PCSR_CAPTURE_HEADER ClientCaptureBuffer;
     PCSR_CAPTURE_HEADER ServerCaptureBuffer;
-    PULONG PointerOffsets;
-    ULONG PointerDelta, CountPointers, Pointer;
+    PULONG_PTR PointerOffsets;
+    ULONG_PTR PointerDelta, Pointer;
+    ULONG CountPointers;
 
     ServerCaptureBuffer = m->CaptureBuffer;
     ClientCaptureBuffer = ServerCaptureBuffer->RelatedCaptureBuffer;
@@ -735,29 +740,29 @@ CsrReleaseCapturedArguments(
         }
     ServerCaptureBuffer->RelatedCaptureBuffer = NULL;
 
-    PointerDelta = (ULONG)ClientCaptureBuffer - (ULONG)ServerCaptureBuffer;
+    PointerDelta = (ULONG_PTR)ClientCaptureBuffer - (ULONG_PTR)ServerCaptureBuffer;
 
-    ServerCaptureBuffer->MessagePointerOffsets = (PULONG)
-        ((PCHAR)ServerCaptureBuffer->MessagePointerOffsets + PointerDelta);
     PointerOffsets = ServerCaptureBuffer->MessagePointerOffsets;
+    ServerCaptureBuffer->MessagePointerOffsets = (PULONG_PTR)
+        ((PCHAR)ServerCaptureBuffer->MessagePointerOffsets + PointerDelta);
     CountPointers = ServerCaptureBuffer->CountMessagePointers;
     while (CountPointers--) {
         Pointer = *PointerOffsets++;
         if (Pointer != 0) {
-            Pointer += (ULONG)m;
-            *(PULONG)Pointer += PointerDelta;
+            Pointer += (ULONG_PTR)m;
+            *(PULONG_PTR)Pointer += PointerDelta;
             }
         }
 
-    ServerCaptureBuffer->CapturePointerOffsets = (PULONG)
-        ((PCHAR)ServerCaptureBuffer->CapturePointerOffsets + PointerDelta);
     PointerOffsets = ServerCaptureBuffer->CapturePointerOffsets;
+    ServerCaptureBuffer->CapturePointerOffsets = (PULONG_PTR)
+        ((PCHAR)ServerCaptureBuffer->CapturePointerOffsets + PointerDelta);
     CountPointers = ServerCaptureBuffer->CountCapturePointers;
     while (CountPointers--) {
         Pointer = *PointerOffsets++;
         if (Pointer != 0) {
-            Pointer += (ULONG)ServerCaptureBuffer;
-            *(PULONG)Pointer += PointerDelta;
+            Pointer += (ULONG_PTR)ServerCaptureBuffer;
+            *(PULONG_PTR)Pointer += PointerDelta;
             }
         }
 
@@ -765,6 +770,8 @@ CsrReleaseCapturedArguments(
                    ServerCaptureBuffer,
                    ServerCaptureBuffer->Length
                  );
+
+    m->CaptureBuffer = ClientCaptureBuffer;
 
     RtlFreeHeap( CsrHeap, 0, ServerCaptureBuffer );
 

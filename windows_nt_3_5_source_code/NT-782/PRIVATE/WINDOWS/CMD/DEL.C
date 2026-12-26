@@ -293,7 +293,7 @@ Return Value:
         case MINUS:
             if (fOff) {
                 PutStdErr(MSG_PARAMETER_FORMAT_NOT_CORRECT, ONEARG,
-                          argstr1(Fmt14,(unsigned long)((int)(pszTok+2))));
+                          argstr1(Fmt14,(ULONG_PTR)(pszTok+2)));
                 return( FAILURE );
             }
 
@@ -303,7 +303,7 @@ Return Value:
         default:
 
             PutStdErr(MSG_PARAMETER_FORMAT_NOT_CORRECT, ONEARG,
-                      argstr1(Fmt14,(unsigned long)((int)(pszTok+2))));
+                      argstr1(Fmt14,(ULONG_PTR)(pszTok+2)));
             return( FAILURE );
 
         } // switch
@@ -409,7 +409,7 @@ Return Value:
                 fToggle ? (pdrp->rgfSwitchs ^= PROMPTUSERSWITCH) : (pdrp->rgfSwitchs |= PROMPTUSERSWITCH);
                 if (pszTok[irgchTok + 3]) {
                     PutStdErr(MSG_PARAMETER_FORMAT_NOT_CORRECT, ONEARG,
-                              (ULONG)(&(pszTok[irgchTok + 2])) );
+                              (ULONG_PTR)(&(pszTok[irgchTok + 2])) );
                     return( FAILURE );
                 }
                 break;
@@ -420,7 +420,7 @@ Return Value:
                 fToggle ? (pdrp->rgfSwitchs ^= RECURSESWITCH) :  (pdrp->rgfSwitchs |= RECURSESWITCH);
                 if (pszTok[irgchTok + 3]) {
                     PutStdErr(MSG_PARAMETER_FORMAT_NOT_CORRECT, ONEARG,
-                              (ULONG)(&(pszTok[irgchTok + 2])) );
+                              (ULONG_PTR)(&(pszTok[irgchTok + 2])) );
                     return( FAILURE );
                 }
                 break;
@@ -430,7 +430,7 @@ Return Value:
                 fToggle ? (pdrp->rgfSwitchs ^= FORCEDELSWITCH) :  (pdrp->rgfSwitchs |= FORCEDELSWITCH);
                 if (pszTok[irgchTok + 3]) {
                     PutStdErr(MSG_PARAMETER_FORMAT_NOT_CORRECT, ONEARG,
-                              (ULONG)(&(pszTok[irgchTok + 2])) );
+                              (ULONG_PTR)(&(pszTok[irgchTok + 2])) );
                     return( FAILURE );
                 }
                 break;
@@ -448,7 +448,7 @@ Return Value:
                 fToggle ? (pdrp->rgfSwitchs ^= QUITESWITCH) :  (pdrp->rgfSwitchs |= QUITESWITCH);
                 if (pszTok[irgchTok + 3]) {
                     PutStdErr(MSG_PARAMETER_FORMAT_NOT_CORRECT, ONEARG,
-                              (ULONG)(&(pszTok[irgchTok + 2])) );
+                              (ULONG_PTR)(&(pszTok[irgchTok + 2])) );
                     return( FAILURE );
                 }
                 break;
@@ -458,7 +458,7 @@ Return Value:
                 if (fToggle) {
                     if ( _tcslen( &(pszTok[irgchTok + 2]) ) > 1) {
                         PutStdErr(MSG_PARAMETER_FORMAT_NOT_CORRECT, ONEARG,
-                                  (ULONG)(&(pszTok[irgchTok + 2])) );
+                                  (ULONG_PTR)(&(pszTok[irgchTok + 2])) );
                         return( FAILURE );
                     }
                     pdrp->rgfAttribs = FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_HIDDEN;
@@ -478,7 +478,7 @@ Return Value:
                 szT[2] = NULLC;
                 PutStdErr(MSG_INVALID_SWITCH,
                           ONEARG,
-                          (ULONG)(&(pszTok[irgchTok + 2])) );
+                          (ULONG_PTR)(&(pszTok[irgchTok + 2])) );
 
                 return( FAILURE );
 
@@ -1338,7 +1338,7 @@ Return Value:
                 fToggle ? (pdrp->rgfSwitchs ^= RECURSESWITCH) :  (pdrp->rgfSwitchs |= RECURSESWITCH);
                 if (pszTok[irgchTok + 3]) {
                     PutStdErr(MSG_PARAMETER_FORMAT_NOT_CORRECT, ONEARG,
-                              (ULONG)(&(pszTok[irgchTok + 2])) );
+                              (ULONG_PTR)(&(pszTok[irgchTok + 2])) );
                     return( FAILURE );
                 }
                 break;
@@ -1357,7 +1357,7 @@ Return Value:
                 szT[2] = NULLC;
                 PutStdErr(MSG_INVALID_SWITCH,
                           ONEARG,
-                          (ULONG)(&(pszTok[irgchTok + 2])) );
+                          (ULONG_PTR)(&(pszTok[irgchTok + 2])) );
 
                 return( FAILURE );
 

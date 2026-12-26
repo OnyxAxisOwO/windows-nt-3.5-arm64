@@ -181,10 +181,10 @@ LIST_ENTRY CsrZombieThreadList;
 
 SYSTEM_BASIC_INFORMATION CsrNtSysInfo;
 
-#define ROUND_UP_TO_PAGES(SIZE) (((ULONG)(SIZE) + CsrNtSysInfo.PageSize - 1) & ~(CsrNtSysInfo.PageSize - 1))
-#define ROUND_DOWN_TO_PAGES(SIZE) (((ULONG)(SIZE)) & ~(CsrNtSysInfo.PageSize - 1))
+#define ROUND_UP_TO_PAGES(SIZE) (((ULONG_PTR)(SIZE) + CsrNtSysInfo.PageSize - 1) & ~((ULONG_PTR)CsrNtSysInfo.PageSize - 1))
+#define ROUND_DOWN_TO_PAGES(SIZE) (((ULONG_PTR)(SIZE)) & ~((ULONG_PTR)CsrNtSysInfo.PageSize - 1))
 
-#define QUAD_ALIGN(VALUE) ( ((ULONG)(VALUE) + 7) & ~7 )
+#define QUAD_ALIGN(VALUE) ( ((ULONG_PTR)(VALUE) + 7) & ~(ULONG_PTR)7 )
 
 NTSTATUS
 CsrParseServerCommandLine(

@@ -74,7 +74,7 @@ LocalAlloc(
             goto Fail;
             }
 
-        hMem = (HANDLE)&HandleEntry->u.Object;
+        hMem = BASE_HANDLE_MAKE(HandleEntry);
         if (uBytes != 0) {
             p = (LPSTR)RtlAllocateHeap( BaseHeap, Flags, uBytes );
             if (p == NULL) {
@@ -156,13 +156,12 @@ LocalReAlloc(
     RtlLockHeap( BaseHeap );
     Flags |= HEAP_NO_SERIALIZE;
     try {
-        if ((ULONG)hMem & BASE_HANDLE_MARK_BIT) {
-            HandleEntry = (PBASE_HANDLE_TABLE_ENTRY)
-                CONTAINING_RECORD( hMem, BASE_HANDLE_TABLE_ENTRY, u.Object );
+        if (BASE_IS_MARKED_HANDLE(hMem)) {
+            HandleEntry = BASE_HANDLE_TO_ENTRY(hMem);
 
             if (HandleEntry < BaseHeapHandleTable.CommittedHandles ||
                 HandleEntry >= BaseHeapHandleTable.UnusedCommittedHandles ||
-                (ULONG)HandleEntry & (sizeof( *HandleEntry ) - 1) ||
+                (ULONG_PTR)HandleEntry & (sizeof( *HandleEntry ) - 1) ||
                 HandleEntry->Flags & BASE_HANDLE_FREE
                ) {
 #if DBG
@@ -190,7 +189,7 @@ LocalReAlloc(
                             if (RtlFreeHeap( BaseHeap, Flags | HEAP_NO_SERIALIZE, p )) {
                                 HandleEntry->u.Object = NULL;
                                 HandleEntry->Flags |= BASE_HANDLE_DISCARDED;
-                                hMem = (HANDLE)&HandleEntry->u.Object;
+                                hMem = BASE_HANDLE_MAKE(HandleEntry);
                                 }
                             }
                         else {
@@ -201,7 +200,7 @@ LocalReAlloc(
                             }
                         }
                     else {
-                        hMem = (HANDLE)&HandleEntry->u.Object;
+                        hMem = BASE_HANDLE_MAKE(HandleEntry);
                         }
                     }
                 else {
@@ -263,16 +262,15 @@ LocalLock(
     PBASE_HANDLE_TABLE_ENTRY HandleEntry;
     LPSTR p;
 
-    if ((ULONG)hMem & BASE_HANDLE_MARK_BIT) {
+    if (BASE_IS_MARKED_HANDLE(hMem)) {
         RtlLockHeap( BaseHeap );
 
         try {
-            HandleEntry = (PBASE_HANDLE_TABLE_ENTRY)
-                CONTAINING_RECORD( hMem, BASE_HANDLE_TABLE_ENTRY, u.Object );
+            HandleEntry = BASE_HANDLE_TO_ENTRY(hMem);
 
             if (HandleEntry < BaseHeapHandleTable.CommittedHandles ||
                 HandleEntry >= BaseHeapHandleTable.UnusedCommittedHandles ||
-                (ULONG)HandleEntry & (sizeof( *HandleEntry ) - 1) ||
+                (ULONG_PTR)HandleEntry & (sizeof( *HandleEntry ) - 1) ||
                 HandleEntry->Flags & BASE_HANDLE_FREE
                ) {
 #if DBG
@@ -343,15 +341,14 @@ LocalUnlock(
     BOOL Result;
 
     Result = FALSE;
-    if ((ULONG)hMem & BASE_HANDLE_MARK_BIT) {
+    if (BASE_IS_MARKED_HANDLE(hMem)) {
         RtlLockHeap( BaseHeap );
         try {
-            HandleEntry = (PBASE_HANDLE_TABLE_ENTRY)
-                CONTAINING_RECORD( hMem, BASE_HANDLE_TABLE_ENTRY, u.Object );
+            HandleEntry = BASE_HANDLE_TO_ENTRY(hMem);
 
             if (HandleEntry < BaseHeapHandleTable.CommittedHandles ||
                 HandleEntry >= BaseHeapHandleTable.UnusedCommittedHandles ||
-                (ULONG)HandleEntry & (sizeof( *HandleEntry ) - 1) ||
+                (ULONG_PTR)HandleEntry & (sizeof( *HandleEntry ) - 1) ||
                 HandleEntry->Flags & BASE_HANDLE_FREE
                ) {
 #if DBG
@@ -400,7 +397,7 @@ LocalSize(
     uSize = 0xFFFFFFFF;
     RtlLockHeap( BaseHeap );
     try {
-        if (!((ULONG)hMem & BASE_HANDLE_MARK_BIT)) {
+        if (!BASE_IS_MARKED_HANDLE(hMem)) {
             Handle = NULL;
             if (!RtlGetUserValueHeap( BaseHeap, HEAP_NO_SERIALIZE, (PVOID)hMem, &Handle ) || Handle == NULL) {
                 uSize = RtlSizeHeap( BaseHeap, HEAP_NO_SERIALIZE, (PVOID)hMem );
@@ -410,13 +407,12 @@ LocalSize(
                 }
             }
 
-        if ((ULONG)hMem & BASE_HANDLE_MARK_BIT) {
-            HandleEntry = (PBASE_HANDLE_TABLE_ENTRY)
-                CONTAINING_RECORD( hMem, BASE_HANDLE_TABLE_ENTRY, u.Object );
+        if (BASE_IS_MARKED_HANDLE(hMem)) {
+            HandleEntry = BASE_HANDLE_TO_ENTRY(hMem);
 
             if (HandleEntry < BaseHeapHandleTable.CommittedHandles ||
                 HandleEntry >= BaseHeapHandleTable.UnusedCommittedHandles ||
-                (ULONG)HandleEntry & (sizeof( *HandleEntry ) - 1) ||
+                (ULONG_PTR)HandleEntry & (sizeof( *HandleEntry ) - 1) ||
                 HandleEntry->Flags & BASE_HANDLE_FREE
                ) {
 #if DBG
@@ -464,7 +460,7 @@ LocalFlags(
     uFlags = LMEM_INVALID_HANDLE;
     RtlLockHeap( BaseHeap );
     try {
-        if (!((ULONG)hMem & BASE_HANDLE_MARK_BIT)) {
+        if (!BASE_IS_MARKED_HANDLE(hMem)) {
             Handle = NULL;
             if (!RtlGetUserValueHeap( BaseHeap, HEAP_NO_SERIALIZE, (PVOID)hMem, &Handle ) || Handle == NULL) {
                 if (RtlGetUserFlagsHeap( BaseHeap, HEAP_NO_SERIALIZE, (PVOID)hMem, &Flags )) {
@@ -476,13 +472,12 @@ LocalFlags(
                 }
             }
 
-        if ((ULONG)hMem & BASE_HANDLE_MARK_BIT) {
-            HandleEntry = (PBASE_HANDLE_TABLE_ENTRY)
-                CONTAINING_RECORD( hMem, BASE_HANDLE_TABLE_ENTRY, u.Object );
+        if (BASE_IS_MARKED_HANDLE(hMem)) {
+            HandleEntry = BASE_HANDLE_TO_ENTRY(hMem);
 
             if (HandleEntry < BaseHeapHandleTable.CommittedHandles ||
                 HandleEntry >= BaseHeapHandleTable.UnusedCommittedHandles ||
-                (ULONG)HandleEntry & (sizeof( *HandleEntry ) - 1) ||
+                (ULONG_PTR)HandleEntry & (sizeof( *HandleEntry ) - 1) ||
                 HandleEntry->Flags & BASE_HANDLE_FREE
                ) {
                 }
@@ -525,7 +520,7 @@ LocalFree(
     PBASE_HANDLE_TABLE_ENTRY HandleEntry;
     LPSTR p;
 
-    if (!((ULONG)hMem & BASE_HANDLE_MARK_BIT)) {
+    if (!BASE_IS_MARKED_HANDLE(hMem)) {
         if (RtlFreeHeap( BaseHeap,
                          0,
                          (PVOID)hMem
@@ -541,13 +536,12 @@ LocalFree(
 
     RtlLockHeap( BaseHeap );
     try {
-        if ((ULONG)hMem & BASE_HANDLE_MARK_BIT) {
-            HandleEntry = (PBASE_HANDLE_TABLE_ENTRY)
-                CONTAINING_RECORD( hMem, BASE_HANDLE_TABLE_ENTRY, u.Object );
+        if (BASE_IS_MARKED_HANDLE(hMem)) {
+            HandleEntry = BASE_HANDLE_TO_ENTRY(hMem);
 
             if (HandleEntry < BaseHeapHandleTable.CommittedHandles ||
                 HandleEntry >= BaseHeapHandleTable.UnusedCommittedHandles ||
-                (ULONG)HandleEntry & (sizeof( *HandleEntry ) - 1) ||
+                (ULONG_PTR)HandleEntry & (sizeof( *HandleEntry ) - 1) ||
                 HandleEntry->Flags & BASE_HANDLE_FREE
                ) {
 #if DBG
@@ -677,10 +671,10 @@ WINAPI
 HeapValidate(
     HANDLE hHeap,
     DWORD dwFlags,
-    LPVOID lpMem
+    LPCVOID lpMem
     )
 {
-    return RtlValidateHeap( hHeap, dwFlags, lpMem );
+    return RtlValidateHeap( hHeap, dwFlags, (PVOID)lpMem );
 }
 
 HANDLE

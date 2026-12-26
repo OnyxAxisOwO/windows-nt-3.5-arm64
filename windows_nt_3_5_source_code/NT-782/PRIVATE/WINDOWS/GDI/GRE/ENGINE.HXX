@@ -23,7 +23,7 @@ extern "C" {
 
 #if defined(_MIPS_)
 #include "..\math\mips\efloat.hxx"
-#elif defined(_ALPHA_)
+#elif defined(_ALPHA_) || defined(_ARM64_)
 #include "..\math\alpha\efloat.hxx"
 #elif defined(_PPC_)
 #include "..\math\ppc\efloat.hxx"
@@ -681,7 +681,7 @@ ULONG ulGetNewUniquenessF(ULONG& ulUnique);
 inline ULONG ulGetNewUniqueness(ULONG& ulUnique)
 {
 
-#if !defined(_MIPS_) && !defined(_ALPHA_) && !defined(_PPC_)
+#if !defined(_MIPS_) && !defined(_ALPHA_) && !defined(_PPC_) && !defined(_ARM64_)
 
     return(ulGetNewUniquenessF(ulUnique));
 

@@ -57,6 +57,16 @@ VOID ReleaseFastMutex(FAST_MUTEX *pfm)
     NtSetEvent(pfm->heveEvent,(PLONG) NULL);
 }
 
+VOID AcquireHmgrFastMutex(VOID)
+{
+    AcquireFastMutex(&gfmHmgr);
+}
+
+VOID ReleaseHmgrFastMutex(VOID)
+{
+    ReleaseFastMutex(&gfmHmgr);
+}
+
 #endif
 #endif
 #endif

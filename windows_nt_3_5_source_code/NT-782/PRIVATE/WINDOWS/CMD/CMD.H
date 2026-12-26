@@ -373,8 +373,8 @@ struct pipedata {
         CRTHANDLE	wh;		/* Pipe write handle               */
         CRTHANDLE	shr;		/* Handles where the normal...     */
         CRTHANDLE	shw;		/* ...STDIN/OUT handles are saved  */
-        unsigned lPID ;                 /* Pipe lh side PID                */
-        unsigned rPID ;                 /* Pipe rh side PID                */
+        HANDLE lPID ;                   /* Pipe lh side PID                */
+        HANDLE rPID ;                   /* Pipe rh side PID                */
         unsigned lstart ;               /* Start Information of lh side D64*/
         unsigned rstart ;               /* Start Information of rh side D64*/
         struct pipedata *prvpds ;       /* Ptr to next pipedata struct     */

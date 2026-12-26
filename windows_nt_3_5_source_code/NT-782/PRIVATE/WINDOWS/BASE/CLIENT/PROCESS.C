@@ -550,7 +550,7 @@ Return Value:
 	while (*s || *(s+1))		// find end of block
 	    s++;
 
-	Ansi.Length = Ansi.MaximumLength = s - Ansi.Buffer + 1;
+	Ansi.Length = Ansi.MaximumLength = (USHORT)((PCHAR)s - Ansi.Buffer + 1);
         MemoryInformation.RegionSize = Ansi.Length * sizeof(WCHAR);
         Unicode.Buffer = NULL;
         Status = NtAllocateVirtualMemory( NtCurrentProcess(),

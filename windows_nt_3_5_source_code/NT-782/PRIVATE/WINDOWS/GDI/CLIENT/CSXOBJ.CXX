@@ -32,7 +32,7 @@ extern "C" {
 
 VOID vUpdateWtoDXform(PLDC pldc);
 
-#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_)
+#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_) || defined(_ARM64_)
 #define vSetTo1Over16(ef)   (ef.e = EFLOAT_1Over16)
 #else
 #define vSetTo1Over16(ef)   (ef.i.lMant = 0x040000000, ef.i.lExp = -2)
@@ -464,7 +464,7 @@ VOID CSXFORMOBJ::vPrint()
 {
     MATRIX_S *pTmp = (MATRIX_S *)pmx;
 
-#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_)
+#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_) || defined(_ARM64_)
 
 #else
 

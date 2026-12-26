@@ -281,7 +281,7 @@ struct cmdnode *c ;
 
 		DEBUG((BPGRP, BPLVL, "BLOOP: fh = %d", (ULONG)fh)) ;
 
-		n = Parser(READFILE, (int)fh, bdat->stacksize) ; /* Parse   */
+		n = Parser(READFILE, (LONG_PTR)fh, bdat->stacksize) ; /* Parse   */
 		bdat->filepos = tell((long)fh) ; // next statement
 		Cclose(fh) ;
 
@@ -2087,7 +2087,7 @@ TCHAR *fname ;
 
 	DEBUG((BPGRP,OTLVL,"CALL: Parsing %ws",fname)) ;
 
-	if ((c=Parser(READSTRING, (int)aptr, i)) == (struct node *) PARSERROR) {
+	if ((c=Parser(READSTRING, (LONG_PTR)aptr, i)) == (struct node *) PARSERROR) {
 
 		DEBUG((BPGRP,OTLVL,"CALL: Parse error, returning failure")) ;
 
@@ -2253,7 +2253,7 @@ ReadBufFromFile(
 	if ((*pch == '\n' && *(pch+1) == '\r') ||
 	    (*pch == '\r' && *(pch+1) == '\n')) {
 	    *(pch+2) = '\000';
-	    cchNew = pch - AnsiBuf + 2;
+	    cchNew = (CHAR *)pch - AnsiBuf + 2;
 	    SetFilePointer(h, fPos+cchNew, NULL, FILE_BEGIN) ;
 	    break;
 	}

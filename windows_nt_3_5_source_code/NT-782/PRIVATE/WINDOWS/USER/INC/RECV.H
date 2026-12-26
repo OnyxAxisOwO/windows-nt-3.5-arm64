@@ -83,7 +83,7 @@
 #define FIXUPOPT(x) ((pmsg->x) ? (PVOID)((PBYTE)pmsg + (ULONG)pmsg->x) : NULL)
 #define FIRSTFIXUPOPT(x) FIXUPOPT(x)
 #define FIXUP(x) ((PBYTE)pmsg + pmsg->x)
-#define FIXUPID(x) (pmsg->x > 0 ? (int)((PBYTE)pmsg + pmsg->x) : (-(int)(pmsg->x)))
+#define FIXUPID(x) (pmsg->x > 0 ? (long long)((PBYTE)pmsg + pmsg->x) : (-(long long)(pmsg->x)))
 #define FIXUPIDOPT(x) ((pmsg->x) ? (PVOID)(FIXUPID(x)) : NULL)
 
 #ifdef CLIENTSIDE
@@ -106,11 +106,12 @@
 
 #define FIXUPLARGEINBUF_SERVER(p, fixuptype, hSecClient, hSecServer) \
     if (CALLDATA(hSecClient) == NULL) {                                 \
-        (LPBYTE)CALLDATA(p) = (LPBYTE) ## fixuptype(p);                 \
+        CALLDATA(p) = (__typeof__(CALLDATA(p)))(unsigned long long)(fixuptype(p)); \
         hSecServer = NULL;                                              \
     } else {                                                            \
         NTSTATUS ntStatus;                                              \
         ULONG ulViewSize = 0;                                           \
+        PVOID _pvMap = NULL;                                            \
         CALLDATA(p) = 0;                                                \
                                                                         \
         if (NtDuplicateObject(                                          \
@@ -121,63 +122,69 @@
                 DUPLICATE_SAME_ACCESS|DUPLICATE_CLOSE_SOURCE))          \
             goto AfterCleanupIn##hSecClient;                            \
         if (ntStatus = NtMapViewOfSection(hSecServer, NtCurrentProcess(),   \
-                (PVOID *)&(CALLDATA(p)), 0, 0, NULL,                    \
+                &_pvMap, 0, 0, NULL,                                    \
                 &ulViewSize, ViewUnmap, 0, PAGE_READWRITE)) {           \
             SRIP0(RIP_ERROR, "NtMapViewOfSection Failed");              \
             if (ntStatus != STATUS_INVALID_HANDLE)                      \
                 NtClose(hSecServer);                                    \
             goto AfterCleanupIn##hSecClient;                            \
         }                                                               \
+        CALLDATA(p) = (__typeof__(CALLDATA(p)))(unsigned long long)_pvMap; \
     }
 
 #define CLEANUPLARGEINBUF_SERVER(p, hSecClient, hSecServer) \
     if (CALLDATA(hSecClient) != NULL) {                                 \
-        NtUnmapViewOfSection(NtCurrentProcess(), (PVOID)CALLDATA(p));   \
+        NtUnmapViewOfSection(NtCurrentProcess(), (PVOID)(unsigned long long)(ULONG)(CALLDATA(p))); \
         NtClose(hSecServer);                                            \
     }                                                                   \
 AfterCleanupIn##hSecClient:
 
 #define FIXUPLARGEINBUF_CLIENT(p, fixuptype)                            \
     if (CALLDATA(hSection) == NULL) {                                   \
-        (LPBYTE)CALLDATA(p) = (LPBYTE) ## fixuptype(p);                 \
+        CALLDATA(p) = (__typeof__(CALLDATA(p)))(unsigned long long)(fixuptype(p)); \
     } else {                                                            \
         NTSTATUS ntStatus;                                              \
         ULONG ulViewSize = 0;                                           \
+        PVOID _pvMap = NULL;                                            \
                                                                         \
-        (LPBYTE)(CALLDATA(p))= (LPBYTE)0;                               \
+        CALLDATA(p) = 0;                                                \
         if (ntStatus = NtMapViewOfSection(CALLDATA(hSection), NtCurrentProcess(),  \
-                (PVOID *)&(CALLDATA(p)), 0, 0, NULL,                    \
+                &_pvMap, 0, 0, NULL,                                    \
                  &ulViewSize, ViewUnmap, 0, PAGE_READWRITE)) {          \
             SRIP0(RIP_WARNING, "MapViewOfSection Failed");              \
             if (ntStatus != STATUS_INVALID_HANDLE)                      \
                 NtClose(CALLDATA(hSection));                            \
             MSGERROR();                                                 \
         }                                                               \
+        CALLDATA(p) = (__typeof__(CALLDATA(p)))(unsigned long long)_pvMap; \
     }
 
 #define CLEANUPLARGEINBUF_CLIENT(p)                                     \
     if (CALLDATA(hSection) != NULL) {                                   \
-        NtUnmapViewOfSection(NtCurrentProcess(), (PVOID)CALLDATA(p));   \
+        NtUnmapViewOfSection(NtCurrentProcess(), (PVOID)(unsigned long long)(ULONG)(CALLDATA(p))); \
         NtClose(CALLDATA(hSection));                                    \
     }
 
 
 #define FIXUPLARGEOUTBUF_CLIENT(pstr, fixuptype)                        \
     if (CALLDATA(hSection) == NULL) {                                   \
-        pstr = (LPBYTE) ## fixuptype(pstr);                             \
+        pstr = (__typeof__(pstr))(fixuptype(pstr));                     \
     } else {                                                            \
         NTSTATUS ntStatus;                                              \
         ULONG ulViewSize = 0;                                           \
+        PVOID _pvMap = NULL;                                            \
         pstr = NULL;                                                    \
                                                                         \
         if (ntStatus = NtMapViewOfSection(CALLDATA(hSection), NtCurrentProcess(),  \
-                (PVOID *)&pstr, 0, 0, NULL,                             \
+                &_pvMap, 0, 0, NULL,                                    \
                 &ulViewSize, ViewShare, 0, PAGE_READWRITE)) {           \
             SRIP1(RIP_ERROR, "FIRSTFIXUPLARGEOUTBUF_CLIENT: NtMapViewOfSection Failed %lX", CALLDATA(hSection));     \
             if (ntStatus != STATUS_INVALID_HANDLE)                      \
                 NtClose(CALLDATA(hSection));                            \
             MSGERROR();                                                 \
-    } }
+        }                                                               \
+        pstr = (__typeof__(pstr))_pvMap;                                \
+    }
 
 #define CLEANUPLARGEOUTBUF_CLIENT(pstr, hSection)                       \
     if (CALLDATA(hSection) != NULL) {                                   \
@@ -189,10 +196,11 @@ AfterCleanupIn##hSecClient:
 
 #define FIXUPLARGEOUTBUF_SERVER(pstr, fixuptype, hSecClient, hSecServer) \
     if (CALLDATA(hSecClient) == NULL) {                                 \
-        (LPBYTE)pstr = (LPBYTE) ## fixuptype(pstr);                     \
+        pstr = (__typeof__(pstr))(fixuptype(pstr));                     \
     } else {                                                            \
         NTSTATUS ntStatus;                                              \
         ULONG ulViewSize = 0;                                           \
+        PVOID _pvMap = NULL;                                            \
                                                                         \
         pstr = NULL;                                                    \
         if (NtDuplicateObject(                                          \
@@ -206,13 +214,15 @@ AfterCleanupIn##hSecClient:
         }                                                               \
                                                                         \
         if (ntStatus = NtMapViewOfSection(hSecServer, NtCurrentProcess(),   \
-                (PVOID *)&pstr, 0, 0, NULL,                             \
+                &_pvMap, 0, 0, NULL,                                    \
                 &ulViewSize, ViewShare, 0, PAGE_READWRITE)) {           \
             SRIP0(RIP_ERROR, "FIRSTFIXUPLARGEOUTBUF_SERVER: NtMapViewOfSection Failed");       \
             if (ntStatus != STATUS_INVALID_HANDLE)                      \
                 NtClose(hSecServer);                                    \
             goto AfterCleanupOut##hSecServer;                           \
-    } }
+        }                                                               \
+        pstr = (__typeof__(pstr))_pvMap;                                \
+    }
 
 #define CLEANUPLARGEOUTBUF_SERVER(pstr, hSecServer) \
     if ((hSecServer) != NULL) {                                         \

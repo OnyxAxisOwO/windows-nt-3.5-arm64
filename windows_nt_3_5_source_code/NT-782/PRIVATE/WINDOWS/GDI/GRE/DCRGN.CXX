@@ -71,7 +71,7 @@ BOOL DCREGION::bCompute()
 
     RGNOBJ roVis(pdc->prgnVis);
 
-    if (((DWORD)prgnClip() | (DWORD)prgnMeta() | (DWORD)prgnAPI()) == 0)
+    if (((ULONG_PTR)prgnClip() | (ULONG_PTR)prgnMeta() | (ULONG_PTR)prgnAPI()) == 0)
     {
 	roVis.vGetSubRect(&(pdc->erclClip));
 	pdc->fs &= ~DC_DIRTY_RAO;	// Mark as clean

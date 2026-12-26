@@ -170,7 +170,7 @@ HKL xxxLoadKeyboardLayout(
     cch = FastGetProfileStringW(
             PMAP_KBDLAYOUT,
             pwszKLID,
-            Flags & KLF_INITTIME ? pwszKLLibSafety : L"", // default
+            (Flags & KLF_INITTIME) || (wcscmp(pwszKLID, L"00000409") == 0) ? pwszKLLibSafety : L"", // default
             pwszLib,                                      // output buffer
             CCH_KL_LIBNAME);
 

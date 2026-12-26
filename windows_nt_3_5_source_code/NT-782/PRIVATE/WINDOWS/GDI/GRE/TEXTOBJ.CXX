@@ -2349,7 +2349,7 @@ extern "C" VOID STROBJ_vEnumStart(STROBJ *pso)
 * Wrote it.
 \**************************************************************************/
 
-extern "C" STROBJ_bEnum(STROBJ *pso, ULONG *pc, PGLYPHPOS *ppgpos)
+extern "C" BOOL STROBJ_bEnum(STROBJ *pso, ULONG *pc, PGLYPHPOS *ppgpos)
 {
 
     // Quick exit.

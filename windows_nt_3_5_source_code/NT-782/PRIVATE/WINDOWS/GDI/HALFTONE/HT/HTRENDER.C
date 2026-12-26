@@ -1458,7 +1458,7 @@ Revision History:
 
         case BMF_1BPP_3PLANES:
 
-            pHR->OutFuncInfo.BytesPerPlane = (DWORD)HTSurfaceInfo.BytesPerPlane;
+            pHR->OutFuncInfo.BytesPerPlane = (ULONG_PTR)HTSurfaceInfo.BytesPerPlane;
             pHR->OutputSI.TotalDestPlanes  = 3;
             break;
 
@@ -1479,7 +1479,7 @@ Revision History:
                     (ColorTriad.Type == COLOR_TYPE_RGB)) {
 
                     pHR->OutFuncInfo.BytesPerPlane =
-                                                (DWORD)ColorTriad.pColorTable;
+                                                (ULONG_PTR)ColorTriad.pColorTable;
                 }
             }
 

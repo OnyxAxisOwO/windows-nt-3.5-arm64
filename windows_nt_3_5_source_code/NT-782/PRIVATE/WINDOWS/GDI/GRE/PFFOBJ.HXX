@@ -63,13 +63,13 @@ public:
 // Need to call DrvFree on the following data.
 
     FD_GLYPHSET     *pfdg;
-    ULONG           idfdg;
+    ULONG_PTR       idfdg;
 
     PIFIMETRICS     pifi;
-    ULONG           idifi;
+    ULONG_PTR       idifi;
 
     FD_KERNINGPAIR  *pkp;
-    ULONG           idkp;
+    ULONG_PTR       idkp;
 
 };
 
@@ -615,9 +615,9 @@ public:
     LBOOL   bAddEntry (                     // PFFOBJ.CXX
         ULONG       iFont,
         FD_GLYPHSET *pfdg,
-        ULONG       idfdg,
+        ULONG_PTR   idfdg,
         PIFIMETRICS pifi,
-        ULONG       idifi,
+        ULONG_PTR   idifi,
         PFE         **ppfeEUDC = (PFE **)NULL
         );
 #else
@@ -625,9 +625,9 @@ public:
     LBOOL   bAddEntry (                     // PFFOBJ.CXX
         ULONG       iFont,
         FD_GLYPHSET *pfdg,
-        ULONG       idfdg,
+        ULONG_PTR   idfdg,
         PIFIMETRICS pifi,
-        ULONG       idifi
+        ULONG_PTR   idifi
         );
 #endif
 

@@ -155,7 +155,7 @@ SIZE_T cjMakeFontDir (
     SIZE_T cjNames;         // localW   nNamesLength
     HFF    hff;             // localD   lhFontFile
     PIFIMETRICS pifi;       // localV   pIfiMetrics, %(size IFIMETRICS)
-    ULONG  idifi;
+    ULONG_PTR idifi;
     SIZE_T cjIFI;
     WCHAR  awchFullPath[MAX_PATH];
 
@@ -717,7 +717,8 @@ BOOL GreCreateScalableFontResourceW (
     // Note: loop terminates when beginning of string is reached or
     // the first '\' is encountered.
 
-    for (ULONG cwch = cwchFullPath;
+    ULONG cwch;
+    for (cwch = cwchFullPath;
          (cwch != 0) && (*pwszTmp != L'\\');
          cwch--, pwszTmp--
         );

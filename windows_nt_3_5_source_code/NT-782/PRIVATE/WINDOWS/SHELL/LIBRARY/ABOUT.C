@@ -203,7 +203,7 @@ AboutDlgProc(
       LPWSTR lpRegInfoValue = NULL;
       WCHAR szRegInfo[MAX_PATH];
       DWORD cb;
-      HKEY hkey;
+      HKEY hkey = NULL;
       DWORD err;
       OSVERSIONINFO Win32VersionInformation;
 
@@ -293,7 +293,10 @@ AboutDlgProc(
           }
       }
 
-      RegCloseKey(hkey);
+      if (hkey) {
+          RegCloseKey(hkey);
+          hkey = NULL;
+      }
 
       if (!lpap->hIcon)
           ShowWindow(GetDlgItem(hDlg, IDD_ICON), SW_HIDE);
@@ -346,7 +349,10 @@ AboutDlgProc(
               }
               LocalFree(lpRegInfoValue);
           }
+          if (hkey) {
           RegCloseKey(hkey);
+          hkey = NULL;
+      }
       }
 
 

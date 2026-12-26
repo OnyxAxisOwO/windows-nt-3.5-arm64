@@ -111,6 +111,26 @@ Revision History:
 
 #define ALIGN_WORST             8
 
+#elif defined(_ARM64_)
+
+#define ALIGN_BYTE              1
+#define ALIGN_CHAR              1
+#define ALIGN_DESC_CHAR         sizeof(DESC_CHAR)
+#define ALIGN_DWORD             4
+#define ALIGN_LONG              4
+#define ALIGN_LPBYTE            8
+#define ALIGN_LPDWORD           8
+#define ALIGN_LPSTR             8
+#define ALIGN_LPTSTR            8
+#define ALIGN_LPVOID            8
+#define ALIGN_LPWORD            8
+#define ALIGN_TCHAR             sizeof(TCHAR)
+#define ALIGN_WCHAR             sizeof(WCHAR)
+#define ALIGN_WORD              2
+#define ALIGN_QUAD              8
+
+#define ALIGN_WORST             8
+
 #elif defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_)
 
 #define ALIGN_BYTE              1

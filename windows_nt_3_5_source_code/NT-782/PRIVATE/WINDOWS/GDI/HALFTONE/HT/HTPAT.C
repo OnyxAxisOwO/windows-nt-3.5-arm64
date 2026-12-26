@@ -814,7 +814,7 @@ Revision History:
 
 
 
-    if (IsDefPat = !(BOOL)pHalftonePattern) {
+    if ((IsDefPat = (pHalftonePattern == NULL))) {
 
         pDefPat                  = (LPBYTE)InternalPatternData;
         ModifyDefPatThresholds   = (INT)(HTPatternIndex & 0x01);

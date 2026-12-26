@@ -47,6 +47,6 @@ extern  ULONG   gdi_dbgflags;
 #define PUTS(x)
 #define PUTSX(x,y)
 #define USE(x)
-#define DbgPrint()
+#define DbgPrint(...) ((void)0)
 #define WARNING(x)
 #endif

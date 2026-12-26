@@ -45,7 +45,7 @@
 * Wrote it.
 \**************************************************************************/
 
-#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_)
+#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_) || defined(_ARM64_)
 
     //
     // IEEE floats:

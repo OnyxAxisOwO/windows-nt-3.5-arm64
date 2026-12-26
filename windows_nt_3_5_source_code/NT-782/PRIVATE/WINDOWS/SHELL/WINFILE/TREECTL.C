@@ -358,7 +358,7 @@ InsertDirectory(
       //
       // Hack speedup: check if goes last.
       //
-      SendMessage(hwndLB, LB_GETTEXT, iMax, (LONG)&pMid);
+      SendMessage(hwndLB, LB_GETTEXT, iMax, (LPARAM)&pMid);
 
       if (bPartialSort && CompareNodes(pNode, pMid) > 0) {
 

@@ -577,7 +577,7 @@ donumeric:
                 if (size) {
                     val.l = va_arg(varglist, long);
                 } else if (sign) {
-                    val.l = (long)va_arg(varglist, short);
+                    val.l = (long)(short)va_arg(varglist, int);
                 } else {
                     val.ul = va_arg(varglist, unsigned);
                 }
@@ -708,12 +708,12 @@ donumeric:
                  * if size == 2, "%wc" was specified (WCHAR)
                  */
                 if (size) {
-                    val.wsz[0] = va_arg(varglist, WCHAR);
+                    val.wsz[0] = (WCHAR)va_arg(varglist, int);
                     val.wsz[1] = 0x0000;
                     pwsz = val.wsz;
                     goto putwstring;
                 } else {
-                    val.sz[0] = va_arg(varglist, CHAR);
+                    val.sz[0] = (CHAR)va_arg(varglist, int);
                     val.sz[1] = 0;
                     lpT = val.sz;
 		    cch = 1;  // Length is one character.
@@ -1034,7 +1034,7 @@ donumeric:
                 if (size) {
                     val.l = va_arg(varglist, LONG);
                 } else if (sign) {
-                    val.l = va_arg(varglist, SHORT);
+                    val.l = (LONG)(SHORT)va_arg(varglist, int);
                 } else {
                     val.ul = va_arg(varglist, unsigned);
                 }
@@ -1162,12 +1162,12 @@ donumeric:
                  * if size == 2, "%wc" or "%tc" was specified (WCHAR)
                  */
                 if (size) {
-                    val.wsz[0] = va_arg(varglist, WCHAR);
+                    val.wsz[0] = (WCHAR)va_arg(varglist, int);
                     val.wsz[1] = 0;
                     lpT = val.wsz;
                     goto putwstring;
                 } else {
-                    val.wsz[0] = (WCHAR)va_arg(varglist, CHAR);
+                    val.wsz[0] = (WCHAR)(CHAR)va_arg(varglist, int);
                     val.wsz[1] = 0;
                     lpT = val.wsz;
                     goto putwstring;

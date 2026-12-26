@@ -71,7 +71,7 @@ IconFunc(
     HANDLE hModule,
     LPCSTR lpType,
     LPSTR lpName,
-    LONG lParam
+    LONG_PTR lParam
     )
 {
     HANDLE h;
@@ -263,14 +263,14 @@ Return Value:
         // index in the pIcon field with a cbIcon of 0.
         //
 
-        ConsoleInfo->pIcon = (PBYTE)ParseReserved(StartupInfo.lpReserved, L"dde.");
+        ConsoleInfo->pIcon = (PBYTE)(ULONG_PTR)ParseReserved(StartupInfo.lpReserved, L"dde.");
         ConsoleInfo->dwHotKey = ParseReserved(StartupInfo.lpReserved, L"hotkey.");
     }
     if (ConsoleInfo->pIcon == 0) {
         // see if there is an icon for the exe.  if so, allocate heap space for
         // it and copy it.
         //
-        Success = EnumResourceNames(ghInstance,RT_GROUP_ICON,IconFunc,(LONG)&id);
+        Success = EnumResourceNames(ghInstance,RT_GROUP_ICON,IconFunc,(LONG_PTR)&id);
         if (!Success)
             return;
         h = FindResource(ghInstance, MAKEINTRESOURCE(id), MAKEINTRESOURCE(RT_ICON));

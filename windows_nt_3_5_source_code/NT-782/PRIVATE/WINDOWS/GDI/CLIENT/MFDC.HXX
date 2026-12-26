@@ -80,8 +80,10 @@ public:
 
     METALINK(LHE& lhe)
     {
-        if (*(PULONG) this = lhe.metalink)
-            *(PULONG) this = (*(PMETALINK16 *) this)->metalink;
+        if (lhe.metalink)
+            *(PULONG) this = ((PMETALINK16)(ULONG_PTR)lhe.metalink)->metalink;
+        else
+            *(PULONG) this = 0;
     }
 
 // Destructor -- Does nothing.
@@ -104,8 +106,10 @@ public:
 
     VOID vInit(LHE& lhe)
     {
-	if (*(PULONG) this = lhe.metalink)
-            *(PULONG) this = (*(PMETALINK16 *) this)->metalink;
+	if (lhe.metalink)
+            *(PULONG) this = ((PMETALINK16)(ULONG_PTR)lhe.metalink)->metalink;
+        else
+            *(PULONG) this = 0;
     }
 
 // operator ULONG -- Return the long equivalent value.
@@ -198,6 +202,12 @@ typedef MHE *PMHE;
 *  Wed Jul 17 17:10:28 1991  	-by-	Hock San Lee	[hockl]
 * Wrote it.
 \**************************************************************************/
+
+class MDC;
+MDC * pmdcAllocMDC(HDC hdcRef, LPCWSTR pwszFilename, LPCWSTR pwszDescription);
+VOID  vFreeMDC(MDC *pmdc);
+ULONG imheAllocMHE(HDC hdc, HANDLE lhObject);
+VOID  vFreeMHE(HDC hdc, ULONG imhe);
 
 class MDC
 {
@@ -482,6 +492,10 @@ typedef MDC *PMDC;
 *  Wed Jul 17 17:10:28 1991  	-by-	Hock San Lee	[hockl]
 * Wrote it.
 \**************************************************************************/
+
+class MF;
+MF * pmfAllocMF(ULONG fl, CONST UNALIGNED DWORD *pb, LPCWSTR pwszFilename);
+VOID vFreeMF(MF *pmf);
 
 class MF
 {

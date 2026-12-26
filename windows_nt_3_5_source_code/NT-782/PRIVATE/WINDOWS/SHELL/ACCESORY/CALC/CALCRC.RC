@@ -19,7 +19,7 @@
 
 SC ICON  calc.ico
 
-rcinclude calc.dlg
+#include "calc.dlg"
 
 SM MENU MOVEABLE DISCARDABLE
     BEGIN

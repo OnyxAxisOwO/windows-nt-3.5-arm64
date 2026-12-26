@@ -614,7 +614,7 @@ typedef VOID (HTENTRY *INPUTFUNC)(LPBYTE     pSource,
 
 
 typedef struct OUTFUNCINFO {
-    DWORD   BytesPerPlane;
+    ULONG_PTR BytesPerPlane;
     WORD    PatWidthBytes;
     WORD    UnUsed;
     } OUTFUNCINFO;

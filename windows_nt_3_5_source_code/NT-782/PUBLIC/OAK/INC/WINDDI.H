@@ -21,7 +21,9 @@ typedef USHORT FSHORT;
 typedef BYTE    FBYTE;
 typedef ptrdiff_t PTRDIFF;
 typedef PTRDIFF    *PPTRDIFF;
+#ifndef _ARM64_PTR_TYPES_DEFINED
 typedef size_t SIZE_T;
+#endif
 typedef int (*PFN)();
 typedef LONG FIX;
 typedef FIX     *PFIX;
@@ -682,7 +684,7 @@ typedef struct _FONTOBJ
     ULONG   cxMax;
     FLONG   flFontType;
     ULONG   iTTUniq;
-    ULONG   iFile;
+    ULONG_PTR iFile;
     SIZE    sizLogResPpi;
     ULONG   ulStyleSize;
     PVOID   pvConsumer;
@@ -1249,7 +1251,7 @@ VOID  APIENTRY DrvDisablePDEV(DHPDEV dhpdev);
 #define SS_RESTORE 1
 #define SS_FREE    2
 
-ULONG APIENTRY DrvSaveScreenBits(SURFOBJ *pso,ULONG iMode,ULONG ident,RECTL *prcl);
+ULONG_PTR APIENTRY DrvSaveScreenBits(SURFOBJ *pso,ULONG iMode,ULONG_PTR ident,RECTL *prcl);
 
 /*
  * Desktops
@@ -1327,10 +1329,10 @@ ULONG    iHatch);
  */
 
 PIFIMETRICS APIENTRY DrvQueryFont(
-DHPDEV dhpdev,
-ULONG  iFile,
-ULONG  iFace,
-ULONG  *pid);
+DHPDEV    dhpdev,
+ULONG_PTR iFile,
+ULONG     iFace,
+ULONG_PTR *pid);
 
 // #define QFT_UNICODE     0L
 #define QFT_LIGATURES   1L
@@ -1338,11 +1340,11 @@ ULONG  *pid);
 #define QFT_GLYPHSET    3L
 
 PVOID APIENTRY DrvQueryFontTree(
-DHPDEV dhpdev,
-ULONG  iFile,
-ULONG  iFace,
-ULONG  iMode,
-ULONG  *pid);
+DHPDEV    dhpdev,
+ULONG_PTR iFile,
+ULONG     iFace,
+ULONG     iMode,
+ULONG_PTR *pid);
 
 #define QFD_GLYPHANDBITMAP  1L
 #define QFD_GLYPHANDOUTLINE 2L
@@ -1359,8 +1361,8 @@ PVOID       pv,
 ULONG       cjSize);
 
 VOID APIENTRY DrvFree(
-PVOID   pv,
-ULONG   id);
+PVOID     pv,
+ULONG_PTR id);
 
 VOID APIENTRY DrvDestroyFont(
 FONTOBJ *pfo);
@@ -1379,21 +1381,21 @@ LONG APIENTRY DrvQueryFontCaps(
 ULONG   culCaps,
 ULONG  *pulCaps);
 
-ULONG APIENTRY DrvLoadFontFile(
+ULONG_PTR APIENTRY DrvLoadFontFile(
 PWSTR   pwszFontFile,
 PWSTR   pwszScratchDir,
 ULONG   ulLangID);
 
 BOOL APIENTRY DrvUnloadFontFile(
-ULONG   iFile);
+ULONG_PTR iFile);
 
 LONG APIENTRY DrvQueryTrueTypeTable(
-ULONG   iFile,
-ULONG   ulFont,
-ULONG   ulTag,
-PTRDIFF dpStart,
-ULONG   cjBuf,
-BYTE   *pjBuf);
+ULONG_PTR iFile,
+ULONG     ulFont,
+ULONG     ulTag,
+PTRDIFF   dpStart,
+ULONG     cjBuf,
+BYTE     *pjBuf);
 
 BOOL APIENTRY DrvQueryAdvanceWidths(
 DHPDEV   dhpdev,
@@ -1418,8 +1420,8 @@ ULONG       cjBuf,
 TTPOLYGONHEADER *ppoly);
 
 PVOID APIENTRY DrvGetTrueTypeFile (
-ULONG   iFile,
-ULONG  *pcj);
+ULONG_PTR iFile,
+ULONG    *pcj);
 
 // values for ulMode:
 
@@ -1427,10 +1429,10 @@ ULONG  *pcj);
 #define QFF_NUMFACES        2L
 
 LONG APIENTRY DrvQueryFontFile(
-ULONG   iFile,
-ULONG   ulMode,
-ULONG   cjBuf,
-ULONG  *pulBuf);
+ULONG_PTR iFile,
+ULONG     ulMode,
+ULONG     cjBuf,
+ULONG    *pulBuf);
 
 /*
  * BitBlt

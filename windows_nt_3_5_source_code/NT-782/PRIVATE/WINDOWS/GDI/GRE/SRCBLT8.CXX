@@ -369,7 +369,7 @@ VOID vSrcCopyS24D8(PBLTINFO psb)
     ASSERTGDI(psb->yDir == 1, "vSrcCopyS24D8 - direction not up to down");
 
     ULONG cx         = psb->cx;
-    ULONG cy         = psb->cy;
+    LONG  cy         = psb->cy;
     PBYTE pjSrc      = psb->pjSrc + (3 * psb->xSrcStart);
     PBYTE pjDst      = psb->pjDst + psb->xDstStart;
     PBYTE pjDstEndY  = pjDst + cy * psb->lDeltaDst;

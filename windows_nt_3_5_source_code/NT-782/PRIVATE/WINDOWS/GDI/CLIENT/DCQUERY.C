@@ -1522,7 +1522,7 @@ PVOID pvBuf
 
 // Let the server do it.
 
-    BEGINMSG_MINMAX(MSG_HLLLLL,GETCHARWIDTHW,2 * sizeof(ULONG),cjData);
+    BEGINMSG_MINMAX(MSG_HLLLLL,GETCHARWIDTHW,2 * sizeof(ULONG_PTR),cjData);
 
     // set up parameters that do not depend on the type of the memory window
 
@@ -1539,10 +1539,10 @@ PVOID pvBuf
 
         if ((cLeft < (int)cjData) || FORCELARGE)
         {
-            PULONG pul = (PULONG)pvar;
+            PULONG_PTR pul = (PULONG_PTR)pvar;
 
-            pul[0] = (ULONG)pvBuf;
-            pul[1] = cjData;
+            pul[0] = (ULONG_PTR)pvBuf;
+            pul[1] = (ULONG_PTR)cjData;
 
             pmsg->l5 = TRUE;    // bLarge
 
@@ -1990,7 +1990,7 @@ BOOL APIENTRY GetTextExtentExPointA (
         XformUpdate(((PLDC) plhe->pv), (HDC)plhe->hgre);
 
     BEGINMSG_MINMAX(MSG_GETTEXTEXTENTEX, GETTEXTEXTENTEXW,
-                        2 * sizeof(ULONG), cjData);
+                        2 * sizeof(ULONG_PTR), cjData);
 
     // Set up input parameters not dependent on type of memory window.
 
@@ -2004,7 +2004,7 @@ BOOL APIENTRY GetTextExtentExPointA (
         {
         // Allocate shared memory.
 
-            PULONG pul = (PULONG)pvar;
+            PULONG_PTR pul = (PULONG_PTR)pvar;
             LPWSTR pwszTmp;
 
         // Set up memory window type.
@@ -2029,8 +2029,8 @@ BOOL APIENTRY GetTextExtentExPointA (
 
         // Setup return buffers.
 
-            pul[0] = (ULONG)pwszTmp;
-            pul[1] = (ULONG)((PBYTE)pwszTmp + cjUnicodeString);
+            pul[0] = (ULONG_PTR)pwszTmp;
+            pul[1] = (ULONG_PTR)((PBYTE)pwszTmp + cjUnicodeString);
 
 #else
 
@@ -2046,8 +2046,8 @@ BOOL APIENTRY GetTextExtentExPointA (
 
         // Setup return buffers.
 
-            pul[0] = (ULONG)pwszTmp;
-            pul[1] = (ULONG)lpnDx;
+            pul[0] = (ULONG_PTR)pwszTmp;
+            pul[1] = (ULONG_PTR)lpnDx;
 
 #endif // DBCS
 
@@ -2247,7 +2247,7 @@ BOOL APIENTRY GetTextExtentExPointW (
         XformUpdate(((PLDC) plhe->pv), (HDC)plhe->hgre);
 
     BEGINMSG_MINMAX(MSG_GETTEXTEXTENTEX, GETTEXTEXTENTEXW,
-                        2 * sizeof(ULONG), cjData);
+                        2 * sizeof(ULONG_PTR), cjData);
 
     // Set up input parameters not dependent on type of memory window.
 
@@ -2261,11 +2261,11 @@ BOOL APIENTRY GetTextExtentExPointW (
         {
         // Setup buffers
 
-            PULONG pul = (PULONG)pvar;
+            PULONG_PTR pul = (PULONG_PTR)pvar;
 
             pmsg->bLarge = TRUE;
-            pul[0] = (ULONG)lpwszString;
-            pul[1] = (ULONG)lpnDx;
+            pul[0] = (ULONG_PTR)lpwszString;
+            pul[1] = (ULONG_PTR)lpnDx;
 
         // make the call
 
@@ -2414,7 +2414,7 @@ BOOL bGetCharABCWidthsA (
 
 // Let the server do it.
 
-    BEGINMSG_MINMAX(MSG_HLLLLLLL, GETCHARABCWIDTHS, 2 * sizeof(ULONG),
+    BEGINMSG_MINMAX(MSG_HLLLLLLL, GETCHARABCWIDTHS, 2 * sizeof(ULONG_PTR),
                         cjData);
 
 
@@ -2438,7 +2438,7 @@ BOOL bGetCharABCWidthsA (
 
         if ((cLeft < (int) cjData) || FORCELARGE)
         {
-            PULONG pul = (PULONG)pvar;
+            PULONG_PTR pul = (PULONG_PTR)pvar;
             PBYTE  pjData;
 
         // Set up memory window type.
@@ -2469,8 +2469,8 @@ BOOL bGetCharABCWidthsA (
 
             vSetUpUnicodeString(wFirst,wLast,(PUCHAR)pjData + cjWCHAR,(PWCHAR)pjData);
 
-            pul[0] = (ULONG)pjData;
-            pul[1] = (ULONG)pvBuf;
+            pul[0] = (ULONG_PTR)pjData;
+            pul[1] = (ULONG_PTR)pvBuf;
 #endif // DBCS
 
         // Setup return buffer.
@@ -2670,7 +2670,7 @@ BOOL bGetCharABCWidthsW (
 
 // Let the server do it.
 
-    BEGINMSG_MINMAX(MSG_HLLLLLLL, GETCHARABCWIDTHS, 2 * sizeof(ULONG),
+    BEGINMSG_MINMAX(MSG_HLLLLLLL, GETCHARABCWIDTHS, 2 * sizeof(ULONG_PTR),
                         cjData);
 
     // l1 = bLarge          memory window type
@@ -2696,10 +2696,10 @@ BOOL bGetCharABCWidthsW (
         {
         // Allocate shared memory.
 
-            PULONG pul = (PULONG)pvar;
+            PULONG_PTR pul = (PULONG_PTR)pvar;
 
-            pul[0] = (ULONG)NULL;
-            pul[1] = (ULONG)pvBuf;
+            pul[0] = (ULONG_PTR)NULL;
+            pul[1] = (ULONG_PTR)pvBuf;
 
         // Set up memory window type.
 

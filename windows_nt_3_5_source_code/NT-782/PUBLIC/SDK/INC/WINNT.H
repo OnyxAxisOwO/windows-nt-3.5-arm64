@@ -24,24 +24,26 @@ extern "C" {
 
 #include <ctype.h>  
 #define ANYSIZE_ARRAY 1       
-#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_) 
-#define UNALIGNED __unaligned               
-#else                                       
-#define UNALIGNED                           
-#endif                                      
+#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_) || defined(_ARM64_)
+#define UNALIGNED __unaligned
+#else
+#define UNALIGNED
+#endif
 
-#if (defined(_M_MRX000) || defined(_M_IX86) || defined(_M_ALPHA) || defined(_M_PPC)) && !defined(MIDL_PASS)
+#if (defined(_M_MRX000) || defined(_M_IX86) || defined(_M_ALPHA) || defined(_M_PPC) || defined(_M_ARM64)) && !defined(MIDL_PASS)
 #define DECLSPEC_IMPORT __declspec(dllimport)
 #else
 #define DECLSPEC_IMPORT
 #endif
 
-typedef void *PVOID;    
+typedef void *PVOID;
 
-#if (_MSC_VER >= 800)
+#if (_MSC_VER >= 800) && !defined(_ARM64_)
 #define NTAPI __stdcall
 #else
+#ifndef _cdecl
 #define _cdecl
+#endif
 #define NTAPI
 #endif
 
@@ -126,8 +128,29 @@ typedef LPCSTR LPCTSTR;
 #define TEXT(quote) __TEXT(quote)
 
 
-typedef SHORT *PSHORT;  
-typedef LONG *PLONG;    
+typedef SHORT *PSHORT;
+typedef LONG *PLONG;
+
+#ifndef _ARM64_PTR_TYPES_DEFINED
+#define _ARM64_PTR_TYPES_DEFINED
+#if defined(_ARM64_) || defined(_M_ARM64)
+typedef unsigned long long ULONG_PTR, *PULONG_PTR;
+typedef long long LONG_PTR, *PLONG_PTR;
+typedef long long INT_PTR, *PINT_PTR;
+typedef unsigned long long UINT_PTR, *PUINT_PTR;
+typedef ULONG_PTR DWORD_PTR, *PDWORD_PTR;
+typedef ULONG_PTR SIZE_T, *PSIZE_T;
+typedef LONG_PTR SSIZE_T, *PSSIZE_T;
+#else
+typedef unsigned long ULONG_PTR, *PULONG_PTR;
+typedef long LONG_PTR, *PLONG_PTR;
+typedef int INT_PTR, *PINT_PTR;
+typedef unsigned int UINT_PTR, *PUINT_PTR;
+typedef unsigned long DWORD_PTR, *PDWORD_PTR;
+typedef unsigned long SIZE_T, *PSIZE_T;
+typedef long SSIZE_T, *PSSIZE_T;
+#endif
+#endif
 
 #ifdef STRICT
 typedef void *HANDLE;
@@ -408,7 +431,7 @@ Int64ShrlMod32 (
 #define Int64ShrlMod32(a, b) ((DWORDLONG)(a) >> (b))
 
 
-#elif defined(_M_PPC)
+#elif defined(_M_PPC) || defined(_M_ARM64) || defined(_ARM64_)
 
 #define Int32x32To64(a, b) ((LONGLONG)((LONG)(a)) * (LONGLONG)((LONG)(b)))
 #define UInt32x32To64(a, b) ((DWORDLONG)((DWORD)(a)) * (DWORDLONG)((DWORD)(b)))
@@ -1639,6 +1662,81 @@ __jump_unwind (
 
 #endif // _PPC_
 
+#if defined(_ARM64_)
+#ifndef _ARM64_CONTEXT_DEFINED
+#define _ARM64_CONTEXT_DEFINED
+
+#define CONTEXT_ARM64               0x00400000L
+#define CONTEXT_CONTROL             (CONTEXT_ARM64 | 0x00000001L)
+#define CONTEXT_INTEGER             (CONTEXT_ARM64 | 0x00000002L)
+#define CONTEXT_FLOATING_POINT      (CONTEXT_ARM64 | 0x00000004L)
+#define CONTEXT_DEBUG_REGISTERS     (CONTEXT_ARM64 | 0x00000008L)
+#define CONTEXT_FULL                (CONTEXT_CONTROL | CONTEXT_INTEGER | CONTEXT_FLOATING_POINT)
+
+typedef union _ARM64_NT_NEON128 {
+    struct {
+        DWORDLONG Low;
+        LONGLONG High;
+    } DUMMYSTRUCTNAME;
+    double D[2];
+    float S[4];
+    WORD H[8];
+    BYTE B[16];
+} ARM64_NT_NEON128, *PARM64_NT_NEON128;
+
+typedef struct _CONTEXT {
+    DWORD ContextFlags;
+    DWORD Cpsr;
+    union {
+        struct {
+            DWORDLONG X0;
+            DWORDLONG X1;
+            DWORDLONG X2;
+            DWORDLONG X3;
+            DWORDLONG X4;
+            DWORDLONG X5;
+            DWORDLONG X6;
+            DWORDLONG X7;
+            DWORDLONG X8;
+            DWORDLONG X9;
+            DWORDLONG X10;
+            DWORDLONG X11;
+            DWORDLONG X12;
+            DWORDLONG X13;
+            DWORDLONG X14;
+            DWORDLONG X15;
+            DWORDLONG X16;
+            DWORDLONG X17;
+            DWORDLONG X18;
+            DWORDLONG X19;
+            DWORDLONG X20;
+            DWORDLONG X21;
+            DWORDLONG X22;
+            DWORDLONG X23;
+            DWORDLONG X24;
+            DWORDLONG X25;
+            DWORDLONG X26;
+            DWORDLONG X27;
+            DWORDLONG X28;
+            DWORDLONG Fp;
+            DWORDLONG Lr;
+        };
+        DWORDLONG X[31];
+    };
+    DWORDLONG Sp;
+    DWORDLONG Pc;
+    ARM64_NT_NEON128 V[32];
+    DWORD Fpcr;
+    DWORD Fpsr;
+    DWORD Bcr[8];
+    DWORDLONG Bvr[8];
+    DWORD Wcr[2];
+    DWORDLONG Wvr[2];
+} CONTEXT, *PCONTEXT;
+
+#endif // _ARM64_CONTEXT_DEFINED
+#endif // _ARM64_
+
 #define EXCEPTION_NONCONTINUABLE 0x1    // Noncontinuable exception
 #define EXCEPTION_MAXIMUM_PARAMETERS 15 // maximum number of exception parameters
 
@@ -2456,7 +2554,11 @@ typedef ACL_SIZE_INFORMATION *PACL_SIZE_INFORMATION;
 // (sizeof(SECURITY_DESCRIPTOR)                         )
 //
 
+#ifdef _ARM64_
+#define SECURITY_DESCRIPTOR_MIN_LENGTH   (40)
+#else
 #define SECURITY_DESCRIPTOR_MIN_LENGTH   (20)
+#endif
 
 
 typedef WORD   SECURITY_DESCRIPTOR_CONTROL, *PSECURITY_DESCRIPTOR_CONTROL;
@@ -2982,6 +3084,7 @@ typedef struct _IMAGE_FILE_HEADER {
 #define IMAGE_FILE_MACHINE_R4000             0x166   // MIPS little-endian
 #define IMAGE_FILE_MACHINE_ALPHA             0x184   // Alpha_AXP
 #define IMAGE_FILE_MACHINE_POWERPC           0x1F0   // IBM PowerPC Little-Endian
+#define IMAGE_FILE_MACHINE_ARM64             0xAA64  // ARM64 Little-Endian
 
 //
 // Directory format.
@@ -2998,7 +3101,7 @@ typedef struct _IMAGE_DATA_DIRECTORY {
 // Optional header format.
 //
 
-typedef struct _IMAGE_OPTIONAL_HEADER {
+typedef struct _IMAGE_OPTIONAL_HEADER32 {
     //
     // Standard fields.
     //
@@ -3039,7 +3142,48 @@ typedef struct _IMAGE_OPTIONAL_HEADER {
     DWORD   LoaderFlags;
     DWORD   NumberOfRvaAndSizes;
     IMAGE_DATA_DIRECTORY DataDirectory[IMAGE_NUMBEROF_DIRECTORY_ENTRIES];
-} IMAGE_OPTIONAL_HEADER, *PIMAGE_OPTIONAL_HEADER;
+} IMAGE_OPTIONAL_HEADER32, *PIMAGE_OPTIONAL_HEADER32;
+
+typedef struct _IMAGE_OPTIONAL_HEADER64 {
+    WORD        Magic;
+    BYTE        MajorLinkerVersion;
+    BYTE        MinorLinkerVersion;
+    DWORD       SizeOfCode;
+    DWORD       SizeOfInitializedData;
+    DWORD       SizeOfUninitializedData;
+    DWORD       AddressOfEntryPoint;
+    DWORD       BaseOfCode;
+    DWORDLONG   ImageBase;
+    DWORD       SectionAlignment;
+    DWORD       FileAlignment;
+    WORD        MajorOperatingSystemVersion;
+    WORD        MinorOperatingSystemVersion;
+    WORD        MajorImageVersion;
+    WORD        MinorImageVersion;
+    WORD        MajorSubsystemVersion;
+    WORD        MinorSubsystemVersion;
+    DWORD       Reserved1;
+    DWORD       SizeOfImage;
+    DWORD       SizeOfHeaders;
+    DWORD       CheckSum;
+    WORD        Subsystem;
+    WORD        DllCharacteristics;
+    DWORDLONG   SizeOfStackReserve;
+    DWORDLONG   SizeOfStackCommit;
+    DWORDLONG   SizeOfHeapReserve;
+    DWORDLONG   SizeOfHeapCommit;
+    DWORD       LoaderFlags;
+    DWORD       NumberOfRvaAndSizes;
+    IMAGE_DATA_DIRECTORY DataDirectory[IMAGE_NUMBEROF_DIRECTORY_ENTRIES];
+} IMAGE_OPTIONAL_HEADER64, *PIMAGE_OPTIONAL_HEADER64;
+
+#if defined(_ARM64_)
+typedef IMAGE_OPTIONAL_HEADER64 IMAGE_OPTIONAL_HEADER;
+typedef PIMAGE_OPTIONAL_HEADER64 PIMAGE_OPTIONAL_HEADER;
+#else
+typedef IMAGE_OPTIONAL_HEADER32 IMAGE_OPTIONAL_HEADER;
+typedef PIMAGE_OPTIONAL_HEADER32 PIMAGE_OPTIONAL_HEADER;
+#endif
 
 typedef struct _IMAGE_ROM_OPTIONAL_HEADER {
     WORD   Magic;
@@ -3059,10 +3203,20 @@ typedef struct _IMAGE_ROM_OPTIONAL_HEADER {
 
 #define IMAGE_SIZEOF_ROM_OPTIONAL_HEADER      56
 #define IMAGE_SIZEOF_STD_OPTIONAL_HEADER      28
-#define IMAGE_SIZEOF_NT_OPTIONAL_HEADER      224
+#define IMAGE_SIZEOF_NT_OPTIONAL32_HEADER    224
+#define IMAGE_SIZEOF_NT_OPTIONAL64_HEADER    240
 
-#define IMAGE_NT_OPTIONAL_HDR_MAGIC        0x10b
+#define IMAGE_NT_OPTIONAL_HDR32_MAGIC      0x10b
+#define IMAGE_NT_OPTIONAL_HDR64_MAGIC      0x20b
 #define IMAGE_ROM_OPTIONAL_HDR_MAGIC       0x107
+
+#if defined(_ARM64_)
+#define IMAGE_SIZEOF_NT_OPTIONAL_HEADER    IMAGE_SIZEOF_NT_OPTIONAL64_HEADER
+#define IMAGE_NT_OPTIONAL_HDR_MAGIC        IMAGE_NT_OPTIONAL_HDR64_MAGIC
+#else
+#define IMAGE_SIZEOF_NT_OPTIONAL_HEADER    IMAGE_SIZEOF_NT_OPTIONAL32_HEADER
+#define IMAGE_NT_OPTIONAL_HDR_MAGIC        IMAGE_NT_OPTIONAL_HDR32_MAGIC
+#endif
 
 typedef struct _IMAGE_NT_HEADERS {
     DWORD Signature;
@@ -3076,7 +3230,7 @@ typedef struct _IMAGE_ROM_HEADERS {
 } IMAGE_ROM_HEADERS, *PIMAGE_ROM_HEADERS;
 
 #define IMAGE_FIRST_SECTION( ntheader ) ((PIMAGE_SECTION_HEADER)        \
-    ((DWORD)ntheader +                                                  \
+    ((ULONG_PTR)(ntheader) +                                            \
      FIELD_OFFSET( IMAGE_NT_HEADERS, OptionalHeader ) +                 \
      ((PIMAGE_NT_HEADERS)(ntheader))->FileHeader.SizeOfOptionalHeader   \
     ))
@@ -3467,6 +3621,7 @@ typedef struct _IMAGE_BASE_RELOCATION {
 #define IMAGE_REL_BASED_HIGHLOW               3
 #define IMAGE_REL_BASED_HIGHADJ               4
 #define IMAGE_REL_BASED_MIPS_JMPADDR          5
+#define IMAGE_REL_BASED_DIR64                 10
 
 //
 // Line number format.
@@ -3514,6 +3669,21 @@ typedef struct _IMAGE_ARCHIVE_MEMBER_HEADER {
 // Export Format
 //
 
+#if defined(_ARM64_)
+typedef struct _IMAGE_EXPORT_DIRECTORY {
+    DWORD   Characteristics;
+    DWORD   TimeDateStamp;
+    WORD    MajorVersion;
+    WORD    MinorVersion;
+    DWORD   Name;
+    DWORD   Base;
+    DWORD   NumberOfFunctions;
+    DWORD   NumberOfNames;
+    DWORD   AddressOfFunctions;
+    DWORD   AddressOfNames;
+    DWORD   AddressOfNameOrdinals;
+} IMAGE_EXPORT_DIRECTORY, *PIMAGE_EXPORT_DIRECTORY;
+#else
 typedef struct _IMAGE_EXPORT_DIRECTORY {
     DWORD   Characteristics;
     DWORD   TimeDateStamp;
@@ -3527,6 +3697,7 @@ typedef struct _IMAGE_EXPORT_DIRECTORY {
     PDWORD  *AddressOfNames;
     PWORD   *AddressOfNameOrdinals;
 } IMAGE_EXPORT_DIRECTORY, *PIMAGE_EXPORT_DIRECTORY;
+#endif
 
 //
 // Import Format
@@ -3537,6 +3708,28 @@ typedef struct _IMAGE_IMPORT_BY_NAME {
     BYTE    Name[1];
 } IMAGE_IMPORT_BY_NAME, *PIMAGE_IMPORT_BY_NAME;
 
+#if defined(_ARM64_)
+typedef struct _IMAGE_THUNK_DATA {
+    union {
+        DWORDLONG ForwarderString;
+        DWORDLONG Function;
+        DWORDLONG Ordinal;
+        DWORDLONG AddressOfData;
+    } u1;
+} IMAGE_THUNK_DATA, *PIMAGE_THUNK_DATA;
+
+#define IMAGE_ORDINAL_FLAG 0x8000000000000000ULL
+#define IMAGE_SNAP_BY_ORDINAL(Ordinal) (((Ordinal) & IMAGE_ORDINAL_FLAG) != 0)
+#define IMAGE_ORDINAL(Ordinal) ((Ordinal) & 0xffff)
+
+typedef struct _IMAGE_IMPORT_DESCRIPTOR {
+    DWORD   Characteristics;
+    DWORD   TimeDateStamp;
+    DWORD   ForwarderChain;
+    DWORD   Name;
+    DWORD   FirstThunk;
+} IMAGE_IMPORT_DESCRIPTOR, *PIMAGE_IMPORT_DESCRIPTOR;
+#else
 typedef struct _IMAGE_THUNK_DATA {
     union {
         PDWORD Function;
@@ -3556,6 +3749,7 @@ typedef struct _IMAGE_IMPORT_DESCRIPTOR {
     DWORD   Name;
     PIMAGE_THUNK_DATA FirstThunk;
 } IMAGE_IMPORT_DESCRIPTOR, *PIMAGE_IMPORT_DESCRIPTOR;
+#endif
 
 //
 // Thread Local Storage
@@ -3568,6 +3762,16 @@ typedef VOID
     PVOID Reserved
     );
 
+#if defined(_ARM64_)
+typedef struct _IMAGE_TLS_DIRECTORY {
+    DWORDLONG StartAddressOfRawData;
+    DWORDLONG EndAddressOfRawData;
+    PDWORD    AddressOfIndex;
+    PIMAGE_TLS_CALLBACK *AddressOfCallBacks;
+    DWORD     SizeOfZeroFill;
+    DWORD     Characteristics;
+} IMAGE_TLS_DIRECTORY, *PIMAGE_TLS_DIRECTORY;
+#else
 typedef struct _IMAGE_TLS_DIRECTORY {
     DWORD   StartAddressOfRawData;
     DWORD   EndAddressOfRawData;
@@ -3576,6 +3780,7 @@ typedef struct _IMAGE_TLS_DIRECTORY {
     DWORD   SizeOfZeroFill;
     DWORD   Characteristics;
 } IMAGE_TLS_DIRECTORY, *PIMAGE_TLS_DIRECTORY;
+#endif
 
 
 //

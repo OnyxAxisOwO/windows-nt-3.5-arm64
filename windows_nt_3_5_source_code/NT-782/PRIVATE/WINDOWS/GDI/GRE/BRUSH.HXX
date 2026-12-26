@@ -148,7 +148,7 @@ private:
     COLORREF    _crBack;    // background color when cached realization created
     ULONG       _ulPalTime; // DC logical palette sequence # at cached creation
     ULONG       _ulSurfTime; // surface palette sequence # when cached created
-    ULONG       _ulRealization; // if solid brush, the cached realized index;
+    ULONG_PTR   _ulRealization; // if solid brush, the cached realized index;
                                 // otherwise, pointer to DBRUSH
 
 public:
@@ -177,7 +177,7 @@ public:
     COLORREF crBack()           { return(_crBack); }
     ULONG ulPalTime()           { return(_ulPalTime); }
     ULONG ulSurfTime()          { return(_ulSurfTime); }
-    ULONG ulRealization()       { return(_ulRealization); }
+    ULONG_PTR ulRealization()   { return(_ulRealization); }
     VOID SetEngineRealization() { _flAttrs |= BR_CACHED_ENGINE; }
     VOID SetSolidRealization()  { _flAttrs |= BR_CACHED_IS_SOLID; }
     BOOL bCareAboutFg()         { return(_flAttrs & BR_NEED_FG_CLR); }
@@ -225,7 +225,7 @@ public:
     {
         return(_ulSurfTime = ul);
     }
-    ULONG ulRealization(ULONG ul)
+    ULONG_PTR ulRealization(ULONG_PTR ul)
     {
         return(_ulRealization = ul);
     }

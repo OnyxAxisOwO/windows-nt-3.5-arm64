@@ -411,9 +411,14 @@ typedef struct _LHE
     BYTE   iType;       // Object type.
     BYTE   iUniq;       // Handle uniqueness field.  Always non-zero.
     PVOID  pv;          // Pointer to local object.
+#ifdef _ARM64_
+    ULONG_PTR metalink; // 64-bit safe: stores PMDC / PMETALINK16 / free-list index.
+    ULONG_PTR ulPadArm64; // Pad LHE to 32 bytes so COMMIT_COUNT = 4096/32 = 128 divides 4096 evenly.
+#else
     ULONG  metalink;    // Non-zero if object is a "metafile friend".
                         // Points to a metafile DC object if it's a metafile.
                         // Also links the free list.
+#endif
 } LHE,*PLHE;
 
 extern LHE                  *pLocalTable;   // Points to handle table.
@@ -644,7 +649,7 @@ DWORD GetAppCompatFlags(PVOID);
 
 // client side transforms
 
-#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_)
+#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_) || defined(_ARM64_)
 #define vSetTo16(ef)    (ef = (FLOAT)16)
 #else
 #define vSetTo16(ef)    (ef.lMant = 0x040000000, ef.lExp = 6)

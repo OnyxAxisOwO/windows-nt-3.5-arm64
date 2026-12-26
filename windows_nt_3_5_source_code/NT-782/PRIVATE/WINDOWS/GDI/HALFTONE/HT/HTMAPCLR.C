@@ -1653,7 +1653,7 @@ Revision History:
 
         RtlCopyMemory(pIdxTable, &(BFInfo.GrayShr[0]), SIZE_LUT_RSHIFT);
 
-        (LPBYTE)pIdxTable += SIZE_LUT_RSHIFT;
+        pIdxTable = (LPWORD)((LPBYTE)pIdxTable + SIZE_LUT_RSHIFT);
 
         //
         // Find out what percentage for each of RGB primary
@@ -1790,8 +1790,8 @@ Revision History:
 
                     RtlCopyMemory(pTmpIdx, pIdxTable, DupSize);
 
-                    (LPBYTE)pTmpIdx   += DupSize;
-                    (LPBYTE)pIdxTable += DupSize;
+                    pTmpIdx   = (LPWORD)((LPBYTE)pTmpIdx + DupSize);
+                    pIdxTable = (LPWORD)((LPBYTE)pIdxTable + DupSize);
                 }
 
                 pIdxTable = pTmpIdx;            // this is the next Y table
@@ -1838,7 +1838,7 @@ Revision History:
 
             RGBOrder      = RGBOrderTable[pCBFLUT->RGBOrderIndex];
             pIdxTable     = (LPWORD)(pCBFLUT->pLUT + SIZE_LUT_RSHIFT);
-            (LPBYTE)pLUT += SIZE_LUT_RSHIFT;
+            pLUT = (LPWORD)((LPBYTE)pLUT + SIZE_LUT_RSHIFT);
             pOrder        = &(BFInfo.RGBOrder.Order[0]);
             DupLoop       = 3;
 
@@ -3465,7 +3465,7 @@ Revision History:
         case BMF_1BPP:
 
             PrimColor.Prim1             = (BYTE)SCALE_FD6(Prim[0], DevClrMax);
-            *(((PPRIMMONO)pDevPrims)++) = *(PPRIMMONO)&PrimColor;
+            *(PPRIMMONO)pDevPrims = *(PPRIMMONO)&PrimColor; pDevPrims += sizeof(PRIMMONO);
             break;
 
 
@@ -3663,7 +3663,7 @@ Revision History:
                 }
             }
 
-            *(((PPRIMCOLOR)pDevPrims)++) = PrimColor;
+            *(PPRIMCOLOR)pDevPrims = PrimColor; pDevPrims += sizeof(PRIMCOLOR);
 
             break;
 
@@ -3690,7 +3690,7 @@ Revision History:
                 pDevPrims[OffsetPrim3] = (BYTE)SCALE_FD6(Prim[2], DevClrMax);
             }
 
-            ++((PPRIMCOLOR)pDevPrims);
+            pDevPrims += sizeof(PRIMCOLOR);
             break;
 
         case BMF_8BPP_VGA256:
@@ -3745,7 +3745,7 @@ Revision History:
                                   VGA256_BCubeIdx[BCube];
             }
 
-            *(((PPRIMCOLOR)pDevPrims)++) = PrimColor;
+            *(PPRIMCOLOR)pDevPrims = PrimColor; pDevPrims += sizeof(PRIMCOLOR);
             break;
 
         case BMF_16BPP_555:
@@ -3773,7 +3773,7 @@ Revision History:
                                   (WORD)((WORD)GCube <<  5) |
                                   (WORD)((WORD)BCube      );
 
-            *(((PPRIMCOLOR)pDevPrims)++) = PrimColor;
+            *(PPRIMCOLOR)pDevPrims = PrimColor; pDevPrims += sizeof(PRIMCOLOR);
 
             break;
 

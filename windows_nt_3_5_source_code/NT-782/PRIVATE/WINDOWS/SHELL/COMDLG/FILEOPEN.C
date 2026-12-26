@@ -4443,14 +4443,14 @@ DWORD InitFilterBox(HANDLE hDlg, LPCWSTR lpszFilter)
       /* first string put in as string to show */
       nIndex = SendDlgItemMessage(hDlg, cmb1, CB_ADDSTRING, 0, (LONG)lpszFilter);
       nLen = (WORD)(lstrlen(lpszFilter) + 1);
-      (LPWSTR)lpszFilter += nLen;
+      lpszFilter += nLen;
       nOffset += nLen;
       // Second string put in as itemdata
       SendDlgItemMessage(hDlg, cmb1, CB_SETITEMDATA, (WPARAM)nIndex, nOffset);
 
       /* Advance to next element */
       nLen = (WORD)(lstrlen(lpszFilter) + 1);
-      (LPWSTR)lpszFilter += nLen;
+      lpszFilter += nLen;
       nOffset += nLen;
   }
 
@@ -6563,7 +6563,7 @@ GenericGetFileNameA(
                (LPWSTR)pOFNW->lpTemplateName, cbLen);
          }
       } else {
-         (DWORD)pOFNW->lpTemplateName = (DWORD)pOFNA->lpTemplateName;
+         pOFNW->lpTemplateName = (LPCWSTR)pOFNA->lpTemplateName;
       }
    } else {
       pOFNW->lpTemplateName = NULL;

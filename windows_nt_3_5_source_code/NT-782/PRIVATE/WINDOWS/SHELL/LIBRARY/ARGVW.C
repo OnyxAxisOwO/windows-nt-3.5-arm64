@@ -225,7 +225,7 @@ void Parse_Cmdline (
 *
 *******************************************************************************/
 
-LPWSTR* CommandLineToArgvW (LPCWSTR lpCmdLine, int*pNumArgs)
+LPWSTR* APIENTRY CommandLineToArgvW (LPWSTR lpCmdLine, int*pNumArgs)
 {
     LPWSTR*argv_U;
     LPWSTR  cmdstart;                 /* start of command line to parse */

@@ -762,7 +762,7 @@ Return Value:
         //  Remove the Read Only flag
         //
 
-        (PCHAR)Bcb -= 1;
+        Bcb = (PVOID)((PCHAR)Bcb - 1);
 
         CcUnpinFileData( (PBCB)Bcb, TRUE, UNPIN );
     }
@@ -814,7 +814,7 @@ Return Value:
         //  Remove the Read Only flag
         //
 
-        (PCHAR)Bcb -= 1;
+        Bcb = (PVOID)((PCHAR)Bcb - 1);
 
         CcUnpinFileData( (PBCB)Bcb, TRUE, UNPIN );
     }

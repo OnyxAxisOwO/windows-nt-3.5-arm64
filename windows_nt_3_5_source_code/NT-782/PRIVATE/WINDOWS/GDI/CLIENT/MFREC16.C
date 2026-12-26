@@ -594,7 +594,7 @@ BOOL MF16_DeleteObject(HANDLE hObject)
     if (pml16->metalink)
     {
         if (pml16->cMetaDC16>1)
-            plheObject->metalink = (ULONG)LocalReAlloc((HANDLE)plheObject->metalink,
+            plheObject->metalink = (ULONG_PTR)LocalReAlloc((HANDLE)plheObject->metalink,
                     sizeof(METALINK16), LMEM_MOVEABLE);
 
         if (!plheObject->metalink)
@@ -1722,7 +1722,7 @@ BOOL AddDCToObjectMetaList16(HDC hMetaDC16, HANDLE hObject)
 
     if (!(plheObject->metalink))
     {
-        if (plheObject->metalink = (ULONG)LocalAlloc(LMEM_FIXED, sizeof(METALINK16)))
+        if (plheObject->metalink = (ULONG_PTR)LocalAlloc(LMEM_FIXED, sizeof(METALINK16)))
         {
             pml16 = (PMETALINK16)plheObject->metalink;
             pml16->metalink = 0;
@@ -1743,7 +1743,7 @@ BOOL AddDCToObjectMetaList16(HDC hMetaDC16, HANDLE hObject)
                         sizeof(METALINK16) - sizeof(HDC) + cMetaDC16New * sizeof(HDC),
                         LMEM_MOVEABLE))
         {
-            plheObject->metalink = (ULONG) pml16;
+            plheObject->metalink = (ULONG_PTR) pml16;
             pml16->ahMetaDC16[pml16->cMetaDC16++] = hMetaDC16;
         }
         else
@@ -2589,7 +2589,7 @@ BOOL UnlistObjects(HDC hMetaDC)
                 }
                 else
                 {
-                    plheObject->metalink = (ULONG)LocalReAlloc((HANDLE)pml16,
+                    plheObject->metalink = (ULONG_PTR)LocalReAlloc((HANDLE)pml16,
                             (pml16->cMetaDC16 * sizeof(HDC)) + (sizeof(METALINK16) - sizeof(HDC)),
                             LMEM_MOVEABLE);
 

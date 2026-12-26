@@ -64,7 +64,7 @@ BmfdQueryFont (
     DHPDEV dhpdev,
     HFF    hff,
     ULONG  iFace,
-    ULONG  *pid
+    ULONG_PTR *pid
     )
 {
     FACEINFO   *pfai;
@@ -142,7 +142,7 @@ BmfdQueryFontTree (
     HFF     hff,
     ULONG   iFace,
     ULONG   iMode,
-    ULONG   *pid
+    ULONG_PTR *pid
     )
 {
     FACEINFO   *pfai;

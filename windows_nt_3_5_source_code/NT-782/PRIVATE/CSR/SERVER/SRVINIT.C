@@ -144,7 +144,7 @@ CsrServerInitialization(
         LoadedServerDll = CsrLoadedServerDll[ i ];
         if (LoadedServerDll && LoadedServerDll->PerProcessDataLength) {
             CsrRootProcess->ServerDllPerProcessData[i] = ProcessDataPtr;
-            ProcessDataPtr = (PVOID)QUAD_ALIGN((ULONG)ProcessDataPtr + LoadedServerDll->PerProcessDataLength);
+            ProcessDataPtr = (PVOID)QUAD_ALIGN((ULONG_PTR)ProcessDataPtr + LoadedServerDll->PerProcessDataLength);
         }
         else {
             CsrRootProcess->ServerDllPerProcessData[i] = NULL;

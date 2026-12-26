@@ -831,7 +831,7 @@ BOOL ServerPeekMessage(
          */
         pTeb = NtCurrentTeb();
         MSGDATA()->cSpins = ((DWORD)pTeb->User32Reserved0);
-        ((DWORD)pTeb->User32Reserved0) = 0;
+        pTeb->User32Reserved0 = 0;
 
         MAKECALL(SERVERPEEKMESSAGE);
 
@@ -3525,7 +3525,7 @@ BOOL WaitMessage()
          * should be put into background priority.
          */
         MSGDATA()->cSpins = ((DWORD)NtCurrentTeb()->User32Reserved0);
-        ((DWORD)NtCurrentTeb()->User32Reserved0) = 0;
+        NtCurrentTeb()->User32Reserved0 = 0;
 
         MAKECALL(WAITMESSAGE);
 

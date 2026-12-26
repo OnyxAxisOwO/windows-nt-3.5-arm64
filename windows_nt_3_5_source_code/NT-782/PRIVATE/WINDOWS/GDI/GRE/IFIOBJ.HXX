@@ -608,62 +608,62 @@ public:
         return(pifi->fwdMacLineGap);
     }
 
-    IFIOBJ::fwdSubscriptXSize()
+    FWORD IFIOBJ::fwdSubscriptXSize()
     {
         return(pifi->fwdSubscriptXSize);
     }
 
-    IFIOBJ::fwdSubscriptYSize()
+    FWORD IFIOBJ::fwdSubscriptYSize()
     {
         return(pifi->fwdSubscriptYSize);
     }
 
-    IFIOBJ::fwdSubscriptXOffset()
+    FWORD IFIOBJ::fwdSubscriptXOffset()
     {
         return(pifi->fwdSubscriptXOffset);
     }
 
-    IFIOBJ::fwdSubscriptYOffset()
+    FWORD IFIOBJ::fwdSubscriptYOffset()
     {
         return(pifi->fwdSubscriptYOffset);
     }
 
-    IFIOBJ::fwdSuperscriptXSize()
+    FWORD IFIOBJ::fwdSuperscriptXSize()
     {
         return(pifi->fwdSuperscriptXSize);
     }
 
-    IFIOBJ::fwdSuperscriptYSize()
+    FWORD IFIOBJ::fwdSuperscriptYSize()
     {
         return(pifi->fwdSuperscriptYSize);
     }
 
-    IFIOBJ::fwdSuperscriptXOffset()
+    FWORD IFIOBJ::fwdSuperscriptXOffset()
     {
         return(pifi->fwdSuperscriptXOffset);
     }
 
-    IFIOBJ::fwdSuperscriptYOffset()
+    FWORD IFIOBJ::fwdSuperscriptYOffset()
     {
         return(pifi->fwdSuperscriptYOffset);
     }
 
-    IFIOBJ::fwdUnderscoreSize()
+    FWORD IFIOBJ::fwdUnderscoreSize()
     {
         return(pifi->fwdUnderscoreSize);
     }
 
-    IFIOBJ::fwdUnderscorePosition()
+    FWORD IFIOBJ::fwdUnderscorePosition()
     {
         return(pifi->fwdUnderscorePosition);
     }
 
-    IFIOBJ::fwdStrikeoutSize()
+    FWORD IFIOBJ::fwdStrikeoutSize()
     {
         return(pifi->fwdStrikeoutSize);
     }
 
-    IFIOBJ::fwdStrikeoutPosition()
+    FWORD IFIOBJ::fwdStrikeoutPosition()
     {
         return(pifi->fwdStrikeoutPosition);
     }

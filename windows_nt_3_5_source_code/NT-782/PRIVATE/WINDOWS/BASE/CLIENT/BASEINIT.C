@@ -96,7 +96,7 @@ HackORamaIconFunc(
     HANDLE hModule,
     LPSTR lpName,
     LPSTR lpType,
-    LONG lParam
+    LONG_PTR lParam
     )
 {
     PLONG GotIt;
@@ -137,7 +137,7 @@ IconHackORama()
         ghInstance,
         RT_GROUP_ICON,
         (FARPROC)HackORamaIconFunc,
-        (LONG)&id
+        (LONG_PTR)&id
         );
 
     if (!id) {
@@ -218,6 +218,7 @@ Return Value:
 
         Status = BaseDllInitializeMemoryManager();
         if (!NT_SUCCESS( Status )) {
+            DbgPrint("KERNEL32: BaseDllInitializeMemoryManager failed 0x%08X\n", (ULONG)Status);
             return( FALSE );
             }
 
@@ -237,6 +238,7 @@ Return Value:
         // call the console initialization routine
         //
         if ( !ConDllInitialize(DllHandle,Reason,Context) ) {
+            DbgPrint("KERNEL32: ConDllInitialize failed\n");
             return FALSE;
             }
 
@@ -252,6 +254,7 @@ Return Value:
                                            &ServerProcess
                                          );
         if (!NT_SUCCESS( Status )) {
+            DbgPrint("KERNEL32: CsrClientConnectToServer failed 0x%08X\n", (ULONG)Status);
             return FALSE;
             }
 
@@ -330,7 +333,7 @@ Return Value:
         *p = UNICODE_NULL;
 
         BaseDefaultPath.Buffer = BaseDefaultPathBuffer;
-        BaseDefaultPath.Length = (USHORT)((ULONG)p - (ULONG)BaseDefaultPathBuffer);
+        BaseDefaultPath.Length = (USHORT)((ULONG_PTR)p - (ULONG_PTR)BaseDefaultPathBuffer);
         BaseDefaultPath.MaximumLength = sizeof( BaseDefaultPathBuffer );
 
         BaseDefaultPathAppend.Buffer = p;

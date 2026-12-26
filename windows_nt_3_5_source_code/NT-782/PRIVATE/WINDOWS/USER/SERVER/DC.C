@@ -827,7 +827,7 @@ FalseExit:
                  * this flag set, so we need to clear the flag when
                  * the DC is released.
                  */
-                (ULONG)pdce->hdc &= ~GRE_OWNDC;
+                pdce->hdc = (HDC)((ULONG_PTR)pdce->hdc & ~(ULONG_PTR)GRE_OWNDC);
             }
 
             GreUnlockDisplay(ghdev);
@@ -927,10 +927,10 @@ HDC CreateCacheDC(
     GreMarkUndeletableDC(hdc);
 
     if (pwndOrg != NULL && TestCF(pwndOrg, CFCLASSDC))
-        (ULONG)hdc |= GRE_OWNDC;
+        hdc = (HDC)((ULONG_PTR)hdc | (ULONG_PTR)GRE_OWNDC);
 
     if (flags & DCX_OWNDC) {
-        (ULONG)hdc |= GRE_OWNDC;
+        hdc = (HDC)((ULONG_PTR)hdc | (ULONG_PTR)GRE_OWNDC);
 
         /*
          * Set the ownership of owndcs immediately: that way console can set

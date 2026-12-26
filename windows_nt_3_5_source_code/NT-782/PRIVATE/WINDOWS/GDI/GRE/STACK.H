@@ -38,8 +38,8 @@ extern VOID vCheckStackAndMsg(PVOID pvMsg, ULONG cj);
 #else
 
 #define STACKPROBECHECKMSG                                        \
-    if (((((ULONG)(NtCurrentTeb()->CsrQlpcStack) ^ (ULONG)pmsg) + \
-        (sizeof(*pmsg) - 1)) & ~(CSWINDOWSIZE - 1)) != 0) {       \
+    if (((((ULONG_PTR)(NtCurrentTeb()->CsrQlpcStack) ^ (ULONG_PTR)pmsg) + \
+        (sizeof(*pmsg) - 1)) & ~((ULONG_PTR)CSWINDOWSIZE - 1)) != 0) { \
         pmsg = *((volatile PVOID * const)0);                      \
     }
 
@@ -65,7 +65,7 @@ extern VOID vCheckStackAndMsg(PVOID pvMsg, ULONG cj);
 
 #define BINRANGE(p,c)   ((p == NULL) ||     \
                          ((c < (CSWINDOWSIZE - 1)) && \
-                          (((((ULONG)(p) | ((ULONG)(p) + (c * sizeof(*p)) - 1)) & ~(CSWINDOWSIZE - 1)) == (ULONG)((ULONG)pmsg & ~(CSWINDOWSIZE - 1))))))
+                          (((((ULONG_PTR)(p) | ((ULONG_PTR)(p) + ((ULONG_PTR)(c) * sizeof(*p)) - 1)) & ~((ULONG_PTR)CSWINDOWSIZE - 1)) == ((ULONG_PTR)pmsg & ~((ULONG_PTR)CSWINDOWSIZE - 1))))))
 
 
 // CHECKVAR checks to see that all of array p is within the memory window.
@@ -80,4 +80,4 @@ extern VOID vCheckStackAndMsg(PVOID pvMsg, ULONG cj);
 // given a pointer "in" the shared memory window, compute the maximum size
 // the structure can be in bytes.
 
-#define CJMAXSIZE(p) ((p == NULL) ? 0 : (CSWINDOWSIZE - ((ULONG)p & (CSWINDOWSIZE-1))))
+#define CJMAXSIZE(p) ((p == NULL) ? 0 : (ULONG)(CSWINDOWSIZE - ((ULONG_PTR)(p) & (CSWINDOWSIZE-1))))

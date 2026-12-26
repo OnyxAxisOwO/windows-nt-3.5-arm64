@@ -33,8 +33,8 @@ typedef PVOID PPATHOBJ;
 //
 // handles for font file and font context objects
 //
-typedef ULONG HFF;
-typedef ULONG HFC;
+typedef ULONG_PTR HFF;
+typedef ULONG_PTR HFC;
 #define HFF_INVALID ((HFF) 0)
 #define HFC_INVALID ((HFC) 0)
 
@@ -75,41 +75,41 @@ typedef LONG
 // Pointers to the functions of the ifi interface, this information is
 // necessary for the dispatch table used by FDEV in the engine
 //
-typedef ULONG
+typedef ULONG_PTR
 (*PFN_FdLoadFontFile)(PWSTR, PWSTR, ULONG);
 
-typedef ULONG
+typedef ULONG_PTR
 (*PFN_FdLoadFontResData)(SIZE_T, PVOID, PWSTR, ULONG);
 
 typedef BOOL
-(*PFN_FdUnloadFontFile)(ULONG);
+(*PFN_FdUnloadFontFile)(ULONG_PTR);
 
 typedef LONG
 (*PFN_FdQueryCaps)(ULONG, ULONG *);
 
 typedef LONG
-(*PFN_FdQueryFontFile)(ULONG, ULONG, ULONG, ULONG *);
+(*PFN_FdQueryFontFile)(ULONG_PTR, ULONG, ULONG, ULONG *);
 
 typedef PIFIMETRICS
-(*PFN_FdQueryFont)(DHPDEV, ULONG, ULONG, ULONG *);
+(*PFN_FdQueryFont)(DHPDEV, ULONG_PTR, ULONG, ULONG_PTR *);
 
 typedef PVOID
-(*PFN_FdQueryFontTree)(DHPDEV, ULONG, ULONG, ULONG, ULONG *);
+(*PFN_FdQueryFontTree)(DHPDEV, ULONG_PTR, ULONG, ULONG, ULONG_PTR *);
 
 typedef LONG
 (*PFN_FdQueryFontData)(DHPDEV, FONTOBJ *, ULONG, ULONG, PVOID, PVOID);
 
 typedef VOID
-(*PFN_FdFree)(PVOID, ULONG);
+(*PFN_FdFree)(PVOID, ULONG_PTR);
 
 typedef VOID
 (*PFN_FdDestroyFont)(FONTOBJ *);
 
 typedef LONG
-(*PFN_FdQueryTrueTypeTable)(ULONG, ULONG, ULONG, PTRDIFF, ULONG, BYTE *);
+(*PFN_FdQueryTrueTypeTable)(ULONG_PTR, ULONG, ULONG, PTRDIFF, ULONG, BYTE *);
 
 typedef LONG
 (*PFN_FdQueryTrueTypeOutline)(DHPDEV, FONTOBJ *, HGLYPH, BOOL, GLYPHDATA *, ULONG, TTPOLYGONHEADER *);
 
 typedef PVOID
-(*PFN_FdGetTrueTypeFile)(ULONG, ULONG *);
+(*PFN_FdGetTrueTypeFile)(ULONG_PTR, ULONG *);

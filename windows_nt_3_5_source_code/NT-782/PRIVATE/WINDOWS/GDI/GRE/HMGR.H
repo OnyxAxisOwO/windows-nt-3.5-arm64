@@ -66,6 +66,9 @@ typedef struct _ENTRY
     OBJTYPE objt;               // Object type.
     USHORT  usUnique;           // Uniqueness count.
     USHORT  fsHmgr;             // Flags
+#ifdef _ARM64_
+    ULONG   ulPadArm64[3];      // Pad ENTRY to 32 bytes (page-aligned 256*32 = 8192)
+#endif
 } ENTRY, *PENTRY;
 
 typedef union _PENTOBJ

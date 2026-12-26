@@ -334,7 +334,7 @@ Return Value:
             // pointers. PARSEERROR (1) and EOF (-1) are taken out of the
             // address space. This is bogus and should be fixed.
             //
-            if ((pnodeCmdTree = Parser(READSTRING, (int)pszCmdLine, DCount)) == (struct node *) PARSERROR)
+            if ((pnodeCmdTree = Parser(READSTRING, (LONG_PTR)pszCmdLine, DCount)) == (struct node *) PARSERROR)
                 exit(MAINERROR) ;
 
             if (pnodeCmdTree == (struct node *) EOF)

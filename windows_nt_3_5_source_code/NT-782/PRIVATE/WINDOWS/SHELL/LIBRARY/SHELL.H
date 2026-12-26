@@ -6,6 +6,9 @@
 
 #include <shellapi.h>   // make sure we don't conflict
 #include "winuserp.h"
+#ifndef LPSZ
+#define LPSZ LPSTR
+#endif
 #include "wowshlp.h"
 
 // THIS INFORMATION IS INTERNAL

@@ -197,8 +197,9 @@ ULONG    iHatch)
         // Try to grab the cached ENGBRUSH
         //
         if ((pengbrush =
-                (PENGBRUSH) InterlockedExchange((LPLONG)&gpCachedEngbrush,
-                                              (LONG)NULL))
+                (PENGBRUSH) __atomic_exchange_n(&gpCachedEngbrush,
+                                                (PRBRUSH)NULL,
+                                                __ATOMIC_SEQ_CST))
                 != NULL)
         {
 

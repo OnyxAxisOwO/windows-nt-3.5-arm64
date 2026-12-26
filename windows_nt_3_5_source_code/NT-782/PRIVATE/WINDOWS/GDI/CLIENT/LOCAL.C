@@ -60,7 +60,7 @@ ULONG   gdi_dbgflags;               // Debug flags - FIREWALL.H.
 ULONG   gcdc = 0;
 #endif
 
-#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_)
+#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_) || defined(_ARM64_)
 #define EFLOAT_0        ((FLOAT) 0)
 #define EFLOAT_1Over16  ((FLOAT) 1/16)
 #else

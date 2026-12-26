@@ -101,7 +101,7 @@ HTSURFACEINFO   *pHTSurfInfo)
 
     HTSURFACEINFO   HTSurfInfo;
 
-    HTSurfInfo.hSurface               = (ULONG)pSurfObj;
+    HTSurfInfo.hSurface               = (ULONG_PTR)pSurfObj;
     HTSurfInfo.SurfaceFormat          = (BYTE)pSurfObj->iBitmapFormat;
     HTSurfInfo.ScanLineAlignBytes     = BMF_ALIGN_DWORD;
     HTSurfInfo.Width                  = pSurfObj->sizlBitmap.cx;
@@ -207,7 +207,7 @@ LONG            iFormatHT)
 {
     HTSURFACEINFO   HTSurfInfo;
 
-    HTSurfInfo.hSurface               = (ULONG)pSurfObj;
+    HTSurfInfo.hSurface               = (ULONG_PTR)pSurfObj;
     HTSurfInfo.SurfaceFormat          = (BYTE)iFormatHT;
     HTSurfInfo.ScanLineAlignBytes     = BMF_ALIGN_DWORD;
     HTSurfInfo.Width                  = pSurfObj->sizlBitmap.cx;

@@ -124,8 +124,8 @@ ULONG DrvSetPointerShape
 
     if (ppdev->pPointerAttributes == (PVIDEO_POINTER_ATTRIBUTES) NULL)
     {
-        // Mini-port has no hardware Pointer support.
-        return(SPS_ERROR);
+        // Mini-port has no hardware Pointer support; decline so GRE uses software cursor.
+        return(SPS_DECLINE);
     }
 
     // See if we are being asked to hide the pointer
@@ -394,7 +394,7 @@ BOOL bInitPointer(PPDEV ppdev, DEVINFO *pdevinfo)
 
     if (!DeviceIoControl(ppdev->hDriver,
             IOCTL_VIDEO_QUERY_POINTER_CAPABILITIES, &ppdev->ulMode,
-            sizeof(PVIDEO_MODE), &ppdev->PointerCapabilities,
+            sizeof(VIDEO_MODE), &ppdev->PointerCapabilities,
             sizeof(ppdev->PointerCapabilities), &returnedDataLength, NULL))
     {
          return(FALSE);

@@ -179,10 +179,10 @@ typedef struct _COUNTFONTSTATE
 
 BOOL
 bCallbackCountFontsA(
-    HANDLE  hLib    ,
-    LPSTR   pszType ,
-    LPSTR   pszName ,
-    LONG    lpcfs
+    HANDLE   hLib    ,
+    LPSTR    pszType ,
+    LPSTR    pszName ,
+    LONG_PTR lpcfs
     )
 {
     HANDLE          hResData;
@@ -237,10 +237,10 @@ typedef struct _LOADFONTSTATE
 
 BOOL
 bCallbackLoadFontsA(
-    HANDLE  hLib    ,
-    LPCSTR  pszType ,
-    LPSTR   pszName ,
-    LONG    lplfs
+    HANDLE   hLib    ,
+    LPCSTR   pszType ,
+    LPSTR    pszName ,
+    LONG_PTR lplfs
     )
 {
     HANDLE         hResData;
@@ -324,7 +324,7 @@ bCountFontsInNtFon(
             hLib                                    ,
             (LPCSTR) RT_FONT                        , // enum all fnt files
             (ENUMRESNAMEPROC) bCallbackCountFontsA  , // !!! why ANSI ?
-            (LONG) pcfs
+            (LONG_PTR) pcfs
             )
         );
 }
@@ -337,7 +337,7 @@ bCountFontsInNtFon(
 * Wrote it.
 \**************************************************************************/
 
-HFF
+BOOL
 bLoadDll32(
     HANDLE hLib,
     HFF    *phff
@@ -401,7 +401,7 @@ bLoadDll32(
              hLib,
              (LPCSTR) RT_FONT,
              (ENUMRESNAMEPROC) bCallbackLoadFontsA,
-             (LONG) &lfs
+             (LONG_PTR) &lfs
              )
         )
     {

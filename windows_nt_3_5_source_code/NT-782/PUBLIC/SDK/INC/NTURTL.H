@@ -68,7 +68,11 @@ typedef struct _RTL_CRITICAL_SECTION {
 //
 
 typedef struct _RTL_RESOURCE_DEBUG {
+#ifdef _ARM64_
+    ULONG Reserved[ 9 ];    // Make it the same length (88 bytes) as RTL_CRITICAL_SECTION_DEBUG on 64-bit
+#else
     ULONG Reserved[ 5 ];    // Make it the same length as RTL_CRITICAL_SECTION_DEBUG
+#endif
 
     ULONG ContentionCount;
     ULONG Depth;

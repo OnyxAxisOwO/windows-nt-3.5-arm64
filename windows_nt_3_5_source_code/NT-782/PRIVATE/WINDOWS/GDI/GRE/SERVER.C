@@ -264,9 +264,9 @@ LONG __SetDIBitsToDevice(
 
     if (bLarge)
     {
-        PULONG pul = (PULONG) ((PBYTE)pmsg + pmsg->lOffsetBits);
+        PULONG_PTR pul = (PULONG_PTR) ((PBYTE)pmsg + pmsg->lOffsetBits);
 
-        cjMaxBits = pul[1];
+        cjMaxBits = (UINT)pul[1];
         pjBits = pvGetClientData((PVOID)pul[0],cjMaxBits);
 
         if (pjBits == NULL)
@@ -329,17 +329,17 @@ LONG __GetDIBits(
 
     if( pmsg->iUsage & F_DIBLARGE )
     {
-        PULONG pul = (PULONG) ((PBYTE) pmsg + pmsg->lOffsetBits);
+        PULONG_PTR pul = (PULONG_PTR) ((PBYTE) pmsg + pmsg->lOffsetBits);
 
         pjCli = (PBYTE) pul[0];
-        cjMaxBits = pul[1];
+        cjMaxBits = (UINT) pul[1];
 
         pjBits = (PBYTE) PVALLOCNOZ(cjMaxBits);
 
         if( pjBits == NULL )
             return(0);
 
-        cjMaxInfo = CJMAXSIZE(pbmi) - ( sizeof(LONG) * 2 );
+        cjMaxInfo = CJMAXSIZE(pbmi) - ( sizeof(ULONG_PTR) * 2 );
 
     }
     else
@@ -468,7 +468,7 @@ LONG __CreateDIBSection(
     return((LONG)GreCreateDIBitmapInternal((HDC)pmsg->h,
                                            (LPBITMAPINFOHEADER)NULL,
                                            CBM_CREATEDIB,
-                                           (LPBYTE)pmsg->l1,
+                                           (LPBYTE)(ULONG_PTR)(ULONG)pmsg->l1,
                                            (LPBITMAPINFO)pbmiInit,
                                            pmsg->l2,
                                            pmsg->l4,
@@ -1473,6 +1473,8 @@ HBRUSH __CreateBrush
 * Wrote it.
 \**************************************************************************/
 
+extern HPEN APIENTRY GreExtCreatePenEx(ULONG, ULONG, ULONG, ULONG, LONG_PTR, ULONG, PULONG, ULONG, BOOL, HBRUSH);
+
 HPEN __ExtCreatePen
 (
     MSG_EXTCREATEPEN *pmsg
@@ -1482,7 +1484,7 @@ HPEN __ExtCreatePen
     ULONG  ulBrushStyle;
     PULONG pstyle;
 
-    LONG  lHatch;
+    LONG_PTR lHatch;
     ULONG cjDIB;
 
     STACKPROBECHECKMSG;
@@ -1501,24 +1503,25 @@ HPEN __ExtCreatePen
 
     if (ulBrushStyle == BS_DIBPATTERNPT)
     {
-        lHatch = (LONG) (pstyle + cstyle);
+        lHatch = (LONG_PTR) (pstyle + cstyle);
         cjDIB = CJMAXSIZE((PVOID) lHatch);
     }
     else
     {
-        lHatch = pmsg->elpen.elpHatch;
+        lHatch = (LONG_PTR) pmsg->elpen.elpHatch;
+        cjDIB = 0;
     }
 
-    return(GreExtCreatePen(pmsg->elpen.elpPenStyle,
-                           pmsg->elpen.elpWidth,
-                           ulBrushStyle,
-                           pmsg->elpen.elpColor,
-                           lHatch,
-                           cstyle,
-                           pstyle,
-                           cjDIB,
-                           FALSE,
-                           0));
+    return(GreExtCreatePenEx(pmsg->elpen.elpPenStyle,
+                             pmsg->elpen.elpWidth,
+                             ulBrushStyle,
+                             pmsg->elpen.elpColor,
+                             lHatch,
+                             cstyle,
+                             pstyle,
+                             cjDIB,
+                             FALSE,
+                             0));
 }
 
 /******************************Public*Routine******************************\
@@ -3042,7 +3045,7 @@ BOOL __GetTextExtentExW
 
     if (bLarge)              // Nt section
     {
-        PULONG pul = (PULONG)PVVARIABLE(TRUE);
+        PULONG_PTR pul = (PULONG_PTR)PVVARIABLE(TRUE);
 
     // allocate the partial widths buffer
 
@@ -3165,7 +3168,7 @@ BOOL __GetCharABCWidthsW
 
     if (bLarge)           // Nt section
     {
-        PULONG pul = (PULONG)PVVARIABLE(TRUE);
+        PULONG_PTR pul = (PULONG_PTR)PVVARIABLE(TRUE);
 
     // setup input data
 
@@ -4122,10 +4125,14 @@ BOOL __ExtTextOutW
 
             LPINT lpint;
 
-            if ((lpint = (LPINT) pmsg->offDx) != NULL)
+            if (pmsg->offDx != 0)
             {
-                lpint = (LPINT)((PBYTE)pmsg + ((ULONG) lpint));
+                lpint = (LPINT)((PBYTE)pmsg + pmsg->offDx);
                 CHECKVAR(lpint,c,FALSE);
+            }
+            else
+            {
+                lpint = NULL;
             }
 
             return
@@ -4588,10 +4595,10 @@ BOOL __GetCharWidthW(
     {
     // connect to section
 
-        PULONG pul = (PULONG)PVVARIABLE(TRUE);
+        PULONG_PTR pul = (PULONG_PTR)PVVARIABLE(TRUE);
 
         pvCli  = (PVOID)pul[0];
-        cjData = pul[1];
+        cjData = (ULONG)pul[1];
 
         pjBase = (PBYTE)PVALLOCNOZ(cjData);
 
@@ -5640,7 +5647,7 @@ BOOL __ResetDC
 
     STACKPROBECHECKMSG;
 
-    CHECKVAR((BYTE *) pdmw,cjDev,FALSE);
+    CHECKVAR(pdmw,cjDev,FALSE);
 
     return(GreResetDC((HDC) pmsg->h, pdmw));
 }

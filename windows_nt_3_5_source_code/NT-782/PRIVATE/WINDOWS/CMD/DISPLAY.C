@@ -1070,7 +1070,7 @@ Return Value:
 
     FormatFileSize( rgfSwitchs, cbFileTotal, 14, szSize );
     return( WriteMsgString(pscr, MSG_FILES_COUNT_FREE, TWOARGS,
-                           (ULONG)argstr1(TEXT("%5lu"), cffTotal ),
+                           argstr1(TEXT("%5lu"), cffTotal ),
                            szSize ) );
 }
 
@@ -1244,14 +1244,14 @@ Return Value:
             rc = WriteMsgString(pscr,
                                 MSG_DR_VOL_LABEL,
                                 TWOARGS,
-                                argstr1(TEXT("%s"), (ULONG)(szVolRoot)),
-                                argstr2(TEXT("%s"), (ULONG)szVolName ) ) ;
+                                argstr1(TEXT("%s"), (ULONG_PTR)(szVolRoot)),
+                                argstr2(TEXT("%s"), (ULONG_PTR)szVolName ) ) ;
 	} else {
 
             rc = WriteMsgString(pscr,
                                 MSG_HAS_NO_LABEL,
                                 ONEARG,
-                                argstr1(TEXT("%s"), (ULONG)(szVolRoot)) ) ;
+                                argstr1(TEXT("%s"), (ULONG_PTR)(szVolRoot)) ) ;
 
         }
 

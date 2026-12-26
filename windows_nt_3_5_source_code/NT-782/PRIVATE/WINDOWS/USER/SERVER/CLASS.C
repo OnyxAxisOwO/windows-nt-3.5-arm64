@@ -1231,8 +1231,8 @@ DWORD SetClassData(
         pb = ((BYTE *)pcls) + aiClassOffset[index];
 
         if (afClassDWord[index]) {
-            dwOld = *(DWORD *)pb;
-            *(DWORD *)pb = dwData;
+            dwOld = (DWORD)(ULONG_PTR)(*(PVOID *)pb);
+            *(PVOID *)pb = (PVOID)(ULONG_PTR)dwData;
         } else {
             dwOld = (DWORD)*(WORD *)pb;
             *(WORD *)pb = (WORD)dwData;
@@ -1243,8 +1243,8 @@ DWORD SetClassData(
             pb = ((BYTE *)pcls) + aiClassOffset[index];
 
             if (afClassDWord[index]) {
-                dwOld = *(DWORD *)pb;
-                *(DWORD *)pb = dwData;
+                dwOld = (DWORD)(ULONG_PTR)(*(PVOID *)pb);
+                *(PVOID *)pb = (PVOID)(ULONG_PTR)dwData;
             } else {
                 dwOld = (DWORD)*(WORD *)pb;
                 *(WORD *)pb = (WORD)dwData;

@@ -138,6 +138,9 @@ typedef LDEV *PLDEV;
 *
 \**************************************************************************/
 
+BOOL  bInitLDEVOBJ();
+LBOOL bInitFontDrivers();
+
 class XLDEVOBJ
 {
     friend BOOL  bInitLDEVOBJ();       // Initialize the semaphore.

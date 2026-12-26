@@ -291,7 +291,7 @@ Revision History:
                          TmpI,TmpL,TmpH,vL,vD)
 
 
-typedef DWORD                   HTMUTEX;
+typedef ULONG_PTR               HTMUTEX;
 typedef HTMUTEX                 FAR *PHTMUTEX;
 
 #define HTMUTEX_WAIT_FAILED     -1

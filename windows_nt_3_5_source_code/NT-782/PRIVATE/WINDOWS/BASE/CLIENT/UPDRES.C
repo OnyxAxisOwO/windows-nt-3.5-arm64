@@ -158,7 +158,7 @@ BeginUpdateResourceW(
 	    return NULL;
 	}
 	else
-	    EnumResourceTypesW(hModule, (ENUMRESTYPEPROC)EnumTypesFunc, (LONG)pUpdate);
+	    EnumResourceTypesW(hModule, (ENUMRESTYPEPROC)EnumTypesFunc, (LONG_PTR)pUpdate);
 	FreeLibrary(hModule);
     }
 
@@ -501,7 +501,7 @@ BOOL
 EnumTypesFunc(
     HANDLE hModule,
     LPWSTR lpType,
-    LONG lParam
+    LONG_PTR lParam
     )
 {
 
@@ -517,7 +517,7 @@ EnumNamesFunc(
     HANDLE hModule,
     LPWSTR lpType,
     LPWSTR lpName,
-    LONG lParam
+    LONG_PTR lParam
     )
 {
 
@@ -533,7 +533,7 @@ EnumLangsFunc(
     LPWSTR lpType,
     LPWSTR lpName,
     WORD language,
-    LONG lParam
+    LONG_PTR lParam
     )
 {
     HANDLE	hResInfo;
@@ -846,7 +846,7 @@ AddResource(
                     return DeleteResourceFromList(pupd, pType, pName, Language, fTypeID, fNameID);
                 }
 		RtlFreeHeap(RtlProcessHeap(),0,(PVOID)pName->OffsetToDataEntry);
-                (PVOID)pName->OffsetToDataEntry = lpData;
+                pName->OffsetToDataEntry = (ULONG_PTR)lpData;
                 return NO_ERROR;
     	    }
 	    else {
@@ -872,7 +872,7 @@ AddResource(
 
                 pName->DataSize = cb;			/* REPLACE */
 		RtlFreeHeap(RtlProcessHeap(),0,(PVOID)pName->OffsetToDataEntry);
-                (PVOID)pName->OffsetToDataEntry = lpData;
+                pName->OffsetToDataEntry = (ULONG_PTR)lpData;
                 return NO_ERROR;
 	    }
 	    else {					/* add new language */
@@ -909,7 +909,7 @@ AddResource(
     pName->NumberOfLanguages = 1;
     pName->LanguageId = Language;
     pName->DataSize = cb;
-    (PVOID)pName->OffsetToDataEntry = lpData;
+    pName->OffsetToDataEntry = (ULONG_PTR)lpData;
 
     return NO_ERROR;
 }
@@ -1018,7 +1018,7 @@ InsertResourceIntoLangList(
     pNameNew->Type = Type;
     pNameNew->LanguageId = Language;
     pNameNew->DataSize = cb;
-    (PVOID)pNameNew->OffsetToDataEntry = lpData;
+    pNameNew->OffsetToDataEntry = (ULONG_PTR)lpData;
 
     if (Language < pName->LanguageId) {		/* have to add to the front */
 	pNameNew->NumberOfLanguages = pName->NumberOfLanguages + 1;
@@ -2720,9 +2720,9 @@ PatchRVAs(int	inpfh,
 	MuMoveFilePos(inpfh, offset - hdrdelta);
 	MuRead(inpfh, (PUCHAR) &Exp, sizeof(Exp));
 	Exp.Name += hdrdelta;
-	(ULONG)Exp.AddressOfFunctions += hdrdelta;
-	(ULONG)Exp.AddressOfNames += hdrdelta;
-	(ULONG)Exp.AddressOfNameOrdinals += hdrdelta;
+	Exp.AddressOfFunctions += hdrdelta;
+	Exp.AddressOfNames += hdrdelta;
+	Exp.AddressOfNameOrdinals += hdrdelta;
 	MuMoveFilePos(outfh, offset);
 	MuWrite(outfh, (PUCHAR) &Exp, sizeof(Exp));
     }

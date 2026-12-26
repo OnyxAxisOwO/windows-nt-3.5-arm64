@@ -94,7 +94,7 @@ static  const   transMatrix   IdentTransform =
 
 /*  MACROS  */
 
-#define GETSFNTFRAG(ClientInfo,lOffset,lLength) (ClientInfo)->GetSfntFragmentPtr((int32)ClientInfo->lClientID, lOffset, lLength)
+#define GETSFNTFRAG(ClientInfo,lOffset,lLength) (ClientInfo)->GetSfntFragmentPtr((LONG_PTR)ClientInfo->lClientID, lOffset, lLength)
 #define RELEASESFNTFRAG(ClientInfo,data)        (ClientInfo)->ReleaseSfntFrag((voidPtr)data)
 
 #define SFAC_BINARYITERATION \

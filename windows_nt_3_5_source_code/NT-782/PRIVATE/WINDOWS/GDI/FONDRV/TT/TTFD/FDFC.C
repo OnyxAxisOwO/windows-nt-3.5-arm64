@@ -89,7 +89,7 @@ BOOL bInitInAndOut(FONTFILE *pff)
 // initialize info needed by NewSfnt function
 
     pgin->sfntDirectory  = (int32 *)pff->fvwTTF.pvView; // pointer to the top of the view of the ttf file
-    pgin->clientID = (int32)pff->fvwTTF.pvView;         // pointer to the top of the view of the ttf file
+    pgin->clientID = (LONG_PTR)pff->fvwTTF.pvView;         // pointer to the top of the view of the ttf file
 
     pgin->GetSfntFragmentPtr = pvGetPointerCallback;
     pgin->ReleaseSfntFrag  = vReleasePointerCallback;
@@ -379,7 +379,7 @@ ttfdDestroyFont (
 VOID
 ttfdFree (
     PVOID pv,
-    ULONG id
+    ULONG_PTR id
     )
 {
     DYNAMICDATA *pdd;

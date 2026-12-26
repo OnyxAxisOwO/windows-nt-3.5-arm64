@@ -55,8 +55,8 @@ BaseSrvCreateProcess(
     // Windows server.
     //
 
-    if (dwFlags = ((DWORD)a->ProcessHandle) & 3) {
-        a->ProcessHandle = (HANDLE)((DWORD)a->ProcessHandle & ~3);
+    if (dwFlags = ((DWORD)(ULONG_PTR)a->ProcessHandle) & 3) {
+        a->ProcessHandle = (HANDLE)((ULONG_PTR)a->ProcessHandle & ~(ULONG_PTR)3);
         }
 
     Status = NtDuplicateObject(

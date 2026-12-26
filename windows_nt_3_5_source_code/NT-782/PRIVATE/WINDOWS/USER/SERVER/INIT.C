@@ -131,7 +131,9 @@ BOOL InitWinStaDevices(
      * after all the net connections have been restored.
      */
 
+    DbgPrint("USERSRV: InitWinStaDevices start\n");
     LW_LoadFonts(FALSE);
+    DbgPrint("USERSRV: LW_LoadFonts done\n");
 
 
     InitSizeBorderDimensions();
@@ -142,6 +144,7 @@ BOOL InitWinStaDevices(
      * Initialize the input system.
      */
     InitInput(pwinsta);
+    DbgPrint("USERSRV: InitInput done (fMouse=%d)\n", oemInfo.fMouse);
 
     /*
      * Initialize the SysMetrics array.
@@ -164,6 +167,7 @@ BOOL InitWinStaDevices(
     fregisterserver = TRUE;
     xxxLW_InitWndMgr();
     fregisterserver = FALSE;
+    DbgPrint("USERSRV: InitWinStaDevices complete!\n");
 
     /*
      * Select USER's bitmaps into its DCs.
@@ -1229,6 +1233,20 @@ void vEnumerateRegistryFonts(BOOL bPermanent )
 
 
         } while (pchSrch < ((LPWSTR)pchKeys + cchReal));
+    } else if (bPermanent) {
+        static LPCWSTR apszDefaultFonts[] = {
+            L"vgasys.fon",
+            L"vgafix.fon",
+            L"vgaoem.fon",
+            L"sserife.fon",
+            L"coure.fon",
+        };
+        int iDef;
+        LeaveCrit();
+        for (iDef = 0; iDef < (int)(sizeof(apszDefaultFonts) / sizeof(apszDefaultFonts[0])); iDef++) {
+            GreAddFontResourceW((LPWSTR)apszDefaultFonts[iDef], flAFRW);
+        }
+        EnterCrit();
     }
 
 
@@ -1621,6 +1639,14 @@ void ODI_ColorInit()
              * Convert the string into an RGB value and store.
              */
             colorVals[j] = CI_GetClrVal((LPWSTR)rgchValue);
+            colorIndex[j] = i;
+            j++;
+        } else if (((HBRUSH *)&sysClrObjects)[i] == NULL) {
+            /*
+             * Ensure default system color brush is always created even when
+             * a Control Panel\Colors registry value is absent.
+             */
+            colorVals[j] = ((DWORD *)&sysColors)[i];
             colorIndex[j] = i;
             j++;
         }

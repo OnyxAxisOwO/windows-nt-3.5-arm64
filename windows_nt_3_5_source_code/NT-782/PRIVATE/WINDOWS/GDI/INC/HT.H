@@ -601,7 +601,7 @@ typedef struct _COLORTRIAD {
 
 
 typedef struct _HTSURFACEINFO {
-    DWORD       hSurface;
+    ULONG_PTR   hSurface;
     WORD        Flags;
     BYTE        SurfaceFormat;
     BYTE        ScanLineAlignBytes;
@@ -820,7 +820,7 @@ typedef HTSURFACEINFO   FAR *PHTSURFACEINFO;
 #define HTCALLBACK_MODE_MAX             HTCALLBACK_SET_DEST
 
 typedef struct _HTCALLBACKPARAMS {
-    DWORD   hSurface;
+    ULONG_PTR hSurface;
     BYTE    CallBackMode;
     BYTE    SurfaceFormat;
     WORD    Flags;

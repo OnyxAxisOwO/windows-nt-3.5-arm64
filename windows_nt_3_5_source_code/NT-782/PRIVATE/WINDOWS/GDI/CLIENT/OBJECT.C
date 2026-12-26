@@ -4735,7 +4735,7 @@ BOOL WINAPI ResizePalette(HPALETTE hpal,UINT c)
 
 // Mark the palette as changed (cleared when realized again)
 
-        pLocalTable[LHE_INDEX(hpal)].pv = (PVOID)((ULONG)pLocalTable[LHE_INDEX(hpal)].pv)++;
+        pLocalTable[LHE_INDEX(hpal)].pv = (PVOID)((ULONG_PTR)pLocalTable[LHE_INDEX(hpal)].pv + 1);
 
         if (!MF_ResizePalette(hpal,c))
             return(bRet);

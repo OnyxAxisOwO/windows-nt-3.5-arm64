@@ -191,11 +191,11 @@ public:
 // Font data.
 
     FD_GLYPHSET     *pfdg;              // ptr to wc-->hg map
-    ULONG           idfdg;              // id returned by driver for FD_GLYPHSET
+    ULONG_PTR       idfdg;              // id returned by driver for FD_GLYPHSET
     PIFIMETRICS     pifi;               // pointer to ifimetrics
-    ULONG           idifi;              // id returned by driver for IFIMETRICS
+    ULONG_PTR       idifi;              // id returned by driver for IFIMETRICS
     FD_KERNINGPAIR  *pkp;               // pointer to kerning pairs (lazily loaded on demand)
-    ULONG           idkp;               // id returned by driver for FD_KERNINGPAIR
+    ULONG_PTR       idkp;               // id returned by driver for FD_KERNINGPAIR
     COUNT           ckp;                // count of kerning pairs in the FD_KERNINGPAIR arrary
     LONG            iOrientation;       // Cache IFI orientation.
 
@@ -501,9 +501,9 @@ public:
         PPFF    ppff,
         ULONG   iFont,
         FD_GLYPHSET *pfdg,
-        ULONG       idfdg,
+        ULONG_PTR   idfdg,
         PIFIMETRICS pifi,
-        ULONG       ididi,
+        ULONG_PTR   ididi,
         LBOOL       bDeviceFont,
         BOOL        bEUDC
     );
@@ -514,9 +514,9 @@ public:
         PPFF    ppff,
         ULONG   iFont,
         FD_GLYPHSET *pfdg,
-        ULONG       idfdg,
+        ULONG_PTR   idfdg,
         PIFIMETRICS pifi,
-        ULONG       ididi,
+        ULONG_PTR   ididi,
         LBOOL       bDeviceFont
     );
 

@@ -583,6 +583,46 @@ Return Value:
     }
     CmpAddToHiveFileList(HardwareHive);
 
+    /* Create and link volatile SOFTWARE and .DEFAULT hives before CmpNoMasterCreates = TRUE
+     * so SMSS/WINSRV/WINVER/PROGMAN can create and read \Registry\Machine\Software and
+     * \Registry\User\.Default (HKCU fallback) keys without disk-backed hive files. */
+    {
+        PCMHIVE SoftwareHive = NULL;
+        PCMHIVE DefaultUserHive = NULL;
+        UNICODE_STRING SoftwareHiveName;
+        UNICODE_STRING DefaultUserHiveName;
+
+        RtlInitUnicodeString(&SoftwareHiveName, L"\\Registry\\Machine\\Software");
+        if (CmpInitializeHive(&SoftwareHive,
+                              HINIT_CREATE,
+                              HIVE_VOLATILE,
+                              HFILE_TYPE_PRIMARY,
+                              NULL, NULL, NULL, NULL, NULL, NULL)) {
+            if (CmpLinkHiveToMaster(&SoftwareHiveName,
+                                    NULL,
+                                    SoftwareHive,
+                                    TRUE,
+                                    SecurityDescriptor) == STATUS_SUCCESS) {
+                CmpAddToHiveFileList(SoftwareHive);
+            }
+        }
+
+        RtlInitUnicodeString(&DefaultUserHiveName, L"\\Registry\\User\\.Default");
+        if (CmpInitializeHive(&DefaultUserHive,
+                              HINIT_CREATE,
+                              HIVE_VOLATILE,
+                              HFILE_TYPE_PRIMARY,
+                              NULL, NULL, NULL, NULL, NULL, NULL)) {
+            if (CmpLinkHiveToMaster(&DefaultUserHiveName,
+                                    NULL,
+                                    DefaultUserHive,
+                                    TRUE,
+                                    SecurityDescriptor) == STATUS_SUCCESS) {
+                CmpAddToHiveFileList(DefaultUserHive);
+            }
+        }
+    }
+
     ExFreePool(SecurityDescriptor);
 
     CmpMachineHiveList[0].CmHive = HardwareHive;

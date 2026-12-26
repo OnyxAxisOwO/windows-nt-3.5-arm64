@@ -282,14 +282,14 @@ CsrSrvThreadConnect(
     p->MessageStack->BatchCount = 0;
     p->MessageStack->BatchLimit = CSR_DEFAULT_BATCH_LIMIT;
     p->RemoteViewDelta =
-         (PCHAR)t->ServerSharedMemoryBase - (PCHAR)t->ClientSharedMemoryBase;
+         (ULONG_PTR)((PCHAR)t->ServerSharedMemoryBase - (PCHAR)t->ClientSharedMemoryBase);
 
     a->SectionHandle = t->ClientSectionHandle;
     a->EventPairHandle = t->ClientEventPairHandle;
     a->MessageStack = t->ClientSharedMemoryBase;
     a->MessageStackSize = ViewSize;
     a->RemoteViewDelta =
-         (PCHAR)t->ClientSharedMemoryBase - (PCHAR)t->ServerSharedMemoryBase;
+         (ULONG_PTR)((PCHAR)t->ClientSharedMemoryBase - (PCHAR)t->ServerSharedMemoryBase);
 
     if ( QuickThreadCreateRoutine ) {
         ULONG ThreadId;
@@ -310,7 +310,7 @@ CsrSrvThreadConnect(
     // deadlock aids
     //
 
-    t->ClientEventPairHandle = (HANDLE)( (ULONG)(t->ClientEventPairHandle) | 1);
+    t->ClientEventPairHandle = (HANDLE)( (ULONG_PTR)(t->ClientEventPairHandle) | 1);
 
     if (!NT_SUCCESS( Status )) {
         RtlFreeHeap( RtlProcessHeap(), 0, p );

@@ -107,8 +107,13 @@ int _CRTAPI1 _unlink(const char *);
 int _CRTAPI1 _write(int, const void *, unsigned int);
 
 
+#if defined(_M_ARM64) || defined(_ARM64_)
+long long _CRTAPI1 _get_osfhandle(int);
+int _CRTAPI1 _open_osfhandle(long long, int);
+#else
 long _CRTAPI1 _get_osfhandle(int);
 int _CRTAPI1 _open_osfhandle(long, int);
+#endif
 
 #if !(__STDC__ || defined(__cplusplus))
 /* Non-ANSI names for compatibility */

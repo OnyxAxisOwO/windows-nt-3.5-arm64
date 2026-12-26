@@ -350,7 +350,8 @@ BOOL xxxDlgDirListHelper(
                                 /*
                                  * Restore the filename before we return...
                                  */
-                                *((LPWSTR)lpchFile)++ = ch;
+                                *lpchFile = ch;
+                                lpchFile++;
                                 return FALSE;
                             }
                         }
@@ -789,7 +790,7 @@ INT xxxLbDir(
     if ((attrib != (DDL_EXCLUSIVE | DDL_DRIVES)) && (attrib != DDL_EXCLUSIVE)) {
         hFind = ClientFindFirstFile(lhszFileSpec, &ffd);
 
-        if (hFind != (HANDLE)-1) {
+        if (hFind != INVALID_HANDLE_VALUE && hFind != (HANDLE)(ULONG_PTR)(ULONG)-1 && hFind != NULL) {
 
             /*
              * If this is not an exclusive search, include normal files.
@@ -935,7 +936,7 @@ INT xxxLbInsertFile(
     CheckLock(plb->spwnd);
 
     hFind = FindFirstFile(lpFile, &ffd);
-    if (hFind != (HANDLE)-1) {
+    if (hFind != INVALID_HANDLE_VALUE && hFind != (HANDLE)(ULONG_PTR)(ULONG)-1 && hFind != NULL) {
         FindClose(hFind);
         LB_CreateLBLine(plb->wFileDetails, &ffd, chBuffer);
         result = xxxAddString(plb, chBuffer, MSGFLAG_SPECIAL_THUNK);

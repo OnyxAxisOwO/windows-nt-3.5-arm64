@@ -151,7 +151,7 @@ PCURSOR CreateCursorIconIndirect(
      * pcurNext field and flags?
      */
     RtlCopyMemory(&pcurNew->rt, &pcurCreate->rt,
-            max(sizeof(CURSOR), sizeof(ACON)) - sizeof(PROCOBJHEAD) - sizeof (DWORD) - sizeof(DWORD));
+            max(sizeof(CURSOR), sizeof(ACON)) - offsetof(CURSOR, rt));
     pcurNew->cy *= 2;
 
     /*

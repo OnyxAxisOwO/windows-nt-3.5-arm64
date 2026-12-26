@@ -20,7 +20,7 @@ extern int ExtCtrlc;		/* @@1 */
 unsigned PipeCnt ;		/* M007 - Active pipe count		   */
 struct pipedata *PdHead = NULL; /* M007 - 1st element of pipedata list	   */
 struct pipedata *PdTail = NULL; /* M007 - Last element of pipedata list    */
-unsigned PipePid ;		/* M007 - Communication with ECWork	   */
+HANDLE PipePid ;		/* M007 - Communication with ECWork	   */
 
 
 
@@ -327,7 +327,7 @@ struct node *n ;
 
 	Pd->lPID = PipePid ;
 	Pd->lstart = start_type ;  /* Save the start_type in pipedata struct */
-	PipePid = 0 ;
+	PipePid = NULL ;
 	start_type = NONEPGM ;	   /* Reset the start_type     D64	     */
 
 	DEBUG((OPGRP,PILVL,"PIPES:Dispatch LH side succeeded - LPID = %d.",Pd->lPID)) ;
@@ -370,7 +370,7 @@ struct node *n ;
 
 	Pd->rPID = PipePid ;
 	Pd->rstart = start_type ;  /* Save the start_type in pipedata struct */
-	PipePid = 0 ;
+	PipePid = NULL ;
 	start_type = NONEPGM ;	   /* Reset the start_type  D64 	     */
 
 	DEBUG((OPGRP,PILVL,"PIPES:Dispatch RH side succeeded - RPID = %d.",Pd->rPID)) ;
@@ -523,7 +523,7 @@ PipeWait()
 	DEBUG((OPGRP,PILVL,"PIPEWAIT: complete, Retcode = %d", i)) ;
 
 	PdTail = NULL ; 		/* Cancel linked list...	   */
-	PipeCnt = PipePid = 0 ; 	/* ...pipe count and pipe PID	   */
+	PipeCnt = 0 ; PipePid = NULL ; 	/* ...pipe count and pipe PID	   */
         LastRetCode = i;
 	return(i) ;
 }
@@ -638,7 +638,7 @@ void BreakPipes()
 	} ;
 
 	PdHead = NULL ; 		/* Cancel linked list...	   */
-	PipeCnt = PipePid = 0 ; 	/* ...pipe count and pipe PID	   */
+	PipeCnt = 0 ; PipePid = NULL ; 	/* ...pipe count and pipe PID	   */
 
 	DEBUG((OPGRP,PILVL,"BRKPIPES:Action complete, returning")) ;
 }

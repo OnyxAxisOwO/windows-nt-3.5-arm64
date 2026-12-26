@@ -95,8 +95,11 @@ extern "C" BOOL Initialize(VOID)
     // Initialize lots of random stuff including the handle manager.
     //
 
+    DbgPrint("GRE: Initialize() starting\n");
+
     if (!HmgCreate())
     {
+        DbgPrint("GRE: FAIL HmgCreate\n");
         RIP("HMGR failed to initialize\n");
         return(FALSE);
     }
@@ -113,6 +116,7 @@ extern "C" BOOL Initialize(VOID)
 
     if (!bInitLDEVOBJ())
     {
+        DbgPrint("GRE: FAIL bInitLDEVOBJ\n");
         RIP("LDEV Initialization failed\n");
         return(FALSE);
     }
@@ -123,6 +127,7 @@ extern "C" BOOL Initialize(VOID)
 
     if (!bInitPathAlloc())
     {
+        DbgPrint("GRE: FAIL bInitPathAlloc\n");
         RIP("Pathalloc Initialization failed\n");
         return(FALSE);
     }
@@ -140,6 +145,7 @@ extern "C" BOOL Initialize(VOID)
 
     if (hrgnDefault == (HRGN) 0)
     {
+        DbgPrint("GRE: FAIL hrgnDefault\n");
         RIP("hrgnDefault failed to initialize\n");
         return(FALSE);
     }
@@ -157,6 +163,7 @@ extern "C" BOOL Initialize(VOID)
 
     if (!bInitPALOBJ())
     {
+        DbgPrint("GRE: FAIL bInitPALOBJ\n");
         RIP("bInitPALOBJ failed !\n");
         return(FALSE);
     }
@@ -165,6 +172,7 @@ extern "C" BOOL Initialize(VOID)
 
     if (!bInitBMOBJ())
     {
+        DbgPrint("GRE: FAIL bInitBMOBJ\n");
         RIP("bInitBMOBJ failed !\n");
         return(FALSE);
     }
@@ -175,6 +183,7 @@ extern "C" BOOL Initialize(VOID)
 
     if (!bInitFontDrivers())
     {
+        DbgPrint("GRE: FAIL bInitFontDrivers\n");
         RIP("Could not start any font drivers\n");
         return(FALSE);
     }
@@ -185,6 +194,7 @@ extern "C" BOOL Initialize(VOID)
 
     if (!bInitPublicPFT())
     {
+        DbgPrint("GRE: FAIL bInitPublicPFT\n");
         RIP("Could not start the global public PFT\n");
         return(FALSE);
     }
@@ -195,12 +205,14 @@ extern "C" BOOL Initialize(VOID)
 
     if (!bInitStockFonts())
     {
+        DbgPrint("GRE: FAIL bInitStockFonts\n");
         RIP("Stock font initialization failed\n");
         return(FALSE);
     }
 
     if (!bInitFontCache())
     {
+        DbgPrint("GRE: FAIL bInitFontCache\n");
         RIP("Font cache parameter intialization failed\n");
         return(FALSE);
     }
@@ -217,6 +229,7 @@ extern "C" BOOL Initialize(VOID)
 
     if (!bInitBRUSHOBJ())
     {
+        DbgPrint("GRE: FAIL bInitBRUSHOBJ\n");
         RIP("Could not init the brushes\n");
         return(FALSE);
     }
@@ -233,5 +246,6 @@ extern "C" BOOL Initialize(VOID)
     vInitializeEUDC();
 #endif
 
+    DbgPrint("GRE: Initialize() OK!\n");
     return(TRUE);
 }

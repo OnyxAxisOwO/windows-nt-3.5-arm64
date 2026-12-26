@@ -188,7 +188,7 @@ UINT WINAPI SetPaletteEntries
     if (pLocalTable[LHE_INDEX(hpal)].metalink != 0)
     {
 // Mark the palette as changed (for 16-bit metafile tracking)
-        pLocalTable[LHE_INDEX(hpal)].pv = (PVOID)((ULONG)pLocalTable[LHE_INDEX(hpal)].pv)++;
+        pLocalTable[LHE_INDEX(hpal)].pv = (PVOID)((ULONG_PTR)pLocalTable[LHE_INDEX(hpal)].pv + 1);
 
         if (!MF_SetPaletteEntries(hpal, iStart, cEntries, pPalEntries))
             return(0);

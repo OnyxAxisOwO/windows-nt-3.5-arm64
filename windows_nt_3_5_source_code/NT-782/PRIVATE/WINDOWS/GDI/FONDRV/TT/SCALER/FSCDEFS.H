@@ -226,7 +226,7 @@ typedef int32 ErrorCode;
 typedef void (*voidFunc) ();
 typedef void * voidPtr;
 typedef void (FS_CALLBACK_PROTO *ReleaseSFNTFunc) (voidPtr);
-typedef void * (FS_CALLBACK_PROTO *GetSFNTFunc) (int32, int32, int32);
+typedef void * (FS_CALLBACK_PROTO *GetSFNTFunc) (LONG_PTR, int32, int32);
 
 #define RAST_ASSERT(expression, message)
 

@@ -3154,6 +3154,7 @@ VkKeyScan%(
 
 ;begin_winver_400
 WINUSERAPI
+SHORT
 WINAPI VkKeyScanEx%(
     TCHAR%  ch,
     DWORD   dwhkl);

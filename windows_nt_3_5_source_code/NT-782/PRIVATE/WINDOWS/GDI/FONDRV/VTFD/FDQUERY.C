@@ -57,7 +57,7 @@ vFill_GlyphData (
     UINT iIndex
     );
 
-#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_)
+#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_) || defined(_ARM64_)
 #define lCvt(ef, l) ((LONG) (ef * l))
 #else
 LONG lCvt(EFLOAT ef,LONG l);
@@ -85,7 +85,7 @@ PIFIMETRICS vtfdQueryFont (
     DHPDEV dhpdev,
     HFF    hff,
     ULONG  iFace,
-    ULONG  *pid
+    ULONG_PTR *pid
     )
 {
     PFONTFILE pff;
@@ -191,7 +191,7 @@ vtfdQueryFontTree (
     HFF     hff,
     ULONG   iFace,
     ULONG   iMode,
-    ULONG   *pid
+    ULONG_PTR *pid
     )
 {
     PFONTFILE pff;

@@ -1,0 +1,36 @@
+/* Auto-generated from NTIOLOGC.MC */
+#ifndef _NTIOLOGC_
+#define _NTIOLOGC_
+
+#define IO_ERR_RETRY_SUCCEEDED                           ((ULONG)0x00040001L)
+#define IO_ERR_INSUFFICIENT_RESOURCES                    ((ULONG)0xC0040002L)
+#define IO_ERR_CONFIGURATION_ERROR                       ((ULONG)0xC0040003L)
+#define IO_ERR_DRIVER_ERROR                              ((ULONG)0xC0040004L)
+#define IO_ERR_PARITY                                    ((ULONG)0xC0040005L)
+#define IO_ERR_SEEK_ERROR                                ((ULONG)0xC0040006L)
+#define IO_ERR_BAD_BLOCK                                 ((ULONG)0xC0040007L)
+#define IO_ERR_OVERRUN_ERROR                             ((ULONG)0xC0040008L)
+#define IO_ERR_TIMEOUT                                   ((ULONG)0xC0040009L)
+#define IO_ERR_SEQUENCE                                  ((ULONG)0xC004000AL)
+#define IO_ERR_CONTROLLER_ERROR                          ((ULONG)0xC004000BL)
+#define IO_ERR_INTERNAL_ERROR                            ((ULONG)0xC004000CL)
+#define IO_ERR_INCORRECT_IRQL                            ((ULONG)0xC004000DL)
+#define IO_ERR_INVALID_IOBASE                            ((ULONG)0xC004000EL)
+#define IO_ERR_NOT_READY                                 ((ULONG)0xC004000FL)
+#define IO_ERR_INVALID_REQUEST                           ((ULONG)0xC0040010L)
+#define IO_ERR_VERSION                                   ((ULONG)0xC0040011L)
+#define IO_ERR_LAYERED_FAILURE                           ((ULONG)0xC0040012L)
+#define IO_ERR_RESET                                     ((ULONG)0xC0040013L)
+#define IO_ERR_PROTOCOL                                  ((ULONG)0xC0040014L)
+#define IO_ERR_MEMORY_CONFLICT_DETECTED                  ((ULONG)0xC0040015L)
+#define IO_ERR_PORT_CONFLICT_DETECTED                    ((ULONG)0xC0040016L)
+#define IO_ERR_DMA_CONFLICT_DETECTED                     ((ULONG)0xC0040017L)
+#define IO_ERR_IRQ_CONFLICT_DETECTED                     ((ULONG)0xC0040018L)
+#define IO_ERR_BAD_FIRMWARE                              ((ULONG)0xC0040019L)
+#define IO_WRN_BAD_FIRMWARE                              ((ULONG)0x8004001AL)
+#define IO_ERR_DMA_RESOURCE_CONFLICT                     ((ULONG)0xC004001BL)
+#define IO_ERR_INTERRUPT_RESOURCE_CONFLICT               ((ULONG)0xC004001CL)
+#define IO_ERR_MEMORY_RESOURCE_CONFLICT                  ((ULONG)0xC004001DL)
+#define IO_ERR_PORT_RESOURCE_CONFLICT                    ((ULONG)0xC004001EL)
+
+#endif /* _NTIOLOGC_ */

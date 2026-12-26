@@ -1091,7 +1091,7 @@ void xxxCallJournalRecordHook(
         pqmsg->msg.pt.y = emsg.paramH;
 
     } else if ((pqmsg->msg.message >= WM_KEYFIRST) && (pqmsg->msg.message <= WM_KEYLAST)) {
-        (BYTE)pqmsg->msg.wParam = (BYTE)emsg.paramL;
+        pqmsg->msg.wParam = (pqmsg->msg.wParam & ~(WPARAM)0xFF) | (BYTE)emsg.paramL;
         ((PBYTE)&pqmsg->msg.lParam)[2] = HIBYTE(LOWORD(emsg.paramL));
     }
 }

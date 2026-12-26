@@ -3050,7 +3050,7 @@ int xxxLBSetCurSel(
 int LBSetItemData(
     PLBIV plb,
     int index,
-    LONG data)
+    ULONG_PTR data)
 {
     LPSTR lpItemText;
 

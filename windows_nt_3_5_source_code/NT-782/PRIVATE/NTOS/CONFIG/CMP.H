@@ -448,7 +448,14 @@ typedef struct _CM_KEY_NODE {
             HCELL_INDEX Security;
             HCELL_INDEX Class;
         } s1;
+#if defined(_ARM64_)
+        struct {
+            ULONG       KeyHive;
+            HCELL_INDEX KeyCell;
+        } ChildHiveReference;
+#else
         CM_KEY_REFERENCE    ChildHiveReference;
+#endif
     } u1;
     ULONG       MaxNameLen;
     ULONG       MaxClassLen;

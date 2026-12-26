@@ -148,25 +148,25 @@ void xxxLBShowHideScrollBars(
 * 16-Apr-1992 beng      The NODATA listbox case
 \***************************************************************************/
 
-LONG LBGetItemData(
+ULONG_PTR LBGetItemData(
     PLBIV plb,
     INT sItem)
 {
-    LONG buffer;
+    ULONG_PTR buffer;
     LPBYTE lpItem;
 
     if (sItem < 0 || sItem >= plb->cMac) {
         SetLastErrorEx(ERROR_INVALID_INDEX, SLE_MINORERROR);
-        return LB_ERR;
+        return (ULONG_PTR)(LONG_PTR)LB_ERR;
     }
 
     // No-data listboxes always return 0L
     //
     if (plb->fNoData) {
-        return 0L;
+        return 0;
     }
 
-    lpItem = (LPBYTE)((LONG)LocalLock(plb->rgpch) +
+    lpItem = (LPBYTE)((ULONG_PTR)LocalLock(plb->rgpch) +
             (sItem * (plb->fHasStrings ? sizeof(LBItem) : sizeof(LBODItem))));
     buffer = (plb->fHasStrings ? ((lpLBItem)lpItem)->itemData : ((lpLBODItem)lpItem)->itemData);
     LocalUnlock(plb->rgpch);
@@ -207,19 +207,19 @@ ICHLB LBGetText(
     if (!plb->fHasStrings && plb->OwnerDraw) {
 
         /*
-         * Owner draw without strings so we must copy the app supplied DWORD
-         * value.
+         * Owner draw without strings so we must copy the app supplied pointer/itemData
+         * value (8 bytes on ARM64).
          */
-        cchText = sizeof(DWORD)/sizeof(WCHAR);
+        cchText = sizeof(ULONG_PTR)/sizeof(WCHAR);
 
         if (fLengthOnly) {
 
             /*
              * Put the "ANSI text length" at lParam
              */
-            *pcbTextANSI = sizeof(DWORD);
+            *pcbTextANSI = sizeof(ULONG_PTR);
         } else {
-            PLONG p = (PLONG)lpbuffer;
+            UNALIGNED ULONG_PTR *p = (UNALIGNED ULONG_PTR *)lpbuffer;
             *p = LBGetItemData(plb, index);
         }
     } else {
@@ -440,7 +440,7 @@ INT xxxInsertString(
              * Ownerdraw so just save the DWORD value
              */
             lpLBODItem p = (lpLBODItem)lpT;
-            p->itemData = (DWORD)lpsz;
+            p->itemData = (ULONG_PTR)lpsz;
         }
     } else {
         lpLBItem p = ((lpLBItem)lpT);

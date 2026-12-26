@@ -2797,6 +2797,7 @@ VOID WIDENER::vAddEndCap()
     switch(iEndCap)
     {
     case ENDCAP_SQUARE:
+    {
         EVECTORFX vecRight;
         EVECTORFX vecLeft;
 
@@ -2809,16 +2810,20 @@ VOID WIDENER::vAddEndCap()
         vAddRight(vecRight);
         vAddRight(vecLeft);
         break;
+    }
 
     case ENDCAP_BUTT:
+    {
 	EVECTORFX vecInP;
         
         vecInP = vecInPerp();
         vAddRight(vecInP, FALSE);
         vAddRight(vecInP, TRUE);
         break;
+    }
 
     case ENDCAP_ROUND:
+    {
         EVECTORFX vec;
 
         if (bAllRound())
@@ -2830,6 +2835,7 @@ VOID WIDENER::vAddEndCap()
         wpen.vAddRoundEndCap(*this, *pldIn, FALSE, bAllRound());
         vAddRight(vec, TRUE);
         break;
+    }
 
     default:
         RIP("Unknown cap type");
@@ -2851,6 +2857,7 @@ VOID WIDENER::vAddStartCap()
     switch(iEndCap)
     {
     case ENDCAP_SQUARE:
+    {
         EVECTORFX vecRight = vecOutSquare();
         EVECTORFX vecLeft;
 
@@ -2865,16 +2872,20 @@ VOID WIDENER::vAddStartCap()
         vAddRight(vecLeft);
         vAddRight(vecRight);
         break;
+    }
 
     case ENDCAP_BUTT:
+    {
         EVECTORFX vecOutP;
  
         vecOutP = vecOutPerp();
         vAddRight(vecOutP, TRUE);
         vAddRight(vecOutP, FALSE);
         break;
+    }
 
     case ENDCAP_ROUND:
+    {
         EVECTORFX vec;
 
         if (bAllRound())
@@ -2886,6 +2897,7 @@ VOID WIDENER::vAddStartCap()
         wpen.vAddRoundEndCap(*this, *pldOut, TRUE, bAllRound());
         vAddRight(vec, FALSE);
         break;
+    }
 
     default:
         RIP("Unknown cap type");

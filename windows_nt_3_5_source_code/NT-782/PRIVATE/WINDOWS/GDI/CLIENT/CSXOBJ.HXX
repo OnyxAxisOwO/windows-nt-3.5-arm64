@@ -13,7 +13,7 @@
 
 #if defined(_MIPS_)
 #include "..\math\mips\efloat.hxx"
-#elif defined(_ALPHA_)
+#elif defined(_ALPHA_) || defined(_ARM64_)
 #include "..\math\alpha\efloat.hxx"
 #elif defined(_PPC_)
 #include "..\math\ppc\efloat.hxx"

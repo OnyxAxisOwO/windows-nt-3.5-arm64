@@ -1573,7 +1573,7 @@ int META WINAPI SetMapMode(HDC hdc,int iMode)
 
         // If it's cached earlier, use it.
 
-#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_)
+#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_) || defined(_ARM64_)
             if (pldc->efM11_TWIPS == (FLOAT)0)
 #else
             if (pldc->efM11_TWIPS.lMant == 0)

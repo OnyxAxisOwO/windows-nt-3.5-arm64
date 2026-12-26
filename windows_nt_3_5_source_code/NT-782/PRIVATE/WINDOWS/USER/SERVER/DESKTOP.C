@@ -996,6 +996,7 @@ HANDLE CreateDesktopHeap(
             (POBJECT_ATTRIBUTES)NULL, &SectionSize, PAGE_EXECUTE_READWRITE,
             SEC_BASED | SEC_RESERVE, (HANDLE)NULL);
     if (!NT_SUCCESS( Status )) {
+        DbgPrint("USERSRV: CreateDesktopHeap NtCreateSection(size=0x%lx) FAILED 0x%08lx\n", ulHeapSize, Status);
         SetLastErrorEx(RtlNtStatusToDosError(Status), SLE_ERROR);
         return NULL;
     }
@@ -1006,6 +1007,7 @@ HANDLE CreateDesktopHeap(
             ppvHeapBase, 0, 0, NULL, &ulViewSize, ViewUnmap,
             MEM_TOP_DOWN, PAGE_EXECUTE_READWRITE);
     if (!NT_SUCCESS( Status )) {
+        DbgPrint("USERSRV: CreateDesktopHeap NtMapViewOfSection FAILED 0x%08lx\n", Status);
         SetLastErrorEx(RtlNtStatusToDosError(Status), SLE_ERROR);
         NtClose(hsection);
         return NULL;
@@ -1018,6 +1020,7 @@ HANDLE CreateDesktopHeap(
     if (RtlCreateHeap(
             HEAP_NO_SERIALIZE | HEAP_ZERO_MEMORY | HEAP_CLASS_6,
             *ppvHeapBase, ulHeapSize, 4 * 1024, 0, 0) == NULL) {
+        DbgPrint("USERSRV: CreateDesktopHeap RtlCreateHeap(base=%p size=0x%lx) FAILED\n", *ppvHeapBase, ulHeapSize);
         SetLastErrorEx(RtlNtStatusToDosError(STATUS_NO_MEMORY), SLE_ERROR);
         NtUnmapViewOfSection(NtCurrentProcess(), *ppvHeapBase);
         *ppvHeapBase = NULL;
@@ -1496,10 +1499,14 @@ PDESKTOP xxxCreateDesktop(
     /*
      * Set the owner to NULL to specify system ownership.
      */
-    phe = HMPheFromObject(pdesk->spmenuSys);
-    phe->pOwner = NULL;
-    phe = HMPheFromObject(pdesk->spmenuDialogSys);
-    phe->pOwner = NULL;
+    if (pdesk->spmenuSys != NULL) {
+        phe = HMPheFromObject(pdesk->spmenuSys);
+        phe->pOwner = NULL;
+    }
+    if (pdesk->spmenuDialogSys != NULL) {
+        phe = HMPheFromObject(pdesk->spmenuDialogSys);
+        phe->pOwner = NULL;
+    }
 
     /*
      * Assign ownership of the windows to the desktop thread.
@@ -2401,6 +2408,16 @@ BOOL xxxResolveDesktop(
                 fInteractive = NT_SUCCESS(_UserTestTokenForInteractive(hToken,
                         NULL));
 
+#ifdef _ARM64_
+                /*
+                 * On single-user standalone ARM64 NT 3.5, connect defaulted
+                 * interactive/console processes (e.g. CMD.EXE / CONSRV) to
+                 * WinSta0 rather than creating a hidden Service-0x0-0$ station.
+                 */
+                if (!fInteractive && gspwinstaList != NULL) {
+                    fInteractive = TRUE;
+                }
+#endif
                 if (fInteractive) {
                     pszWinSta = L"WinSta0";
                 } else {

@@ -392,7 +392,7 @@ Return Value:
         //
         *FileOffset = Offset.LowPart + LengthToRead;
         DataLength -= LengthToRead;
-        (PUCHAR)DataBuffer += LengthToRead;
+        DataBuffer = (PVOID)((PUCHAR)DataBuffer + LengthToRead);
 
         if (NT_SUCCESS(status)) {
             ASSERT(IoStatus.Status == status);
@@ -535,7 +535,7 @@ Return Value:
         //
         *FileOffset = Offset.LowPart + LengthToWrite;
         DataLength -= LengthToWrite;
-        (PUCHAR)DataBuffer += LengthToWrite;
+        DataBuffer = (PVOID)((PUCHAR)DataBuffer + LengthToWrite);
 
         if (NT_SUCCESS(status)) {
             ASSERT(IoStatus.Status == status);

@@ -139,7 +139,7 @@ typedef struct {
 	int32                   *sfntDirectory; /* (sfnt_OffsetTable    *) always needs to be set, when we have the sfnt */
 	GetSFNTFunc             GetSfntFragmentPtr; /* (clientID, offset, length) */
 	ReleaseSFNTFunc         ReleaseSfntFrag;
-	int32                   clientID; /* client private id/stamp (eg. handle for the sfnt) */
+	LONG_PTR                clientID; /* client private id/stamp (eg. handle for the sfnt) */
 
 	union {
 		struct {
@@ -189,7 +189,7 @@ typedef struct {
 	int32                   *sfntDirectory; /* (sfnt_OffsetTable    *) always needs to be set, when we have the sfnt */
 	GetSFNTFunc             GetSfntFragmentPtr; /* (clientID, offset, length) */
 	ReleaseSFNTFunc         ReleaseSfntFrag;
-	int32                   clientID; /* client private id/stamp (eg. handle for the sfnt) */
+	LONG_PTR                clientID; /* client private id/stamp (eg. handle for the sfnt) */
 
 	union {
 		struct {

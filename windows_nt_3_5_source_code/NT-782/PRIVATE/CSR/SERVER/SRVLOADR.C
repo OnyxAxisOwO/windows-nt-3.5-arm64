@@ -203,6 +203,12 @@ CsrLoadServerDll(
         except ( CsrUnhandledExceptionFilter( GetExceptionInformation() ) ){
             Status = GetExceptionCode();
             }
+        if (!NT_SUCCESS( Status )) {
+            DbgPrint("CSRSRV: %s:%s failed 0x%08X\n",
+                     ModuleName,
+                     InitRoutineString ? InitRoutineString : "ServerDllInitialization",
+                     (ULONG)Status);
+            }
         if (NT_SUCCESS( Status )) {
             CsrTotalPerProcessDataLength += QUAD_ALIGN(LoadedServerDll->PerProcessDataLength);
             CsrTotalPerThreadDataLength += QUAD_ALIGN(LoadedServerDll->PerThreadDataLength);
@@ -351,7 +357,7 @@ CsrSrvCreateSharedSection(
         return( Status );
         }
     CsrSrvSharedSectionHeap = (PVOID)
-        ((ULONG)CsrSrvSharedSectionBase + HandleTableSize );
+        ((ULONG_PTR)CsrSrvSharedSectionBase + HandleTableSize );
 
     if (RtlCreateHeap( HEAP_ZERO_MEMORY | HEAP_CLASS_7,
                        CsrSrvSharedSectionHeap,

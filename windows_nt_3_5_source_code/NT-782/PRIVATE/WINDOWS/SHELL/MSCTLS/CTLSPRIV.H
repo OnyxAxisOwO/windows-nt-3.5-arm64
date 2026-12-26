@@ -43,10 +43,10 @@ void FAR PASCAL NewSize(HWND hWnd, int nClientHeight, LONG style,
 /* System MenuHelp
  */
 #define MH_SYSMENU      (0x8000 - MINSYSCOMMAND)
-#define IDS_SYSMENU     (MH_SYSMENU-16)
-#define IDS_HEADER      (MH_SYSMENU-15)
-#define IDS_HEADERADJ   (MH_SYSMENU-14)
-#define IDS_TOOLBARADJ  (MH_SYSMENU-13)
+#define IDS_SYSMENU     ((MH_SYSMENU-16) & 0xFFFF)
+#define IDS_HEADER      ((MH_SYSMENU-15) & 0xFFFF)
+#define IDS_HEADERADJ   ((MH_SYSMENU-14) & 0xFFFF)
+#define IDS_TOOLBARADJ  ((MH_SYSMENU-13) & 0xFFFF)
 
 /* Cursor ID's
  */

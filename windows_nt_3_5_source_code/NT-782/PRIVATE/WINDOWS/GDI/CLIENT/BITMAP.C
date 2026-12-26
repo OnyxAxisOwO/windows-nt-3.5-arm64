@@ -482,7 +482,7 @@ UINT	     iUsage)		// DIB_PAL_COLORS || DIB_RGB_COLORS
                 // go setup the message
 
                     BEGINMSG_MINMAXN(MSG_SETDIBITS,SETDIBITSTODEVICE,
-                                     cjHeader, cjTotal + cjHeader);
+                                     cjHeader + 2 * sizeof(ULONG_PTR), cjTotal + cjHeader);
 
                         pmsg->msg.Length  = 0;
                         pmsg->hdc         = (HDC) plhe->hgre;
@@ -527,10 +527,10 @@ UINT	     iUsage)		// DIB_PAL_COLORS || DIB_RGB_COLORS
 
                         if (pmsg->iUsage & F_DIBLARGE)
                         {
-                            PULONG pul = (PULONG)pvar;
+                            PULONG_PTR pul = (PULONG_PTR)pvar;
 
-                            pul[0] = (ULONG)pBits;
-                            pul[1] = cj;
+                            pul[0] = (ULONG_PTR)pBits;
+                            pul[1] = (ULONG_PTR)cj;
                         }
                         else
                         {
@@ -561,7 +561,7 @@ UINT	     iUsage)		// DIB_PAL_COLORS || DIB_RGB_COLORS
 
 // go setup the message
 
-    BEGINMSG_MINMAX(MSG_SETDIBITS,SETDIBITSTODEVICE, cjHeader,
+    BEGINMSG_MINMAX(MSG_SETDIBITS,SETDIBITSTODEVICE, cjHeader + 2 * sizeof(ULONG_PTR),
                         cjTotal + cjHeader);
 
     // setup the arguments
@@ -619,10 +619,10 @@ UINT	     iUsage)		// DIB_PAL_COLORS || DIB_RGB_COLORS
 
                 if (pmsg->iUsage & F_DIBLARGE)
                 {
-                    PULONG pul = (PULONG)pvar;
+                    PULONG_PTR pul = (PULONG_PTR)pvar;
 
-                    pul[0] = (ULONG)pBits;
-                    pul[1] = cj;
+                    pul[0] = (ULONG_PTR)pBits;
+                    pul[1] = (ULONG_PTR)cj;
                 }
                 else
                 {
@@ -652,12 +652,12 @@ UINT	     iUsage)		// DIB_PAL_COLORS || DIB_RGB_COLORS
 
 		COPYMEMIN(pBits,cjTotal);
 	    }
-	    else
+            else
 	    {
-                PULONG pul = (PULONG)pvar;
+                PULONG_PTR pul = (PULONG_PTR)pvar;
 
-                pul[0] = (ULONG)pBits;
-                pul[1] = cjTotal;
+                pul[0] = (ULONG_PTR)pBits;
+                pul[1] = (ULONG_PTR)cjTotal;
 
 	    // Mark the call as large
 
@@ -931,9 +931,9 @@ HBITMAP	     hbmRemote	// Non-zero if hbm is not given.
 
         if ((cjTotal > cLeft) || FORCELARGE)
         {
-            PULONG pul = (PULONG) pvar;
-            pul[0] = (ULONG) pBits;
-            pul[1] = cjTotal;
+            PULONG_PTR pul = (PULONG_PTR) pvar;
+            pul[0] = (ULONG_PTR) pBits;
+            pul[1] = (ULONG_PTR) cjTotal;
             pmsg->iUsage |= F_DIBLARGE;
             CALLSERVER_NOPOP();
         }

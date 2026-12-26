@@ -542,6 +542,18 @@ HPEN GreCreatePen(int iPenStyle, int ulWidth, COLORREF clrr, HBRUSH hbr)
 * Wrote it.
 \**************************************************************************/
 
+extern "C" HPEN APIENTRY GreExtCreatePenEx(
+ULONG    flPenStyle,
+ULONG    ulWidth,
+ULONG    iBrushStyle,
+ULONG    ulColor,
+LONG_PTR lHatch,
+ULONG    cstyle,
+PULONG   pulStyle,
+ULONG    cjDIB,
+BOOL     bOldStylePen,
+HBRUSH   hbrush);
+
 HPEN GreExtCreatePen(
 ULONG  flPenStyle,
 ULONG  ulWidth,
@@ -553,6 +565,23 @@ PULONG pulStyle,
 ULONG  cjDIB,
 BOOL   bOldStylePen,
 HBRUSH hbrush)
+{
+    return(GreExtCreatePenEx(flPenStyle, ulWidth, iBrushStyle, ulColor,
+                             (LONG_PTR)lHatch, cstyle, pulStyle, cjDIB,
+                             bOldStylePen, hbrush));
+}
+
+extern "C" HPEN APIENTRY GreExtCreatePenEx(
+ULONG    flPenStyle,
+ULONG    ulWidth,
+ULONG    iBrushStyle,
+ULONG    ulColor,
+LONG_PTR lHatch,
+ULONG    cstyle,
+PULONG   pulStyle,
+ULONG    cjDIB,
+BOOL     bOldStylePen,
+HBRUSH   hbrush)
 {
     BOOL bInvalidParm = FALSE;
     BOOL bDefaultStyle = FALSE;
@@ -809,7 +838,7 @@ HBRUSH hbrush)
         break;
 
     case BS_PATTERN:
-        hbr = GreCreatePatternBrushInternal((HBITMAP) lHatch, TRUE,FALSE);
+        hbr = GreCreatePatternBrushInternal((HBITMAP)(ULONG_PTR)lHatch, TRUE,FALSE);
         break;
 
     case BS_DIBPATTERNPT:

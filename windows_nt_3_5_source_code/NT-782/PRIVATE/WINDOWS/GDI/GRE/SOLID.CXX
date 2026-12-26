@@ -516,7 +516,7 @@ ULONG  cShift)
             if (culFill != 0)
             {
 
-#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_)
+#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_) || defined(_ARM64_)
 
                 ULONG Color[2];
                 FETCHFRAME XorFrame;
@@ -535,7 +535,7 @@ ULONG  cShift)
             for (yRow = 0; yRow != cy; yRow++)
             {
                     vFetchAndMerge(&XorFrame);
-                    XorFrame.pvTrg = (PVOID)((ULONG)XorFrame.pvTrg + lDeltaDst);
+                    XorFrame.pvTrg = (PVOID)((PBYTE)XorFrame.pvTrg + lDeltaDst);
             }
 #else
 
@@ -671,7 +671,7 @@ VOID vSolidFillRow1(
     LONG   yTop,
     PBYTE  pjBits,
     ULONG  iColor,
-    ULONG  lDelta,
+    LONG   lDelta,
     ULONG  cShift)
 {
     pjBits += yTop * lDelta;
@@ -745,7 +745,7 @@ VOID vSolidFillRow24(
     LONG   yTop,
     PBYTE  pjBits,
     ULONG  iColor,
-    ULONG  lDelta,
+    LONG   lDelta,
     ULONG  cShift)
 {
     BYTE  jRed, jGreen, jBlue;
@@ -789,7 +789,7 @@ VOID vSolidXorRow1(
     LONG   yTop,
     PBYTE  pjBits,
     ULONG  iColor,
-    ULONG  lDelta,
+    LONG   lDelta,
     ULONG  cShift)
 {
     pjBits += yTop * lDelta;
@@ -848,7 +848,7 @@ VOID vSolidXorRow1(
         if (culFill != 0)
         {
 
-#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_)
+#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_) || defined(_ARM64_)
 
             ULONG Color[2];
             FETCHFRAME XorFrame;
@@ -903,7 +903,7 @@ VOID vSolidXorRow24(
     LONG   yTop,
     PBYTE  pjBits,
     ULONG  iColor,
-    ULONG  lDelta,
+    LONG   lDelta,
     ULONG  cShift)
 {
     BYTE  jRed, jGreen, jBlue;

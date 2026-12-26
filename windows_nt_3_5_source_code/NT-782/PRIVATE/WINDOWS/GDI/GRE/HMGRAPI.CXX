@@ -228,7 +228,7 @@ HmgInitializeLookAsideEntry (
     )
 
 {
-    ULONG Free;
+    ULONG_PTR Free;
     ULONG Index;
 
     //
@@ -236,17 +236,17 @@ HmgInitializeLookAsideEntry (
     //
 
     Size = (Size + sizeof(LARGE_INTEGER) - 1) & ~(sizeof(LARGE_INTEGER) - 1);
-    Entry->Base = (ULONG)HeapAlloc(pGdiHeap, 0, Size * Number);
-    if (Entry->Base != (ULONG)NULL) {
+    Entry->Base = (ULONG_PTR)HeapAlloc(pGdiHeap, 0, Size * Number);
+    if (Entry->Base != 0) {
         Free = Entry->Base;
         Entry->Free = Free;
         Entry->Size = Size;
         for (Index = 0; Index < (Number - 1); Index += 1) {
-            *(PULONG)Free = Free + Size;
+            *(PULONG_PTR)Free = Free + Size;
             Free += Size;
         }
 
-        *(PULONG)Free = 0;
+        *(PULONG_PTR)Free = 0;
         Entry->Limit = Free;
     }
 
@@ -541,7 +541,7 @@ PVOID AllocateObject(ULONG cBytes, ULONG ulType, BOOL bZero)
 
         if ((pvReturn = (PVOID)HmgLookAsideList[ulType].Free) != NULL)
         {
-            HmgLookAsideList[ulType].Free = *(PULONG)pvReturn;
+            HmgLookAsideList[ulType].Free = *(PULONG_PTR)pvReturn;
 
             if (bZero)
             {
@@ -699,13 +699,13 @@ VOID FreeObject(PVOID pvFree, ULONG ulType)
 
 #endif
 
-    if (((ULONG)pvFree >= HmgLookAsideList[ulType].Base) &&
-        ((ULONG)pvFree <= HmgLookAsideList[ulType].Limit))
+    if (((ULONG_PTR)pvFree >= HmgLookAsideList[ulType].Base) &&
+        ((ULONG_PTR)pvFree <= HmgLookAsideList[ulType].Limit))
     {
         AcquireFastMutex(&gfmMemory);
 
-        *(PULONG)pvFree = HmgLookAsideList[ulType].Free;
-        HmgLookAsideList[ulType].Free = (ULONG)pvFree;
+        *(PULONG_PTR)pvFree = HmgLookAsideList[ulType].Free;
+        HmgLookAsideList[ulType].Free = (ULONG_PTR)pvFree;
         pvFree = NULL;
 
 #if GDI_PERF
@@ -851,7 +851,7 @@ BOOL HmgSetOwner(HOBJ hobj, PID pid, OBJTYPE objt)
     }
 
     ReleaseHmgrFastMutex();
-    return((BOOL) pentTmp);
+    return(pentTmp != NULL);
 }
 
 /*****************************Exported*Routine*****************************\
@@ -1434,7 +1434,7 @@ BOOL FASTCALL HmgMarkDeletable(HOBJ hobj, OBJTYPE objt)
     }
 
     ReleaseHmgrFastMutex();
-    return((BOOL) pentObj.pobj);
+    return(pentObj.pobj != NULL);
 }
 
 /******************************Public*Routine******************************\
@@ -1478,7 +1478,7 @@ BOOL FASTCALL HmgMarkUndeletable(HOBJ hobj, OBJTYPE objt)
     }
 
     ReleaseHmgrFastMutex();
-    return((BOOL) pentObj.pobj);
+    return(pentObj.pobj != NULL);
 }
 
 /******************************Public*Routine******************************\
@@ -1521,7 +1521,7 @@ BOOL FASTCALL HmgSetLock(HOBJ hobj, ULONG cLock)
     }
 
     ReleaseHmgrFastMutex();
-    return((BOOL) pentTmp);
+    return(pentTmp != NULL);
 }
 
 /******************************Public*Routine******************************\

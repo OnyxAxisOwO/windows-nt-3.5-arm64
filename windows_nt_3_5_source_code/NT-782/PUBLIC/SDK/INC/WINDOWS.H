@@ -79,20 +79,24 @@ Abstract:
 
 #endif /* RC_INVOKED */
 
-#if !defined(_PPC_) && !defined(_ALPHA_) && !defined(_MIPS_) && !defined(_X86_) && defined(_M_IX86)
+#if !defined(_PPC_) && !defined(_ALPHA_) && !defined(_MIPS_) && !defined(_X86_) && !defined(_ARM64_) && defined(_M_IX86)
 #define _X86_
 #endif
 
-#if !defined(_PPC_) && !defined(_ALPHA_) && !defined(_X86_) && !defined(_MIPS_) && defined(_M_MRX000)
+#if !defined(_PPC_) && !defined(_ALPHA_) && !defined(_X86_) && !defined(_MIPS_) && !defined(_ARM64_) && defined(_M_MRX000)
 #define _MIPS_
 #endif
 
-#if !defined(_PPC_) && !defined(_ALPHA_) && !defined(_X86_) && !defined(_MIPS_) && defined(_M_ALPHA)
+#if !defined(_PPC_) && !defined(_ALPHA_) && !defined(_X86_) && !defined(_MIPS_) && !defined(_ARM64_) && defined(_M_ALPHA)
 #define _ALPHA_
 #endif
 
-#if !defined(_PPC_) && !defined(_ALPHA_) && !defined(_X86_) && !defined(_MIPS_) && defined(_M_PPC)
+#if !defined(_PPC_) && !defined(_ALPHA_) && !defined(_X86_) && !defined(_MIPS_) && !defined(_ARM64_) && defined(_M_PPC)
 #define _PPC_
+#endif
+
+#if !defined(_PPC_) && !defined(_ALPHA_) && !defined(_X86_) && !defined(_MIPS_) && !defined(_ARM64_) && defined(_M_ARM64)
+#define _ARM64_
 #endif
 
 #ifndef RC_INVOKED

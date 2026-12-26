@@ -1591,6 +1591,48 @@ typedef struct _ALPHA_LOADER_BLOCK {
 
 } ALPHA_LOADER_BLOCK, *PALPHA_LOADER_BLOCK;
 
+typedef struct _ARM64_LOADER_BLOCK {
+
+#if defined(_ARM64_)
+
+    ULONG DpcStack;
+    ULONG PanicStack;
+    ULONG PcrPage;
+    ULONG PdrPage;
+    ULONGLONG PhysicalRamBase;
+    ULONGLONG PhysicalRamSize;
+    ULONGLONG FramebufferPhysBase;
+    ULONG FramebufferVirtBase;
+    ULONG FramebufferSize;
+    ULONG FramebufferWidth;
+    ULONG FramebufferHeight;
+    ULONG FramebufferPitch;
+    ULONG FramebufferPixelFormat;
+    ULONGLONG UartPhysBase;
+    ULONG UartVirtBase;
+    ULONGLONG RtcPhysBase;
+    ULONG RtcVirtBase;
+    ULONGLONG GicDistPhysBase;
+    ULONG GicDistVirtBase;
+    ULONGLONG GicCpuPhysBase;
+    ULONG GicCpuVirtBase;
+    ULONGLONG GicRedistPhysBase;
+    ULONG GicRedistVirtBase;
+    ULONG GicVersion;
+    ULONG BootVolumeCount;
+    PVOID BootVolumeTable;
+    ULONG PageTableRootPhysLow;
+    ULONG PageTableRootPhysHigh;
+    ULONGLONG PageTableVirtBase;
+
+#else
+
+    ULONG PlaceHolder;
+
+#endif
+
+} ARM64_LOADER_BLOCK, *PARM64_LOADER_BLOCK;
+
 struct _SETUP_LOADER_BLOCK;
 
 typedef struct _LOADER_PARAMETER_BLOCK {
@@ -1620,6 +1662,7 @@ typedef struct _LOADER_PARAMETER_BLOCK {
         MIPS_LOADER_BLOCK Mips;
         ALPHA_LOADER_BLOCK Alpha;
         PPC_LOADER_BLOCK Ppc;
+        ARM64_LOADER_BLOCK Arm64;
     } u;
 
 } LOADER_PARAMETER_BLOCK, *PLOADER_PARAMETER_BLOCK;

@@ -82,8 +82,9 @@ PVOID BRUSHOBJ_pvAllocRbrush(BRUSHOBJ *pbo, ULONG cj)
         // Try to grab the cached DBRUSH
         //
         if ((pdbrush =
-                (PDBRUSH) InterlockedExchange((LPLONG)&gpCachedDbrush,
-                                              (LONG)NULL))
+                (PDBRUSH) __atomic_exchange_n(&gpCachedDbrush,
+                                              (PRBRUSH)NULL,
+                                              __ATOMIC_SEQ_CST))
                 != NULL)
         {
 
@@ -209,7 +210,7 @@ VOID vTryToCacheRealization(EBRUSHOBJ *pebo, PRBRUSH prbrush, PBRUSH pbrush,
             pbrush->crBack(pebo->crCurrentBack());
             pbrush->ulPalTime(pebo->ulDCPalTime());
             pbrush->ulSurfTime(pebo->ulSurfPalTime());
-            pbrush->ulRealization((ULONG)prbrush);
+            pbrush->ulRealization((ULONG_PTR)prbrush);
 
         // This must be set last, because once it's set, other selections of
         // this logical brush will attempt to use the cached brush. The use of

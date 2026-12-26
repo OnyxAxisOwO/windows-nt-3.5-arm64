@@ -359,7 +359,7 @@ ExecPgm(
 	   return(FAILURE) ;
 	  }
         hChildProcess = ChildProcessInfo.hProcess;
-        VdmProcess = (ULONG)(hChildProcess) & 1;
+        VdmProcess = (ULONG)((ULONG_PTR)(hChildProcess) & 1);
         CloseHandle(ChildProcessInfo.hThread);
         i = SUCCESS;
         start_type = EXECPGM;
@@ -379,7 +379,7 @@ ExecPgm(
 #endif
 
         if (ai == AI_SYNC) {             /* Async exec...   */
-	        LastRetCode = WaitProc((unsigned)hChildProcess);
+	        LastRetCode = WaitProc(hChildProcess);
 	        i = LastRetCode ;
             if (VdmProcess) {
                 RestoreCurrentDirectories();
@@ -392,12 +392,12 @@ ExecPgm(
  *  code before going back.
  */
 	if (ai == AI_DSCD) {			/* DETach only	   */
-        	PutStdErr(MSG_PID_IS, ONEARG, argstr1(TEXT("%u"), (unsigned long)hChildProcess));
+        	PutStdErr(MSG_PID_IS, ONEARG, argstr1(TEXT("%u"), (ULONG_PTR)hChildProcess));
                 CloseHandle(ChildProcessInfo.hProcess);
                 hChildProcess = NULL ;
 	} else if (ai == AI_KEEP) {             /* Async exec...   */
 		if (wf == CW_W_YES) {		/* ...normal type  */
-			LastRetCode = WaitProc((unsigned)hChildProcess);
+			LastRetCode = WaitProc(hChildProcess);
 			i = LastRetCode ;
                         hChildProcess = NULL ;
 		} else {			/* Async exec...   */

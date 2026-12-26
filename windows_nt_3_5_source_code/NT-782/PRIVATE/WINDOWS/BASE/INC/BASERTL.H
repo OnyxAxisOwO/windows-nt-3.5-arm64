@@ -98,7 +98,25 @@ typedef struct _BASE_HANDLE_TABLE_ENTRY {
 // test the 0x4 bit to see if it is a handle.
 //
 
-#define BASE_HANDLE_MARK_BIT (ULONG)0x00000004
+#define BASE_HANDLE_MARK_BIT ((ULONG_PTR)0x00000004)
+#if defined(_ARM64_)
+#define BASE_HANDLE_MAKE(Entry) \
+    ((HANDLE)((ULONG_PTR)&(Entry)->u.Object | BASE_HANDLE_MARK_BIT))
+#define BASE_HANDLE_TO_ENTRY(hMem) \
+    ((PBASE_HANDLE_TABLE_ENTRY)CONTAINING_RECORD( \
+        (PVOID)((ULONG_PTR)(hMem) & ~BASE_HANDLE_MARK_BIT), \
+        BASE_HANDLE_TABLE_ENTRY, u.Object))
+#define BASE_IS_MARKED_HANDLE(hMem) \
+    (((ULONG_PTR)(hMem) & BASE_HANDLE_MARK_BIT) != 0)
+#else
+#define BASE_HANDLE_MAKE(Entry) \
+    ((HANDLE)&(Entry)->u.Object)
+#define BASE_HANDLE_TO_ENTRY(hMem) \
+    ((PBASE_HANDLE_TABLE_ENTRY)CONTAINING_RECORD( \
+        (hMem), BASE_HANDLE_TABLE_ENTRY, u.Object))
+#define BASE_IS_MARKED_HANDLE(hMem) \
+    (((ULONG)(hMem) & BASE_HANDLE_MARK_BIT) != 0)
+#endif
 #define BASE_HEAP_FLAG_MOVEABLE  HEAP_SETTABLE_USER_FLAG1
 #define BASE_HEAP_FLAG_DDESHARE  HEAP_SETTABLE_USER_FLAG2
 

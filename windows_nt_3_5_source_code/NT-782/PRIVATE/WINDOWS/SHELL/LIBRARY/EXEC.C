@@ -48,7 +48,7 @@ LPWSTR GetPrograms()
       return(NULL);
    } else {
 
-      GetProfileString(szSection,szPrograms,WSTR_BLANK,lpPrograms,CBFILENAME);
+      GetProfileString(szSection,szPrograms,L"com exe bat pif cmd",lpPrograms,CBFILENAME);
 
       for (lpS = lpT = lpPrograms; *lpT; lpT++) {
          if (*lpT == WCHAR_SPACE) {

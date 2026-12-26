@@ -375,7 +375,7 @@ bVerifyTTF (
 
 voidPtr   FS_CALLBACK_PROTO
 pvGetPointerCallback(
-    long clientID,
+    LONG_PTR clientID,
     long dp,
     long cjData
     )
@@ -443,7 +443,7 @@ PBYTE pjTable(ULONG ulTag, FILEVIEW *pfvw, ULONG *pcjTable)
     (
         pdire = &pofft->table[0];
         pdire < pdireEnd;
-        ((PBYTE)pdire) += SIZE_DIR_ENTRY
+        pdire = (sfnt_DirectoryEntry *)((PBYTE)pdire + SIZE_DIR_ENTRY)
     )
     {
 
@@ -563,7 +563,7 @@ bGetTablePointers (
     (
         pdire = &pofft->table[0];
         pdire < pdireEnd;
-        ((PBYTE)pdire) += SIZE_DIR_ENTRY
+        pdire = (sfnt_DirectoryEntry *)((PBYTE)pdire + SIZE_DIR_ENTRY)
     )
     {
         ULONG ulOffset = (ULONG)SWAPL(pdire->offset);
@@ -1840,7 +1840,7 @@ bLoadTTF (
 // initialize info needed by NewSfnt function
 
     gin.sfntDirectory  = (int32 *)pff->fvwTTF.pvView; // pointer to the top of the view of the ttf file
-    gin.clientID = (int32)pff->fvwTTF.pvView;         // pointer to the top of the view of the ttf file
+    gin.clientID = (LONG_PTR)pff->fvwTTF.pvView;         // pointer to the top of the view of the ttf file
 
     gin.GetSfntFragmentPtr = pvGetPointerCallback;
     gin.ReleaseSfntFrag  = vReleasePointerCallback;

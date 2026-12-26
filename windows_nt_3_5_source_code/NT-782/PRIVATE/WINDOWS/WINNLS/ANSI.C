@@ -223,7 +223,7 @@ int WINAPI CompareStringA(
              *  we only need to use one of the strings to compute the
              *  difference for both of them.
              */
-            ctr = pString1 - lpString1;
+            ctr = (LPCSTR)pString1 - lpString1;
             cchCount1 -= ctr;
             cchCount2 -= ctr;
         }

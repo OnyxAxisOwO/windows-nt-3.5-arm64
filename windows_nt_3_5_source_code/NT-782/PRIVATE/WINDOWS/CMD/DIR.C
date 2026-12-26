@@ -425,7 +425,7 @@ Return Value:
         default:
 
             PutStdErr(MSG_PARAMETER_FORMAT_NOT_CORRECT, ONEARG,
-                      argstr1(Fmt14,(unsigned long)((int)(&(pszTok[irgch])))));
+                      argstr1(Fmt14,(ULONG_PTR)(&(pszTok[irgch]))));
             return( FAILURE );
 
         } // switch
@@ -550,7 +550,7 @@ Return Value:
         case MINUS:
             if (fOff) {
                 PutStdErr(MSG_PARAMETER_FORMAT_NOT_CORRECT, ONEARG,
-                          argstr1(Fmt14,(unsigned long)((int)(&(pszTok[irgch])))));
+                          argstr1(Fmt14,(ULONG_PTR)(&(pszTok[irgch]))));
                 return( FAILURE );
             }
 
@@ -560,7 +560,7 @@ Return Value:
         default:
 
             PutStdErr(MSG_PARAMETER_FORMAT_NOT_CORRECT, ONEARG,
-                      argstr1(Fmt14,(unsigned long)((int)(&(pszTok[irgch])))));
+                      argstr1(Fmt14,(ULONG_PTR)(&(pszTok[irgch]))));
             return( FAILURE );
 
         } // switch
@@ -647,7 +647,7 @@ Return Value:
             if (pszTok[irgch+1] == MINUS) {
 
                 PutStdErr(MSG_PARAMETER_FORMAT_NOT_CORRECT, ONEARG,
-                argstr1(Fmt14,(unsigned long)((int)(&(pszTok[irgch])))));
+                argstr1(Fmt14,(ULONG_PTR)(&(pszTok[irgch]))));
                 return( FAILURE );
 
             }
@@ -659,7 +659,7 @@ Return Value:
         default:
 
             PutStdErr(MSG_PARAMETER_FORMAT_NOT_CORRECT, ONEARG,
-            argstr1(Fmt14,(unsigned long)((int)(&(pszTok[irgch])))));
+            argstr1(Fmt14,(ULONG_PTR)(&(pszTok[irgch]))));
             return( FAILURE );
 
         } // switch
@@ -786,7 +786,7 @@ Return Value:
                 fToggle ? (pdrp->rgfSwitchs ^= NEWFORMATSWITCH) :  (pdrp->rgfSwitchs |= NEWFORMATSWITCH);
                 if (pszTok[irgchTok + 3]) {
                     PutStdErr(MSG_PARAMETER_FORMAT_NOT_CORRECT, ONEARG,
-                              (ULONG)(&(pszTok[irgchTok + 2])) );
+                              (ULONG_PTR)(&(pszTok[irgchTok + 2])) );
                     return( FAILURE );
                 }
                 break;
@@ -796,7 +796,7 @@ Return Value:
                 fToggle ? (pdrp->rgfSwitchs ^= WIDEFORMATSWITCH) : (pdrp->rgfSwitchs |= WIDEFORMATSWITCH);
                 if (pszTok[irgchTok + 3]) {
                     PutStdErr(MSG_PARAMETER_FORMAT_NOT_CORRECT, ONEARG,
-                              (ULONG)(&(pszTok[irgchTok + 2])) );
+                              (ULONG_PTR)(&(pszTok[irgchTok + 2])) );
                     return( FAILURE );
                 }
                 break;
@@ -806,7 +806,7 @@ Return Value:
                 fToggle ? (pdrp->rgfSwitchs ^= SORTDOWNFORMATSWITCH) : (pdrp->rgfSwitchs |= SORTDOWNFORMATSWITCH);
                 if (pszTok[irgchTok + 3]) {
                     PutStdErr(MSG_PARAMETER_FORMAT_NOT_CORRECT, ONEARG,
-                              (ULONG)(&(pszTok[irgchTok + 2])) );
+                              (ULONG_PTR)(&(pszTok[irgchTok + 2])) );
                     return( FAILURE );
                 }
                 break;
@@ -816,7 +816,7 @@ Return Value:
                 fToggle ? (pdrp->rgfSwitchs ^= PAGEDOUTPUTSWITCH) : (pdrp->rgfSwitchs |= PAGEDOUTPUTSWITCH);
                 if (pszTok[irgchTok + 3]) {
                     PutStdErr(MSG_PARAMETER_FORMAT_NOT_CORRECT, ONEARG,
-                              (ULONG)(&(pszTok[irgchTok + 2])) );
+                              (ULONG_PTR)(&(pszTok[irgchTok + 2])) );
                     return( FAILURE );
                 }
                 break;
@@ -826,7 +826,7 @@ Return Value:
                 fToggle ? (pdrp->rgfSwitchs ^= BAREFORMATSWITCH) :  (pdrp->rgfSwitchs |= BAREFORMATSWITCH);
                 if (pszTok[irgchTok + 3]) {
                     PutStdErr(MSG_PARAMETER_FORMAT_NOT_CORRECT, ONEARG,
-                              (ULONG)(&(pszTok[irgchTok + 2])) );
+                              (ULONG_PTR)(&(pszTok[irgchTok + 2])) );
                     return( FAILURE );
                 }
                 break;
@@ -836,7 +836,7 @@ Return Value:
                 fToggle ? (pdrp->rgfSwitchs ^= LOWERCASEFORMATSWITCH) : (pdrp->rgfSwitchs |= LOWERCASEFORMATSWITCH);
                 if (pszTok[irgchTok + 3]) {
                     PutStdErr(MSG_PARAMETER_FORMAT_NOT_CORRECT, ONEARG,
-                              (ULONG)(&(pszTok[irgchTok + 2])) );
+                              (ULONG_PTR)(&(pszTok[irgchTok + 2])) );
                     return( FAILURE );
                 }
                 break;
@@ -846,7 +846,7 @@ Return Value:
                 fToggle ? (pdrp->rgfSwitchs ^= RECURSESWITCH) :  (pdrp->rgfSwitchs |= RECURSESWITCH);
                 if (pszTok[irgchTok + 3]) {
                     PutStdErr(MSG_PARAMETER_FORMAT_NOT_CORRECT, ONEARG,
-                              (ULONG)(&(pszTok[irgchTok + 2])) );
+                              (ULONG_PTR)(&(pszTok[irgchTok + 2])) );
                     return( FAILURE );
                 }
                 break;
@@ -856,7 +856,7 @@ Return Value:
                 fToggle ? (pdrp->rgfSwitchs ^= THOUSANDSEPSWITCH) :  (pdrp->rgfSwitchs |= THOUSANDSEPSWITCH);
                 if (pszTok[irgchTok + 3]) {
                     PutStdErr(MSG_PARAMETER_FORMAT_NOT_CORRECT, ONEARG,
-                              (ULONG)(&(pszTok[irgchTok + 2])) );
+                              (ULONG_PTR)(&(pszTok[irgchTok + 2])) );
                     return( FAILURE );
                 }
                 break;
@@ -870,7 +870,7 @@ Return Value:
                 pdrp->rgfSwitchs |= NEWFORMATSWITCH;
                 if (pszTok[irgchTok + 3]) {
                     PutStdErr(MSG_PARAMETER_FORMAT_NOT_CORRECT, ONEARG,
-                              (ULONG)(&(pszTok[irgchTok + 2])) );
+                              (ULONG_PTR)(&(pszTok[irgchTok + 2])) );
                     return( FAILURE );
                 }
                 break;
@@ -887,7 +887,7 @@ Return Value:
                 if (fToggle) {
                     if ( _tcslen( &(pszTok[irgchTok + 2]) ) > 1) {
                         PutStdErr(MSG_PARAMETER_FORMAT_NOT_CORRECT, ONEARG,
-                                  (ULONG)(&(pszTok[irgchTok + 2])) );
+                                  (ULONG_PTR)(&(pszTok[irgchTok + 2])) );
                         return( FAILURE );
                     }
                     pdrp->csrtdsc = 0;
@@ -905,7 +905,7 @@ Return Value:
                 if (fToggle) {
                     if ( _tcslen( &(pszTok[irgchTok + 2]) ) > 1) {
                         PutStdErr(MSG_PARAMETER_FORMAT_NOT_CORRECT, ONEARG,
-                                  (ULONG)(&(pszTok[irgchTok + 2])) );
+                                  (ULONG_PTR)(&(pszTok[irgchTok + 2])) );
                         return( FAILURE );
                     }
                     pdrp->rgfAttribs = FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_HIDDEN;
@@ -940,7 +940,7 @@ Return Value:
                 szT[2] = NULLC;
                 PutStdErr(MSG_INVALID_SWITCH,
                           ONEARG,
-                          (ULONG)(&(pszTok[irgchTok + 2])) );
+                          (ULONG_PTR)(&(pszTok[irgchTok + 2])) );
 
                 return( FAILURE );
 

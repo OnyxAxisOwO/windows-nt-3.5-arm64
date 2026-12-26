@@ -118,7 +118,7 @@ LPBYTE MenuLoadWinTemplates(
 {
     PMENU pMenu;
     UINT menuFlags = 0;
-    long menuId = 0;
+    ULONG_PTR menuId = 0;
     LPWSTR lpmenuText;
 
     if (!(pMenu = _CreateMenu()))
@@ -158,15 +158,16 @@ LPBYTE MenuLoadWinTemplates(
         lpMenuTemplate = NextWordBoundary(lpMenuTemplate);
 
         if (menuFlags & MF_POPUP) {
+            PMENU pMenuSub = NULL;
             lpMenuTemplate = MenuLoadWinTemplates(lpMenuTemplate,
-                    (PMENU *)&menuId);
+                    &pMenuSub);
             if (!lpMenuTemplate)
                 goto memoryerror;
 
             /*
              * Convert to handle so _AppendMenu doesn't barf
              */
-            menuId = (long)PtoH((PVOID)menuId);
+            menuId = (ULONG_PTR)PtoH((PVOID)pMenuSub);
         }
 
         /*
@@ -217,7 +218,7 @@ PMENUITEMTEMPLATE2 MenuLoadChicagoTemplates(
 {
     PMENU pMenu;
     UINT menuFlags = 0;
-    long menuId = 0;
+    ULONG_PTR menuId = 0;
     LPWSTR lpmenuText;
 
     if (!(pMenu = _CreateMenu()))
@@ -258,15 +259,16 @@ PMENUITEMTEMPLATE2 MenuLoadChicagoTemplates(
                 3) & ~3));
 
         if (menuFlags & MF_POPUP) {
+            PMENU pMenuSub = NULL;
             lpMenuTemplate = MenuLoadChicagoTemplates(lpMenuTemplate,
-                    (PMENU *)&menuId, MFR_POPUP);
+                    &pMenuSub, MFR_POPUP);
             if (lpMenuTemplate == NULL)
                 goto memoryerror;
             wResInfo &= ~MFR_POPUP;
             /*
              * Convert to handle so _AppendMenu doesn't barf
              */
-            menuId = (long)PtoH((PVOID)menuId);
+            menuId = (ULONG_PTR)PtoH((PVOID)pMenuSub);
         }
 
         if (menuFlags & MF_BITMAP) {
@@ -325,12 +327,14 @@ PMENU CreateMenuFromResource(
      * Win3 menu resource: First, strip version number word out of the menu
      * template.  This value should be 0 for Win3, 1 for win4.
      */
-    menuTemplateVersion = *((WORD *)lpMenuTemplate)++;
+    menuTemplateVersion = *(WORD *)lpMenuTemplate;
+    lpMenuTemplate += sizeof(WORD);
     if (menuTemplateVersion > 1) {
         SRIP0(RIP_WARNING, "Menu Version number > 1");
         return NULL;
     }
-    menuTemplateHeaderSize = *((WORD *)lpMenuTemplate)++;
+    menuTemplateHeaderSize = *(WORD *)lpMenuTemplate;
+    lpMenuTemplate += sizeof(WORD);
     lpMenuTemplate += menuTemplateHeaderSize;
     switch (menuTemplateVersion) {
     case 0:

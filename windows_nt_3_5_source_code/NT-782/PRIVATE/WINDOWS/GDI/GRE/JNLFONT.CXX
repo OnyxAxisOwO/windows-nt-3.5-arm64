@@ -542,7 +542,7 @@ PJSR_STROBJ ESTROBJ::pjsoCreate(PWCHAR pwch)
             for (pj = (PBYTE)pjso->al,i = 0; i < cGlyphs; ++i)
                 *pj++ = (BYTE)pgpos[i].hg;
         }
-        pl = (PLONG)(((ULONG)pj + 3) & ~3);
+        pl = (PLONG)(((ULONG_PTR)pj + 3) & ~(ULONG_PTR)3);
         break;
 
     case 2:
@@ -558,7 +558,7 @@ PJSR_STROBJ ESTROBJ::pjsoCreate(PWCHAR pwch)
             for (i = 0; i < cGlyphs; ++i)
                 *pus++ = (USHORT)pgpos[i].hg;
         }
-        pl = (PLONG)(((ULONG)pus + 3) & ~3);
+        pl = (PLONG)(((ULONG_PTR)pus + 3) & ~(ULONG_PTR)3);
         break;
 
     case 4:
@@ -596,7 +596,7 @@ PJSR_STROBJ ESTROBJ::pjsoCreate(PWCHAR pwch)
                 if (!(fl & JSO_DUPY))
                     *pus++ = (SHORT)pgpos[i].ptl.y;
             }
-            pl = (PLONG)(((ULONG)pus + 3) & ~3);
+            pl = (PLONG)(((ULONG_PTR)pus + 3) & ~(ULONG_PTR)3);
             break;
 
         case 4:
@@ -802,13 +802,13 @@ BOOL ESTROBJ::bUnPack(
     case 1:
         for (pj = (PBYTE)pjso->al,i = 0; i < pjso->so.cGlyphs; ++i)
             pgpos[i].hg = (ULONG)*pj++;
-        pl = (PLONG)(((ULONG)pj + 3) & ~3);
+        pl = (PLONG)(((ULONG_PTR)pj + 3) & ~(ULONG_PTR)3);
         break;
 
     case 2:
         for (pus = (PUSHORT)pjso->al,i = 0; i < pjso->so.cGlyphs; ++i)
             pgpos[i].hg = (ULONG)*pus++;
-        pl = (PLONG)(((ULONG)pus + 3) & ~3);
+        pl = (PLONG)(((ULONG_PTR)pus + 3) & ~(ULONG_PTR)3);
         break;
 
     case 4:
@@ -852,7 +852,7 @@ BOOL ESTROBJ::bUnPack(
                 if (!(fl & JSO_DUPY))
                     pgpos[i].ptl.y = (LONG)*pus++ - pptlOffset->y;
             }
-            pl = (PLONG)(((ULONG)pus + 3) & ~3);
+            pl = (PLONG)(((ULONG_PTR)pus + 3) & ~(ULONG_PTR)3);
             break;
 
         case 4:

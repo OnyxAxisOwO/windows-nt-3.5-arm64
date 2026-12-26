@@ -118,6 +118,22 @@ Return Value:
 --*/
 
 {
+#ifdef _ARM64_
+    if (lpOutputString && *lpOutputString) {
+        char szBuf[256];
+        size_t rem = strlen(lpOutputString);
+        LPCSTR p = lpOutputString;
+        while (rem > 0) {
+            size_t n = rem < (sizeof(szBuf) - 1) ? rem : (sizeof(szBuf) - 1);
+            RtlCopyMemory(szBuf, p, n);
+            szBuf[n] = '\0';
+            DbgPrint("%s", szBuf);
+            p += n;
+            rem -= n;
+        }
+    }
+    return;
+#else
     DWORD ExceptionArguments[2];
 
     //
@@ -170,6 +186,7 @@ Return Value:
             DbgPrint("\nOutputDebugString faulted during output\n");
             }
         }
+#endif
 }
 
 BOOL

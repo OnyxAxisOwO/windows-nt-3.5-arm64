@@ -84,7 +84,11 @@ typedef struct _PORT_DATA_INFORMATION {
 #define PORT_VALID_OBJECT_ATTRIBUTES (OBJ_CASE_INSENSITIVE)
 
 // begin_ntddk
+#if defined(_ARM64_)
+#define PORT_MAXIMUM_MESSAGE_LENGTH 512
+#else
 #define PORT_MAXIMUM_MESSAGE_LENGTH 256
+#endif
 // end_ntddk
 
 typedef struct _LPC_CLIENT_DIED_MSG {

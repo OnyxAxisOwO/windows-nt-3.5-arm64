@@ -84,6 +84,14 @@ RawInitialize(
     IN PUNICODE_STRING RegistryPath
     );
 
+#ifdef _ARM64_
+VOID Arm64SetBootVolumeTable(IN PLOADER_PARAMETER_BLOCK LoaderBlock);
+NTSTATUS Arm64BootVolDriverInitialize(IN PDRIVER_OBJECT DriverObject, IN PUNICODE_STRING RegistryPath);
+VOID Arm64SetVideoBootInfo(IN PLOADER_PARAMETER_BLOCK LoaderBlock);
+NTSTATUS Arm64VideoDriverInitialize(IN PDRIVER_OBJECT DriverObject, IN PUNICODE_STRING RegistryPath);
+NTSTATUS Arm64VirtioInputDriverInitialize(IN PDRIVER_OBJECT DriverObject, IN PUNICODE_STRING RegistryPath);
+#endif
+
 //
 // Define the local procedures
 //
@@ -432,6 +440,22 @@ Return Value:
 #endif
         return FALSE;
     }
+
+#ifdef _ARM64_
+    {
+        UNICODE_STRING bvName, vidName, inpName;
+        Arm64SetBootVolumeTable(LoaderBlock);
+        RtlInitUnicodeString(&bvName, L"\\Driver\\Arm64BootVol");
+        IopInitializeBuiltinDriver(&bvName, &bvName, Arm64BootVolDriverInitialize);
+
+        Arm64SetVideoBootInfo(LoaderBlock);
+        RtlInitUnicodeString(&vidName, L"\\Driver\\Arm64Video");
+        IopInitializeBuiltinDriver(&vidName, &vidName, Arm64VideoDriverInitialize);
+
+        RtlInitUnicodeString(&inpName, L"\\Driver\\Arm64VirtioInput");
+        IopInitializeBuiltinDriver(&inpName, &inpName, Arm64VirtioInputDriverInitialize);
+    }
+#endif
 
     //
     // Initialize the resource map

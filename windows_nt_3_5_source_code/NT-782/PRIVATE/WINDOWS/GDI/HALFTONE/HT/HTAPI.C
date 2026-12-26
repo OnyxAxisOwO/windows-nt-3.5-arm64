@@ -926,7 +926,7 @@ Revision History:
 --*/
 
 {
-    if (*pHTMutex = (DWORD)CreateMutex(NULL, InitialOwner, NULL)) {
+    if ((*pHTMutex = (HTMUTEX)CreateMutex(NULL, InitialOwner, NULL)) != 0) {
 
         DBGP_IF(DBGP_HTMUTEX,
                 DBGP("CreateHTMutex(%u) = 0x%08lx"
@@ -983,7 +983,7 @@ Revision History:
     if (hMutex = (HANDLE)*pHTMutex) {
 
         Ok        = (BOOL)CloseHandle(hMutex);
-        *pHTMutex = (DWORD)NULL;
+        *pHTMutex = (HTMUTEX)0;
 
         ASSERTMSG("CloseHTMutex(): CloseHandle() Failed", Ok);
 
@@ -1832,7 +1832,7 @@ Revision History:
 
     ReleaseHTMutex(&(HTGlobal.HTMutexCDCI));
 
-    return((BOOL)(pCurCDCIData));
+    return(pCurCDCIData != NULL);
 }
 
 
@@ -3029,7 +3029,7 @@ Revision History:
             // inversed, if not we will use our default
             //
 
-            if (HasDevSDI = (BOOL)pHTInitInfo->pDeviceSolidDyesInfo) {
+            if ((HasDevSDI = (pHTInitInfo->pDeviceSolidDyesInfo != NULL))) {
 
                 SDI = *(pHTInitInfo->pDeviceSolidDyesInfo);
 
@@ -3481,8 +3481,8 @@ Revision History:
 
         if (CHBInfo.Flags & CHBF_BOTTOMUP_BRUSH) {
 
-            (LPBYTE)pOutputBuffer        += (HTBrushData.SizePerPlane -
-                                             SizePerScan);
+            pOutputBuffer = (LPVOID)((LPBYTE)pOutputBuffer + (HTBrushData.SizePerPlane -
+                                             SizePerScan));
             HTBrushData.ScanLinePadBytes += -(SizePerScan << 1);
         }
 

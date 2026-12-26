@@ -29,8 +29,8 @@ Revision History:
 
 #define HEAP_LARGE_TAG_MASK 0xFF000000
 
-#define ROUND_UP_TO_POWER2( x, n ) (((ULONG)(x) + ((n)-1)) & ~((n)-1))
-#define ROUND_DOWN_TO_POWER2( x, n ) ((ULONG)(x) & ~((n)-1))
+#define ROUND_UP_TO_POWER2( x, n ) (((ULONG_PTR)(x) + ((n)-1)) & ~((ULONG_PTR)(n)-1))
+#define ROUND_DOWN_TO_POWER2( x, n ) ((ULONG_PTR)(x) & ~((ULONG_PTR)(n)-1))
 
 typedef struct _HEAP_ENTRY {
     //
@@ -87,6 +87,9 @@ typedef struct _HEAP_ENTRY {
 
     UCHAR SmallTagIndex;
 
+#if defined(_ARM64_)
+    PVOID PreviousBlockPrivateData;
+#endif
 } HEAP_ENTRY, *PHEAP_ENTRY;
 
 
@@ -116,7 +119,7 @@ typedef struct _HEAP_ENTRY_EXTRA {
     // can use.  The Win32 heap manager stores handle values in this field.
     //
 
-    ULONG Settable;
+    ULONG_PTR Settable;
 } HEAP_ENTRY_EXTRA, *PHEAP_ENTRY_EXTRA;
 
 
@@ -168,6 +171,10 @@ typedef struct _HEAP_FREE_ENTRY {
     UCHAR Index;
     UCHAR Mask;
 
+#if defined(_ARM64_)
+    PVOID PreviousBlockPrivateData;
+#endif
+
     //
     // Free blocks use these two words for linking together free blocks
     // of the same size on a doubly linked list.
@@ -179,7 +186,11 @@ typedef struct _HEAP_FREE_ENTRY {
 
 
 #define HEAP_GRANULARITY            (sizeof( HEAP_ENTRY ))
+#if defined(_ARM64_)
+#define HEAP_GRANULARITY_SHIFT      4   // Log2( HEAP_GRANULARITY ) == 16 bytes
+#else
 #define HEAP_GRANULARITY_SHIFT      3   // Log2( HEAP_GRANULARITY )
+#endif
 
 #define HEAP_MAXIMUM_BLOCK_SIZE     (USHORT)(((0x10000 << HEAP_GRANULARITY_SHIFT) - PAGE_SIZE) >> HEAP_GRANULARITY_SHIFT)
 
@@ -204,7 +215,7 @@ typedef struct _HEAP_FREE_ENTRY {
 
 typedef struct _HEAP_UNCOMMMTTED_RANGE {
     struct _HEAP_UNCOMMMTTED_RANGE *Next;
-    ULONG Address;
+    ULONG_PTR Address;
     ULONG Size;
     ULONG filler;
 } HEAP_UNCOMMMTTED_RANGE, *PHEAP_UNCOMMMTTED_RANGE;

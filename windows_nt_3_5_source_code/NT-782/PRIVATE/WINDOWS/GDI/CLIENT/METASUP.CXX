@@ -771,7 +771,7 @@ ULONG imheAllocMHE(HDC hdc, HANDLE lhObject)
     if (!plheObject->metalink)
     {
 	if (!(plheObject->metalink =
-	      (ULONG) LocalAlloc(LMEM_FIXED|LMEM_ZEROINIT, sizeof(METALINK16))))
+	      (ULONG_PTR) LocalAlloc(LMEM_FIXED|LMEM_ZEROINIT, sizeof(METALINK16))))
 	{
             ERROR_ASSERT(FALSE, "LocalAlloc failed");
 	    goto imheAllocMHE_exit;

@@ -3932,11 +3932,11 @@ FindResourceExW(
 
 #ifdef STRICT
 typedef BOOL (CALLBACK* ENUMRESTYPEPROC)(HMODULE hModule, LPTSTR lpType,
-        LONG lParam);
+        LONG_PTR lParam);
 typedef BOOL (CALLBACK* ENUMRESNAMEPROC)(HMODULE hModule, LPCTSTR lpType,
-        LPTSTR lpName, LONG lParam);
+        LPTSTR lpName, LONG_PTR lParam);
 typedef BOOL (CALLBACK* ENUMRESLANGPROC)(HMODULE hModule, LPCTSTR lpType,
-        LPCTSTR lpName, WORD  wLanguage, LONG lParam);
+        LPCTSTR lpName, WORD  wLanguage, LONG_PTR lParam);
 #else
 typedef FARPROC ENUMRESTYPEPROC;
 typedef FARPROC ENUMRESNAMEPROC;
@@ -3949,7 +3949,7 @@ WINAPI
 EnumResourceTypesA(
     HMODULE hModule,
     ENUMRESTYPEPROC lpEnumFunc,
-    LONG lParam
+    LONG_PTR lParam
     );
 WINBASEAPI
 BOOL
@@ -3957,7 +3957,7 @@ WINAPI
 EnumResourceTypesW(
     HMODULE hModule,
     ENUMRESTYPEPROC lpEnumFunc,
-    LONG lParam
+    LONG_PTR lParam
     );
 #ifdef UNICODE
 #define EnumResourceTypes  EnumResourceTypesW
@@ -3973,7 +3973,7 @@ EnumResourceNamesA(
     HMODULE hModule,
     LPCSTR lpType,
     ENUMRESNAMEPROC lpEnumFunc,
-    LONG lParam
+    LONG_PTR lParam
     );
 WINBASEAPI
 BOOL
@@ -3982,7 +3982,7 @@ EnumResourceNamesW(
     HMODULE hModule,
     LPCWSTR lpType,
     ENUMRESNAMEPROC lpEnumFunc,
-    LONG lParam
+    LONG_PTR lParam
     );
 #ifdef UNICODE
 #define EnumResourceNames  EnumResourceNamesW
@@ -3998,7 +3998,7 @@ EnumResourceLanguagesA(
     LPCSTR lpType,
     LPCSTR lpName,
     ENUMRESLANGPROC lpEnumFunc,
-    LONG lParam
+    LONG_PTR lParam
     );
 WINBASEAPI
 BOOL
@@ -4008,7 +4008,7 @@ EnumResourceLanguagesW(
     LPCWSTR lpType,
     LPCWSTR lpName,
     ENUMRESLANGPROC lpEnumFunc,
-    LONG lParam
+    LONG_PTR lParam
     );
 #ifdef UNICODE
 #define EnumResourceLanguages  EnumResourceLanguagesW

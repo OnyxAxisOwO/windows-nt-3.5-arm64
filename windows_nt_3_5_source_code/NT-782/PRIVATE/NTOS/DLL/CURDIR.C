@@ -1764,6 +1764,7 @@ Note:
     ULONG LastCharacter;
     UNICODE_STRING UnicodeString;
     BOOLEAN NameInvalid;
+    BOOLEAN Result = FALSE;
     WCHAR StaticDosBuffer[DOS_MAX_PATH_LENGTH + 1];
 
     //
@@ -1794,10 +1795,11 @@ Note:
              UnicodeString.Buffer[3] == '\\' ) {
 
             if (RtlpWin32NTNameToNtPathName_U(&UnicodeString,NtFileName,FilePart,RelativeName)) {
+                Result = TRUE;
                 goto finally_exit;
                 }
             else {
-                return FALSE;
+                goto finally_exit;
                 }
 
             }
@@ -1817,7 +1819,7 @@ Note:
         FullNtPathName = RtlAllocateHeap(RtlProcessHeap(), 0, BufferLength);
 
         if ( !FullNtPathName ) {
-            return FALSE;
+            goto finally_exit;
             }
 
         FullDosPathNameLength = RtlGetFullPathName_Ustr(
@@ -1831,7 +1833,7 @@ Note:
 
         if ( NameInvalid || !FullDosPathNameLength ||
               FullDosPathNameLength > DosPathLength ) {
-            return FALSE;
+            goto finally_exit;
             }
 
         //
@@ -1979,24 +1981,23 @@ Note:
                     }
                 }
             }
+        Result = TRUE;
 finally_exit:;
         }
     finally {
 
-        if ( AbnormalTermination() ) {
+        if ( AbnormalTermination() || !Result ) {
             if ( FullNtPathName ) {
                 RtlFreeHeap(RtlProcessHeap(), 0, FullNtPathName);
+                FullNtPathName = NULL;
                 }
-
-            RtlReleasePebLock();
-
-            return FALSE;
+            Result = FALSE;
             }
 
         RtlReleasePebLock();
     }
 
-    return TRUE;
+    return Result;
 }
 
 ULONG

@@ -85,14 +85,14 @@ BOOLEAN NlsDllInitialize(
         rc = NlsServerInitialize();
         if (rc)
         {
-            KdPrint(("NLSAPI: Could NOT initialize Server - %lx.\n", rc));
+            DbgPrint("NLSAPI: Could NOT initialize Server - %lx.\n", rc);
             return ( FALSE );
         }
 
         rc = NlsProcessInitialize();
         if (rc)
         {
-            KdPrint(("NLSAPI: Could NOT initialize Process - %lx.\n", rc));
+            DbgPrint("NLSAPI: Could NOT initialize Process - %lx.\n", rc);
             return ( FALSE );
         }
     }

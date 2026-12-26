@@ -25,7 +25,7 @@ void _CRTAPI1 _fltused(void) {}              // just so that we link clean...
 
 // LATER: Make this a method of the EFLOAT class.
 
-#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_)
+#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_) || defined(_ARM64_)
 #define vSetTo1Over16(ef)   (ef.e = EFLOAT_1Over16)
 #else
 #define vSetTo1Over16(ef)   (ef.i.lMant = 0x040000000, ef.i.lExp = -2)

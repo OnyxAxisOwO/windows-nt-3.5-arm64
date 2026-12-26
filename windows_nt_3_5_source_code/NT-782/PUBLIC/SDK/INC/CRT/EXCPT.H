@@ -70,7 +70,7 @@ EXCEPTION_DISPOSITION _CRTAPI2 _except_handler (
 	void * DispatcherContext
 	);
 
-#elif defined(_M_MRX000) || defined(_M_ALPHA)
+#elif defined(_M_MRX000) || defined(_M_ALPHA) || defined(_M_ARM64)
 
 /*
  * Declarations to keep MIPS and ALPHA compiler happy
@@ -114,7 +114,7 @@ unsigned long _CRTAPI1 _exception_code(void);
 void *	      _CRTAPI1 _exception_info(void);
 int	      _CRTAPI1 _abnormal_termination(void);
 
-#elif defined(_M_MRX000) || defined(_M_ALPHA)
+#elif defined(_M_MRX000) || defined(_M_ALPHA) || defined(_M_ARM64)
 /*
  * MIPS or ALPHA compiler
  */

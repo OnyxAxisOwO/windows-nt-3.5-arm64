@@ -77,6 +77,16 @@ BOOL bInitSURF(PPDEV ppdev, BOOL bFirst)
 
         ppdev->pjScreen = (PBYTE)(videoMemoryInformation.FrameBufferBase);
 
+        // If the miniport does not support a hardware pointer, leave
+        // pPointerAttributes NULL so DrvSetPointerShape declines cleanly and
+        // GRE renders the software cursor directly on the linear framebuffer.
+
+        if (!(ppdev->PointerCapabilities.Flags &
+              (VIDEO_MODE_MONO_POINTER | VIDEO_MODE_COLOR_POINTER)))
+        {
+            return(TRUE);
+        }
+
         // It's a hardware pointer; set up pointer attributes.
 
         MaxHeight = ppdev->PointerCapabilities.MaxHeight;

@@ -26,7 +26,7 @@ extern int EditLine(
     int *ReturnLength); /* @@5 */
 
 static unsigned DataFlag ;      /* Tells FillBuf where to get its input    */
-static CRTHANDLE DataPtr ;      /* File handle/string ptr FillBuf...       */
+static LONG_PTR DataPtr ;       /* File handle/string ptr FillBuf...       */
 
 int Ctrlc = 0;  /* flag - if set print a ctrl/c before next prompt */
 int ExtCtrlc = 0; /* @@4 flag, if set print msg */
@@ -145,7 +145,7 @@ PROMPT_ENTRY PromptTable[] = {
 
 void InitLex(dfvalue, dpvalue)
 unsigned dfvalue ;
-int dpvalue ;
+LONG_PTR dpvalue ;
 {
         DataFlag = dfvalue ;
         DataPtr = dpvalue ;
@@ -301,7 +301,7 @@ unsigned lflag ;
 
         if (i >= MAXTOKLEN && c != (TCHAR) -1) { /* Token too long, complain */
 
-/* M025 */      PutStdErr(MSG_TOKEN_TOO_LONG, ONEARG, argstr1(TEXT("%s"), (unsigned long)((int)tokbuf)));
+/* M025 */      PutStdErr(MSG_TOKEN_TOO_LONG, ONEARG, argstr1(TEXT("%s"), (ULONG_PTR)tokbuf));
                 return((unsigned)LEXERROR) ;
         } ;
 
@@ -609,7 +609,7 @@ void FillBuf()
                           cnt = 0;
                           while (
                           ( cnt < LBUFLEN) &&   /* ##1 */
-                          ( (ReadBufFromFile(CRTTONT(DataPtr),
+                          ( (ReadBufFromFile(CRTTONT((CRTHANDLE)DataPtr),
 				  &FrsBuf[cnt], 1, (LPDWORD)&i)) != 0 ||
                             GetLastError() == ERROR_MORE_DATA) &&
                           ( i != 0 )
@@ -628,12 +628,12 @@ void FillBuf()
                             // (not a file) and it is console input
                             //
                             if ( KeysFlag ) {
-                                i = EditLine( DataPtr, FrsBuf, LBUFLEN, &cnt );
+                                i = EditLine( (CRTHANDLE)DataPtr, FrsBuf, LBUFLEN, &cnt );
                             }
 			    else {
                                 ResetCtrlC();
                                 if (ReadBufFromConsole(
-					     CRTTONT(DataPtr),
+					     CRTTONT((CRTHANDLE)DataPtr),
                                              FrsBuf,
                                              LBUFLEN,
                                              &cnt) ) {
@@ -671,7 +671,7 @@ void FillBuf()
                         }
 			else {
                           flag = ReadBufFromFile(
-					CRTTONT(DataPtr),
+					CRTTONT((CRTHANDLE)DataPtr),
 					FrsBuf, LBUFLEN, (LPDWORD)&cnt) ;
                           DEBUG((PAGRP, LFLVL, "FLBF: Read %d bytes", cnt)) ;
                           if (CtrlCSeen) {
@@ -739,8 +739,8 @@ void FillBuf()
                 DEBUG((PAGRP,LFLVL,"FLBF: Changing %04x to NULLC",*(sptr-1))) ;
 
                                 *sptr = NULLC ;         /* Term valid input */
-                                if (!FileIsDevice(DataPtr)) {
-                                        SetFilePointer(CRTTONT(DataPtr), -l, NULL, i) ;
+                                if (!FileIsDevice((CRTHANDLE)DataPtr)) {
+                                        SetFilePointer(CRTTONT((CRTHANDLE)DataPtr), -l, NULL, i) ;
 
                                 DEBUG((PAGRP, LFLVL, "FLBF: Rewound %ld", l)) ;
 
@@ -767,7 +767,7 @@ void FillBuf()
 /* @@4 */                         } ;
 
                                 PutStdErr(MSG_LINES_TOO_LONG, NOARGS) ;
-/* M028 */                      if(DataPtr == STDIN && FileIsDevice(DataPtr))
+/* M028 */                      if(DataPtr == STDIN && FileIsDevice((CRTHANDLE)DataPtr))
                                         FlushKB() ;
                                 longjmp(CmdJBuf2,-1) ;
                         } ;

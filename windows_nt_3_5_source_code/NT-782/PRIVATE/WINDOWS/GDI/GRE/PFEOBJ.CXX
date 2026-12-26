@@ -341,9 +341,9 @@ BOOL PFEMEMOBJ::bInit
     PPFF         ppff,          // handle to root PFF
     ULONG        iFont,         // index of font
     FD_GLYPHSET *pfdg,          // ptr to wc-->hg map
-    ULONG        idfdg,         // driver ID for wc-->hg map
+    ULONG_PTR    idfdg,         // driver ID for wc-->hg map
     PIFIMETRICS  pifi,          // ptr to IFIMETRICS
-    ULONG        idifi,         // driver ID for IFIMETRICS
+    ULONG_PTR    idifi,         // driver ID for IFIMETRICS
     LBOOL        bDeviceFont,   // mark as device font
     BOOL         bEUDC          // mark as EUDC font
 )
@@ -356,9 +356,9 @@ BOOL PFEMEMOBJ::bInit
     PPFF         ppff,          // handle to root PFF
     ULONG        iFont,         // index of font
     FD_GLYPHSET *pfdg,          // ptr to wc-->hg map
-    ULONG        idfdg,         // driver ID for wc-->hg map
+    ULONG_PTR    idfdg,         // driver ID for wc-->hg map
     PIFIMETRICS  pifi,          // ptr to IFIMETRICS
-    ULONG        idifi,         // driver ID for IFIMETRICS
+    ULONG_PTR    idifi,         // driver ID for IFIMETRICS
     LBOOL        bDeviceFont    // mark as device font
 )
 

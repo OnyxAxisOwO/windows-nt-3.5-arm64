@@ -157,7 +157,7 @@ MesInqProcEncodingId(
     unsigned long __RPC_FAR *   pProcNum );
 
 
-#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_)
+#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_) || defined(_ARM64_)
 #define __RPC_UNALIGNED   __unaligned
 #else
 #define __RPC_UNALIGNED

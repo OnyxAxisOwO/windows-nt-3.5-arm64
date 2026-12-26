@@ -62,7 +62,7 @@ typedef struct {
 extern BOOL fAnythingToRender;
 
 /* FORWARD procs */
-int  FAR PASCAL SetCurrentDirectory(LPTSTR);
+/* SetCurrentDirectory declared in winbase.h */
 HBITMAP PASCAL BitmapToBitmap(HBITMAP, WORD, WORD);
 
 TCHAR       szFileSpecifier[] = TEXT("*.CLP");

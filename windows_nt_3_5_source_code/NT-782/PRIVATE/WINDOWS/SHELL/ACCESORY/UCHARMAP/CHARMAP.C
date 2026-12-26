@@ -1509,8 +1509,9 @@ VOID DrawSymbolChars(
                 for (x = 0; x++ < cchSymRow && ch <= chSymLast;)
                         {
                         if (psycm->fAnsiFont) {
+                            CHAR cAnsi = (CHAR)ch;
                             ExtTextOutA(hdc, rect.left + (*lpdxp++), yp,
-                                ETO_OPAQUE | ETO_CLIPPED, lprect, &(CHAR)ch, 1, NULL);
+                                ETO_OPAQUE | ETO_CLIPPED, lprect, &cAnsi, 1, NULL);
                         } else
                             ExtTextOutW(hdc, rect.left + (*lpdxp++), yp,
                                 ETO_OPAQUE | ETO_CLIPPED, lprect, &ch, 1, NULL);
@@ -1688,8 +1689,9 @@ VOID MoveSymbolSel(
 
                         // Print part of char over old screen data.
                         if (psycm->fAnsiFont) {
+                            CHAR cAnsi = (CHAR)chNew;
                             ExtTextOutA(hdcMag, xpT + dxpCh, ypT + dypCh + ypMemSrc,
-                                ETO_OPAQUE | ETO_CLIPPED, (LPRECT) &rc, &(CHAR)chNew, 1, NULL);
+                                ETO_OPAQUE | ETO_CLIPPED, (LPRECT) &rc, &cAnsi, 1, NULL);
                         } else
                             ExtTextOutW(hdcMag, xpT + dxpCh, ypT + dypCh + ypMemSrc,
                                 ETO_OPAQUE | ETO_CLIPPED, (LPRECT) &rc, &chNew, 1, NULL);
@@ -1727,8 +1729,9 @@ VOID MoveSymbolSel(
 
         // Draw magnified character on screen.
         if (psycm->fAnsiFont) {
+            CHAR cAnsi = (CHAR)chNew;
             ExtTextOutA(hdc, xpNew + dxpCh, ypNew + dypCh,
-                   ETO_OPAQUE | ETO_CLIPPED, (LPRECT) &rc, &(CHAR)chNew, 1, NULL);
+                   ETO_OPAQUE | ETO_CLIPPED, (LPRECT) &rc, &cAnsi, 1, NULL);
         } else
             ExtTextOutW(hdc, xpNew + dxpCh, ypNew + dypCh,
                    ETO_OPAQUE | ETO_CLIPPED, (LPRECT) &rc, &chNew, 1, NULL);

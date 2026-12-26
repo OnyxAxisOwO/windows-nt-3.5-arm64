@@ -573,7 +573,7 @@ TCHAR *drvspec ;
            if (b && vol.name[0]) {
 /* M013 */    PutStdOut(MSG_DR_VOL_LABEL, TWOARGS,
                         argstr1( TEXT("%c"), (unsigned long)c),
-                        argstr2( TEXT("%s"), (unsigned long)((int)vol.name))) ;
+                        argstr2( TEXT("%s"), (ULONG_PTR)vol.name)) ;
            }
            else {
 /* M013 */    PutStdOut(MSG_HAS_NO_LABEL, ONEARG,

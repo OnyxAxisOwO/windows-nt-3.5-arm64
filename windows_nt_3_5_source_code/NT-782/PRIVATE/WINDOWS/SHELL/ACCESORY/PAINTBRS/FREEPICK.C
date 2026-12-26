@@ -32,8 +32,8 @@ void FreePick()
        DeleteDC(monoDC);
    if (monoBM)
        DeleteObject(monoBM);
-   pickDC = (HDC)pickBM = (HDC)NULL;
-   saveDC = (HDC)saveBM = (HDC)NULL;
-   monoDC = (HDC)monoBM = (HDC)NULL;
+   pickDC = NULL; pickBM = NULL;
+   saveDC = NULL; saveBM = NULL;
+   monoDC = NULL; monoBM = NULL;
 }
 

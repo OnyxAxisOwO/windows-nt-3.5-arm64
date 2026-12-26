@@ -210,13 +210,21 @@ Return Value:
     Teb = NtCurrentTeb();
 
     PathInfo = (PSYSTEM_PATH_INFORMATION)PathInfoBuffer;
-    NtQuerySystemInformation( SystemPathInformation,
+    RtlZeroMemory(PathInfoBuffer, sizeof(PathInfoBuffer));
+    if (NT_SUCCESS(NtQuerySystemInformation( SystemPathInformation,
                               PathInfo,
                               sizeof( PathInfoBuffer ),
                               NULL
-                            );
-    NtSystemPathString = PathInfo->Path;
-    NtSystemPath = PathInfo->Path.Buffer;
+                            )) && PathInfo->Path.Buffer && PathInfo->Path.Length) {
+        NtSystemPathString = PathInfo->Path;
+        NtSystemPath = PathInfo->Path.Buffer;
+    } else {
+        static UCHAR DefaultSysPath[] = "C:\\NT";
+        NtSystemPath = DefaultSysPath;
+        NtSystemPathString.Buffer = (PCHAR)DefaultSysPath;
+        NtSystemPathString.Length = sizeof(DefaultSysPath) - 1;
+        NtSystemPathString.MaximumLength = sizeof(DefaultSysPath);
+    }
 
 #if DBG
     if (!Peb->Ldr) {
@@ -533,16 +541,60 @@ Return Value:
         RtlInitUnicodeString( &CommandLine, NULL );
         }
 
-    RtlpTimeout = Peb->CriticalSectionTimeout;
+    if (Peb->CriticalSectionTimeout.QuadPart == 0) {
+        RtlpTimeout.QuadPart = -1200000000LL;
+    } else {
+        RtlpTimeout = Peb->CriticalSectionTimeout;
+    }
 
-    RtlInitNlsTables(
-        Peb->AnsiCodePageData,
-        Peb->OemCodePageData,
-        Peb->UnicodeCaseTableData,
-        &InitTableInfo
-        );
+    if (!Peb->AnsiCodePageData || !Peb->OemCodePageData || !Peb->UnicodeCaseTableData) {
+        static const WCHAR *NlsFiles[3] = {
+            L"\\SystemRoot\\System32\\C_1252.NLS",
+            L"\\SystemRoot\\System32\\C_437.NLS",
+            L"\\SystemRoot\\System32\\L_INTL.NLS"
+        };
+        PVOID *NlsTargets[3];
+        NlsTargets[0] = &Peb->AnsiCodePageData;
+        NlsTargets[1] = &Peb->OemCodePageData;
+        NlsTargets[2] = &Peb->UnicodeCaseTableData;
+        for (i = 0; i < 3; i++) {
+            if (*NlsTargets[i] != NULL) continue;
+            UNICODE_STRING nlsName;
+            OBJECT_ATTRIBUTES nlsOa;
+            IO_STATUS_BLOCK nlsIosb;
+            HANDLE hNls = NULL;
+            RtlInitUnicodeString(&nlsName, NlsFiles[i]);
+            InitializeObjectAttributes(&nlsOa, &nlsName, OBJ_CASE_INSENSITIVE, NULL, NULL);
+            if (NT_SUCCESS(NtOpenFile(&hNls, FILE_READ_DATA | SYNCHRONIZE, &nlsOa, &nlsIosb,
+                                      FILE_SHARE_READ, FILE_SYNCHRONOUS_IO_NONALERT))) {
+                FILE_STANDARD_INFORMATION fsi;
+                if (NT_SUCCESS(NtQueryInformationFile(hNls, &nlsIosb, &fsi, sizeof(fsi), FileStandardInformation)) &&
+                    fsi.EndOfFile.LowPart > 0) {
+                    PVOID nlsBuf = NULL;
+                    ULONG nlsSz = fsi.EndOfFile.LowPart;
+                    if (NT_SUCCESS(NtAllocateVirtualMemory(NtCurrentProcess(), &nlsBuf, 0, &nlsSz, MEM_COMMIT, PAGE_READWRITE))) {
+                        LARGE_INTEGER off;
+                        off.QuadPart = 0;
+                        if (NT_SUCCESS(NtReadFile(hNls, NULL, NULL, NULL, &nlsIosb, nlsBuf, fsi.EndOfFile.LowPart, &off, NULL))) {
+                            *NlsTargets[i] = nlsBuf;
+                        }
+                    }
+                }
+                NtClose(hNls);
+            }
+        }
+    }
 
-    RtlResetRtlTranslations(&InitTableInfo);
+    if (Peb->AnsiCodePageData && Peb->OemCodePageData && Peb->UnicodeCaseTableData) {
+        RtlInitNlsTables(
+            Peb->AnsiCodePageData,
+            Peb->OemCodePageData,
+            Peb->UnicodeCaseTableData,
+            &InitTableInfo
+            );
+
+        RtlResetRtlTranslations(&InitTableInfo);
+    }
 
 #if DBG
 
@@ -897,7 +949,7 @@ Return Value:
             LdrpDefaultPath = *(PUNICODE_STRING)&ProcessParameters->DllPath;
             }
         else {
-            LdrpInitializationFailure( STATUS_UNSUCCESSFUL );
+            RtlAnsiStringToUnicodeString(&LdrpDefaultPath, &SystemDllPath, TRUE);
             }
 
         StaticCurDir = TRUE;
@@ -945,17 +997,18 @@ Return Value:
     // p = strrchr(FullImageName, '\\');
     pp = UNICODE_NULL;
     p = FullImageName.Buffer;
-    while (*p) {
-        if (*p++ == (WCHAR)'\\') {
-            pp = p;
+    if (p) {
+        while (*p) {
+            if (*p++ == (WCHAR)'\\') {
+                pp = p;
+            }
         }
+        LdrDataTableEntry->FullDllName.Length = (USHORT)((ULONG_PTR)p - (ULONG_PTR)FullImageName.Buffer);
+        LdrDataTableEntry->FullDllName.MaximumLength = LdrDataTableEntry->FullDllName.Length + (USHORT)sizeof(UNICODE_NULL);
     }
 
-    LdrDataTableEntry->FullDllName.Length = (USHORT)((ULONG)p - (ULONG)FullImageName.Buffer);
-    LdrDataTableEntry->FullDllName.MaximumLength = LdrDataTableEntry->FullDllName.Length + (USHORT)sizeof(UNICODE_NULL);
-
     if (pp) {
-       LdrDataTableEntry->BaseDllName.Length = (USHORT)((ULONG)p - (ULONG)pp);
+       LdrDataTableEntry->BaseDllName.Length = (USHORT)((ULONG_PTR)p - (ULONG_PTR)pp);
        LdrDataTableEntry->BaseDllName.MaximumLength = LdrDataTableEntry->BaseDllName.Length + (USHORT)sizeof(UNICODE_NULL);
        LdrDataTableEntry->BaseDllName.Buffer = RtlAllocateHeap(Peb->ProcessHeap, 0,
                                                                LdrDataTableEntry->BaseDllName.MaximumLength

@@ -2595,7 +2595,7 @@ ChooseFontA(LPCHOOSEFONTA pCFA)
                (LPWSTR)pCFW->lpTemplateName, cchTemplateName);
          }
       } else {
-         (DWORD)pCFW->lpTemplateName = (DWORD)pCFA->lpTemplateName;
+         pCFW->lpTemplateName = (LPCWSTR)pCFA->lpTemplateName;
       }
    } else {
       pCFW->lpTemplateName = NULL;

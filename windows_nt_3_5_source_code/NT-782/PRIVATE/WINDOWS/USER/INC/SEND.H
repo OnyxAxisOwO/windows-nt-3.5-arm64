@@ -917,7 +917,7 @@ errorexit:                                 \
  */
 #define LARGECOPYOPT2(type, src, dst, cch, phSection) \
     if (src) {                                              \
-        (PBYTE)mp.pmsg->dst = (PBYTE)CALCDELTA;             \
+        mp.pmsg->dst = (__typeof__(mp.pmsg->dst))(unsigned long long)CALCDELTA; \
         if (!LargeCopyIn##type((PMSGPTRS)&mp, (PBYTE)(src), cch, phSection)) \
             MSGERROR();                                     \
     } else {                                                \
@@ -947,7 +947,7 @@ errorexit:                                 \
 
 #define FIRSTLARGECOPYBYTESOPT(src, cb)         LARGECOPYOPT2(LPSTR,src,src,cb,&mp.pmsg->hSection)
 #define FIRSTLARGECOPYBYTESOPT2(src, dst, cb)   LARGECOPYOPT2(LPSTR,src,dst,cb,&mp.pmsg->hSection)
-#define LARGECOPYBYTESOPT(src, cb, hs)          LARGECOPYOPT2(LPSTR,src,src,cb,&mp.pmsg->##hs)
+#define LARGECOPYBYTESOPT(src, cb, hs)          LARGECOPYOPT2(LPSTR,src,src,cb,&mp.pmsg->hs)
 
 
 /*

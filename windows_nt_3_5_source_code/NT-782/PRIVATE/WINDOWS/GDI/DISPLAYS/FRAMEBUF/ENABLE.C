@@ -453,7 +453,7 @@ DEVMODEW *pdm)
 
                 cOutputModes--;
 
-                pdm = (LPDEVMODEW) ( ((ULONG)pdm) + sizeof(DEVMODEW) +
+                pdm = (LPDEVMODEW) ( ((PUCHAR)pdm) + sizeof(DEVMODEW) +
                                                    DRIVER_EXTRA_SIZE);
 
                 cbOutputSize += (sizeof(DEVMODEW) + DRIVER_EXTRA_SIZE);

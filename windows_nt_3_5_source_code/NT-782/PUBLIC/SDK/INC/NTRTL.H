@@ -1403,6 +1403,9 @@ RtlUnicodeStringToInteger (
 #ifdef _NTSYSTEM_
 extern BOOLEAN  NlsMbCodePageTag;    // TRUE -> Multibyte CP, FALSE -> Singlebyte
 extern BOOLEAN  NlsMbOemCodePageTag; // TRUE -> Multibyte CP, FALSE -> Singlebyte
+#elif defined(_ARM64_)
+extern NTSYSAPI BOOLEAN  NlsMbCodePageTag;
+extern NTSYSAPI BOOLEAN  NlsMbOemCodePageTag;
 #else
 extern BOOLEAN  *NlsMbCodePageTag;    // TRUE -> Multibyte CP, FALSE -> Singlebyte
 extern BOOLEAN  *NlsMbOemCodePageTag; // TRUE -> Multibyte CP, FALSE -> Singlebyte
@@ -1778,7 +1781,7 @@ RtlxUnicodeStringToAnsiSize(
 //      );
 //
 
-#ifdef _NTSYSTEM_
+#if defined(_NTSYSTEM_) || defined(_ARM64_)
 #define RtlUnicodeStringToAnsiSize(STRING) (                  \
     NlsMbCodePageTag ?                                        \
     RtlxUnicodeStringToAnsiSize(STRING) :                     \
@@ -1809,7 +1812,7 @@ RtlxUnicodeStringToOemSize(
 //      );
 //
 
-#ifdef _NTSYSTEM_
+#if defined(_NTSYSTEM_) || defined(_ARM64_)
 #define RtlUnicodeStringToOemSize(STRING) (                   \
     NlsMbOemCodePageTag ?                                     \
     RtlxUnicodeStringToOemSize(STRING) :                      \
@@ -1854,7 +1857,7 @@ RtlxAnsiStringToUnicodeSize(
 //      );
 //
 
-#ifdef _NTSYSTEM_
+#if defined(_NTSYSTEM_) || defined(_ARM64_)
 #define RtlAnsiStringToUnicodeSize(STRING) (                 \
     NlsMbCodePageTag ?                                       \
     RtlxAnsiStringToUnicodeSize(STRING) :                    \
@@ -1885,7 +1888,7 @@ RtlxOemStringToUnicodeSize(
 //      );
 //
 
-#ifdef _NTSYSTEM_
+#if defined(_NTSYSTEM_) || defined(_ARM64_)
 #define RtlOemStringToUnicodeSize(STRING) (                  \
     NlsMbOemCodePageTag ?                                    \
     RtlxOemStringToUnicodeSize(STRING) :                     \

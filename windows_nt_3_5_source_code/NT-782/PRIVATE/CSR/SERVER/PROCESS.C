@@ -402,7 +402,7 @@ CsrCreateProcess(
                           CallingProcess->ServerDllPerProcessData[i],
                           CsrLoadedServerDll[i]->PerProcessDataLength
                          );
-            ProcessDataPtr = (PVOID)QUAD_ALIGN((ULONG)ProcessDataPtr + CsrLoadedServerDll[i]->PerProcessDataLength);
+            ProcessDataPtr = (PVOID)QUAD_ALIGN((ULONG_PTR)ProcessDataPtr + CsrLoadedServerDll[i]->PerProcessDataLength);
         }
         else {
             Process->ServerDllPerProcessData[i] = NULL;
@@ -860,7 +860,7 @@ CsrInitializeThreadData(
                             CsrLoadedServerDll[i]->PerThreadDataLength
                             );
                 }
-            ThreadDataPtr = (PVOID)QUAD_ALIGN((ULONG)ThreadDataPtr + CsrLoadedServerDll[i]->PerThreadDataLength);
+            ThreadDataPtr = (PVOID)QUAD_ALIGN((ULONG_PTR)ThreadDataPtr + CsrLoadedServerDll[i]->PerThreadDataLength);
             }
         else {
             Thread->ServerDllPerThreadData[i] = NULL;

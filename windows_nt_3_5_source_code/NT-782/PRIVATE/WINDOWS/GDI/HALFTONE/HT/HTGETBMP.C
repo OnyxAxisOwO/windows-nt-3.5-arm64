@@ -346,7 +346,7 @@ Revision History:
                 return;                                                     \
             }                                                               \
                                                                             \
-            (LPBYTE)pPrims += ColorInfoIncrement;                           \
+            pPrims = (__typeof__(pPrims))((LPBYTE)pPrims + ColorInfoIncrement);                           \
         }                                                                   \
                                                                             \
     } else {                                                                \
@@ -387,7 +387,7 @@ Revision History:
                 pPrims->ClrStruc = (SrcByte & SrcMask) ? Map1 : Map0;       \
             }                                                               \
                                                                             \
-            (LPBYTE)pPrims += ColorInfoIncrement;                           \
+            pPrims = (__typeof__(pPrims))((LPBYTE)pPrims + ColorInfoIncrement);                           \
         }                                                                   \
     }                                                                       \
 }
@@ -431,7 +431,7 @@ Revision History:
                 SrcByte = *pSource++;                                       \
             }                                                               \
                                                                             \
-            (LPBYTE)pPrims += ColorInfoIncrement;                           \
+            pPrims = (__typeof__(pPrims))((LPBYTE)pPrims + ColorInfoIncrement);                           \
         }                                                                   \
                                                                             \
     } else {                                                                \
@@ -489,7 +489,7 @@ Revision History:
                 }                                                           \
             }                                                               \
                                                                             \
-            (LPBYTE)pPrims += ColorInfoIncrement;                           \
+            pPrims = (__typeof__(pPrims))((LPBYTE)pPrims + ColorInfoIncrement);                           \
         }                                                                   \
     }                                                                       \
 }
@@ -516,7 +516,7 @@ Revision History:
             }                                                               \
                                                                             \
             ++pSource;                                                      \
-            (LPBYTE)pPrims += ColorInfoIncrement;                           \
+            pPrims = (__typeof__(pPrims))((LPBYTE)pPrims + ColorInfoIncrement);                           \
         }                                                                   \
                                                                             \
     } else {                                                                \
@@ -537,7 +537,7 @@ Revision History:
                 pPrims->ClrStruc = pMapping[*(pSource - 1)];                \
             }                                                               \
                                                                             \
-            (LPBYTE)pPrims += ColorInfoIncrement;                           \
+            pPrims = (__typeof__(pPrims))((LPBYTE)pPrims + ColorInfoIncrement);                           \
         }                                                                   \
     }                                                                       \
 }
@@ -797,7 +797,7 @@ typedef struct _PCLUT4 {
             }                                                               \
                                                                             \
             ++pSrc;                                                         \
-            (LPBYTE)pPrims += ColorInfoIncrement;                           \
+            pPrims = (__typeof__(pPrims))((LPBYTE)pPrims + ColorInfoIncrement);                           \
         }                                                                   \
                                                                             \
     } else {                                                                \
@@ -818,7 +818,7 @@ typedef struct _PCLUT4 {
                 pPrims->ClrStruc = IDXMACRO(pMap,(pSrc - 1));               \
             }                                                               \
                                                                             \
-            (LPBYTE)pPrims += ColorInfoIncrement;                           \
+            pPrims = (__typeof__(pPrims))((LPBYTE)pPrims + ColorInfoIncrement);                           \
         }                                                                   \
     }                                                                       \
 }
@@ -846,7 +846,7 @@ typedef struct _PCLUT4 {
             }                                                               \
                                                                             \
             ++p3b;                                                          \
-            (LPBYTE)pPrims += ColorInfoIncrement;                           \
+            pPrims = (__typeof__(pPrims))((LPBYTE)pPrims + ColorInfoIncrement);                           \
         }                                                                   \
                                                                             \
     } else {                                                                \
@@ -867,7 +867,7 @@ typedef struct _PCLUT4 {
                 pPrims->ClrStruc = MONO_24BPP(pMap,(p3b-1));                 \
             }                                                               \
                                                                             \
-            (LPBYTE)pPrims += ColorInfoIncrement;                           \
+            pPrims = (__typeof__(pPrims))((LPBYTE)pPrims + ColorInfoIncrement);                           \
         }                                                                   \
     }                                                                       \
 }
@@ -902,7 +902,7 @@ typedef struct _PCLUT4 {
             }                                                               \
                                                                             \
             ++pSrc;                                                         \
-            (LPBYTE)pPrims += ColorInfoIncrement;                           \
+            pPrims = (__typeof__(pPrims))((LPBYTE)pPrims + ColorInfoIncrement);                           \
         }                                                                   \
                                                                             \
     } else {                                                                \
@@ -924,7 +924,7 @@ typedef struct _PCLUT4 {
                 pPrims->ClrStruc = XX0TOPRIM(pMap,Src,rs1,rs2);             \
             }                                                               \
                                                                             \
-            (LPBYTE)pPrims += ColorInfoIncrement;                           \
+            pPrims = (__typeof__(pPrims))((LPBYTE)pPrims + ColorInfoIncrement);                           \
         }                                                                   \
     }                                                                       \
 }
@@ -961,7 +961,7 @@ typedef struct _PCLUT4 {
             }                                                               \
                                                                             \
             ++pSrc;                                                         \
-            (LPBYTE)pPrims += ColorInfoIncrement;                           \
+            pPrims = (__typeof__(pPrims))((LPBYTE)pPrims + ColorInfoIncrement);                           \
         }                                                                   \
                                                                             \
     } else {                                                                \
@@ -983,7 +983,7 @@ typedef struct _PCLUT4 {
                 pPrims->ClrStruc = XYZTOPRIM(pMap,Src,rs1,rs2,rs3);         \
             }                                                               \
                                                                             \
-            (LPBYTE)pPrims += ColorInfoIncrement;                           \
+            pPrims = (__typeof__(pPrims))((LPBYTE)pPrims + ColorInfoIncrement);                           \
         }                                                                   \
     }                                                                       \
 }

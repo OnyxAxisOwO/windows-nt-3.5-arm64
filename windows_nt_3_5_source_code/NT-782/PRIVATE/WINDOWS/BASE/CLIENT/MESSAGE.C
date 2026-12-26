@@ -254,7 +254,7 @@ ExtendVirtualBuffer(
             }
 
         NewCommitSize =
-            ((ULONG)ROUND_UP_TO_PAGES( (ULONG)Address + 1 ) - (ULONG)Buffer->CommitLimit);
+            (ULONG)((ULONG_PTR)ROUND_UP_TO_PAGES( (ULONG_PTR)Address + 1 ) - (ULONG_PTR)Buffer->CommitLimit);
 
         NewCommitLimit = VirtualAlloc( Buffer->CommitLimit,
                                        NewCommitSize,
@@ -263,7 +263,7 @@ ExtendVirtualBuffer(
                                      );
         if (NewCommitLimit != NULL) {
             Buffer->CommitLimit = (PVOID)
-                ((ULONG)NewCommitLimit + NewCommitSize);
+                ((ULONG_PTR)NewCommitLimit + NewCommitSize);
 
             return TRUE;
             }
@@ -394,7 +394,7 @@ BaseDllFormatMessage(
         }
 
     Result = 0;
-    if (CreateVirtualBuffer( &Buffer, nSize + 1, 0 )) try {
+    if (CreateVirtualBuffer( &Buffer, (nSize + 1) * sizeof(WCHAR), 0 )) try {
         UnicodeString.Buffer = NULL;
         MaximumWidth = dwFlags & FORMAT_MESSAGE_MAX_WIDTH_MASK;
         if (MaximumWidth == FORMAT_MESSAGE_MAX_WIDTH_MASK) {

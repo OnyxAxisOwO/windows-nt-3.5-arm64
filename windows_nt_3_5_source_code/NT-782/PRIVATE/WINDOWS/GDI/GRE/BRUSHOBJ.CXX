@@ -1699,7 +1699,7 @@ VOID RBRUSH::vFreeOrCacheRBrush(RBTYPE rbtype)
         // There's no cached RBRUSH, so cache this one.
         //
         if ((pOldRbrush = (PRBRUSH)
-               InterlockedExchange((LPLONG)pprbrush, (LONG)this))
+               __atomic_exchange_n(pprbrush, (PRBRUSH)this, __ATOMIC_SEQ_CST))
                != NULL)
         {
             //

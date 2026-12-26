@@ -64,8 +64,9 @@ Return Value:
 --*/
 
 {
-    LONG Temp, Diff;
-    ULONG TotalCountBytes, VA, OldBase, SizeOfBlock;
+    LONG_PTR Diff;
+    ULONG TotalCountBytes, SizeOfBlock;
+    ULONG_PTR VA, OldBase;
     PUCHAR FixupVA;
     USHORT Offset;
     PUSHORT NextOffset;
@@ -75,7 +76,7 @@ Return Value:
     RTL_PAGED_CODE();
 
     NtHeaders = RtlImageNtHeader( NewBase );
-    OldBase = NtHeaders->OptionalHeader.ImageBase;
+    OldBase = (ULONG_PTR)NtHeaders->OptionalHeader.ImageBase;
 
     //
     // Locate the relocation section.
@@ -106,10 +107,10 @@ Return Value:
         TotalCountBytes -= SizeOfBlock;
         SizeOfBlock -= sizeof(IMAGE_BASE_RELOCATION);
         SizeOfBlock /= sizeof(USHORT);
-        NextOffset = (PUSHORT)((ULONG)NextBlock + sizeof(IMAGE_BASE_RELOCATION));
+        NextOffset = (PUSHORT)((ULONG_PTR)NextBlock + sizeof(IMAGE_BASE_RELOCATION));
 
-        VA = (ULONG)NewBase + NextBlock->VirtualAddress;
-        Diff = (LONG)NewBase - (LONG)OldBase;
+        VA = (ULONG_PTR)NewBase + NextBlock->VirtualAddress;
+        Diff = (LONG_PTR)NewBase - (LONG_PTR)OldBase;
 
         if ( !(NextBlock = LdrProcessRelocationBlock(VA,SizeOfBlock,NextOffset,Diff)) ) {
 #if DBG
@@ -124,10 +125,10 @@ Return Value:
 
 PIMAGE_BASE_RELOCATION
 LdrProcessRelocationBlock(
-    IN ULONG VA,
+    IN ULONG_PTR VA,
     IN ULONG SizeOfBlock,
     IN PUSHORT NextOffset,
-    IN LONG Diff
+    IN LONG_PTR Diff
     )
 {
     PUCHAR FixupVA;
@@ -147,12 +148,16 @@ LdrProcessRelocationBlock(
 
        switch ((*NextOffset) >> 12) {
 
+            case IMAGE_REL_BASED_DIR64 :
+                *(LONGLONG UNALIGNED *)FixupVA += (LONGLONG)Diff;
+                break;
+
             case IMAGE_REL_BASED_HIGHLOW :
                 //
                 // HighLow - (32-bits) relocate the high and low half
                 //      of an address.
                 //
-                *(LONG UNALIGNED *)FixupVA += Diff;
+                *(LONG UNALIGNED *)FixupVA += (LONG)Diff;
                 break;
 
             case IMAGE_REL_BASED_HIGH :

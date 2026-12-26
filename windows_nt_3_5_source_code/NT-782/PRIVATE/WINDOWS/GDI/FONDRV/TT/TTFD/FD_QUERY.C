@@ -248,7 +248,7 @@ ttfdQueryFont (
     DHPDEV dhpdev,
     HFF    hff,
     ULONG  iFace,
-    ULONG *pid
+    ULONG_PTR *pid
     )
 {
     DONTUSE(dhpdev);
@@ -266,7 +266,7 @@ ttfdQueryFont (
 // ttfdFree can ignore this.  IFIMETRICS will be deleted with the FONTFILE
 // structure.
 //
-    *pid = (ULONG) NULL;
+    *pid = (ULONG_PTR) NULL;
 
 //
 // Return the pointer to the precomputed IFIMETRICS in the PFF.
@@ -1077,7 +1077,7 @@ SIZE_T cQueryKerningPairs(
 PVOID
 pvHandleKerningPairs(
     HFF     hff,
-    ULONG   *pid
+    ULONG_PTR *pid
     )
 {
     DYNAMICDATA *pdd;
@@ -1085,7 +1085,7 @@ pvHandleKerningPairs(
 // set *pid to NULL right now that way if we except the exception handler
 // in the calling routine will know not to deallocate any memory
 
-    *pid = (ULONG) NULL;
+    *pid = (ULONG_PTR) NULL;
 
 // make sure the file is still around
 
@@ -1099,8 +1099,8 @@ pvHandleKerningPairs(
 // We will pass a pointer to the DYNAMICDATA structure as the id.
 
     ASSERTGDI (
-        sizeof(ULONG) == sizeof(DYNAMICDATA *),
-        "gdisrv!ttfdQueryFontTree(): BIG TROUBLE--pointers are not ULONG size\n"
+        sizeof(ULONG_PTR) == sizeof(DYNAMICDATA *),
+        "gdisrv!ttfdQueryFontTree(): BIG TROUBLE--pointers are not ULONG_PTR size\n"
         );
 
 //
@@ -1177,7 +1177,7 @@ pvHandleKerningPairs(
     // set this here so that if we except the exception handler will know to
     // deallocate the data just allocated.
 
-        *pid = (ULONG) pdd;
+        *pid = (ULONG_PTR) pdd;
 
     // Fill in the array.
 
@@ -1206,7 +1206,7 @@ pvHandleKerningPairs(
     }
     else
     {
-        *pid = (ULONG) (((DYNAMICDATA*) PFF(hff)->pkp) - 1);
+        *pid = (ULONG_PTR) (((DYNAMICDATA*) PFF(hff)->pkp) - 1);
     }
 
 //
@@ -1263,7 +1263,7 @@ ttfdQueryFontTree (
     HFF     hff,
     ULONG   iFace,
     ULONG   iMode,
-    ULONG   *pid
+    ULONG_PTR *pid
     )
 {
 
@@ -1287,7 +1287,7 @@ ttfdQueryFontTree (
     // There are no ligatures currently not supported,
     // therefore we return NULL.
     //
-        *pid = (ULONG) NULL;
+        *pid = (ULONG_PTR) NULL;
 
         return ((PVOID) NULL);
 
@@ -1296,7 +1296,7 @@ ttfdQueryFontTree (
     // ttfdFree can ignore this because the glyph set will be deleted with
     // the FONTFILE structure.
     //
-        *pid = (ULONG) NULL;
+        *pid = (ULONG_PTR) NULL;
 
         return ((PVOID) PFF(hff)->pgset);
 

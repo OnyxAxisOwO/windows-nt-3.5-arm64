@@ -31,7 +31,7 @@ typedef struct {
 typedef uint16 (*MappingFunc) (const uint8 *, uint16);
 
 typedef struct sfac_ClientRec {
-	int32               lClientID;          /* User ID Number                           */
+	LONG_PTR            lClientID;          /* User ID Number                           */
 	GetSFNTFunc         GetSfntFragmentPtr; /* User function to eat sfnt                */
 	ReleaseSFNTFunc     ReleaseSfntFrag;    /* User function to relase sfnt             */
 	int16               sIndexToLocFormat;  /* Format of loca table                     */

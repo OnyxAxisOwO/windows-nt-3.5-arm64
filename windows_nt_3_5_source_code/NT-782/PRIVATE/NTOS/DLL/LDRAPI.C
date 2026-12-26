@@ -731,7 +731,7 @@ Return Value:
         }
         *dst = '\0';
 
-        Thunk.u1.AddressOfData = FunctionName;
+        Thunk.u1.AddressOfData = (ULONGLONG)(ULONG_PTR)FunctionName;
 
     } else {
 #if DEVL
@@ -770,7 +770,7 @@ Return Value:
         st = LdrpSnapThunk(LdrDataTableEntry->DllBase, 0, &Thunk, ExportDirectory, ExportSize, FALSE,NULL);
 
         if ( NT_SUCCESS(st) ) {
-            *ProcedureAddress = Thunk.u1.Function;
+            *ProcedureAddress = (PVOID)(ULONG_PTR)Thunk.u1.Function;
         }
     } finally {
         if ( FunctionName && (FunctionName != (PIMAGE_IMPORT_BY_NAME) FunctionNameBuffer) ) {

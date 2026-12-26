@@ -300,7 +300,7 @@ HalSetEnvironmentVariable (
 //
 //
 
-#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_) // ntddk ntndis
+#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_) || defined(_ARM64_) // ntddk ntndis
                                                 // ntddk ntndis
 NTHALAPI
 VOID

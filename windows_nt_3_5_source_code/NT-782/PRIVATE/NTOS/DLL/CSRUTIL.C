@@ -62,8 +62,9 @@ Return Value:
 
 {
     NTSTATUS Status;
-    PULONG PointerOffsets;
-    ULONG CountPointers, Pointer;
+    PULONG_PTR PointerOffsets;
+    ULONG CountPointers;
+    ULONG_PTR Pointer;
 
     //
     // Initialize the header of the message.
@@ -121,15 +122,15 @@ Return Value:
             //
 
             PointerOffsets = CaptureBuffer->MessagePointerOffsets;
-            CaptureBuffer->MessagePointerOffsets = (PULONG)
+            CaptureBuffer->MessagePointerOffsets = (PULONG_PTR)
                 ((PCHAR)CaptureBuffer->MessagePointerOffsets +
                 CsrPortMemoryRemoteDelta);
             CountPointers = CaptureBuffer->CountMessagePointers;
             while (CountPointers--) {
                 Pointer = *PointerOffsets++;
                 if (Pointer != 0) {
-                    *(PULONG)Pointer += CsrPortMemoryRemoteDelta;
-                    PointerOffsets[ -1 ] = Pointer - (ULONG)m;
+                    *(PULONG_PTR)Pointer += CsrPortMemoryRemoteDelta;
+                    PointerOffsets[ -1 ] = Pointer - (ULONG_PTR)m;
                     }
                 }
 
@@ -140,15 +141,15 @@ Return Value:
             //
 
             PointerOffsets = CaptureBuffer->CapturePointerOffsets;
-            CaptureBuffer->CapturePointerOffsets = (PULONG)
+            CaptureBuffer->CapturePointerOffsets = (PULONG_PTR)
                 ((PCHAR)CaptureBuffer->CapturePointerOffsets +
                 CsrPortMemoryRemoteDelta);
             CountPointers = CaptureBuffer->CountCapturePointers;
             while (CountPointers--) {
                 Pointer = *PointerOffsets++;
                 if (Pointer != 0) {
-                    *(PULONG)Pointer += CsrPortMemoryRemoteDelta;
-                    PointerOffsets[ -1 ] = Pointer - (ULONG)CaptureBuffer;
+                    *(PULONG_PTR)Pointer += CsrPortMemoryRemoteDelta;
+                    PointerOffsets[ -1 ] = Pointer - (ULONG_PTR)CaptureBuffer;
                     }
                 }
             }
@@ -199,7 +200,7 @@ Return Value:
             // the offsets pointers to pointers into back into pointers
             //
 
-            CaptureBuffer->MessagePointerOffsets = (PULONG)
+            CaptureBuffer->MessagePointerOffsets = (PULONG_PTR)
                 ((PCHAR)CaptureBuffer->MessagePointerOffsets -
                 CsrPortMemoryRemoteDelta);
             PointerOffsets = CaptureBuffer->MessagePointerOffsets;
@@ -207,9 +208,9 @@ Return Value:
             while (CountPointers--) {
                 Pointer = *PointerOffsets++;
                 if (Pointer != 0) {
-                    Pointer += (ULONG)m;
+                    Pointer += (ULONG_PTR)m;
                     PointerOffsets[ -1 ] = Pointer;
-                    *(PULONG)Pointer -= CsrPortMemoryRemoteDelta;
+                    *(PULONG_PTR)Pointer -= CsrPortMemoryRemoteDelta;
                     }
                 }
 
@@ -219,7 +220,7 @@ Return Value:
             // the offsets pointers to pointers into back into pointers
             //
 
-            CaptureBuffer->CapturePointerOffsets = (PULONG)
+            CaptureBuffer->CapturePointerOffsets = (PULONG_PTR)
                 ((PCHAR)CaptureBuffer->CapturePointerOffsets -
                 CsrPortMemoryRemoteDelta);
             PointerOffsets = CaptureBuffer->CapturePointerOffsets;
@@ -227,9 +228,9 @@ Return Value:
             while (CountPointers--) {
                 Pointer = *PointerOffsets++;
                 if (Pointer != 0) {
-                    Pointer += (ULONG)CaptureBuffer;
+                    Pointer += (ULONG_PTR)CaptureBuffer;
                     PointerOffsets[ -1 ] = Pointer;
-                    *(PULONG)Pointer -= CsrPortMemoryRemoteDelta;
+                    *(PULONG_PTR)Pointer -= CsrPortMemoryRemoteDelta;
                     }
                 }
             }
@@ -318,8 +319,8 @@ Return Value:
     // points to data whose length is not aligned on a 32-bit boundary.
     //
 
-    Size += sizeof( CSR_CAPTURE_HEADER ) + (CountPointers * sizeof( PVOID ));
-    Size = (Size + (3 * (CountPointers+1))) & ~3;
+    Size += sizeof( CSR_CAPTURE_HEADER ) + (CountPointers * sizeof( ULONG_PTR ));
+    Size = (Size + ((sizeof(ULONG_PTR) - 1) * (CountPointers+1))) & ~(sizeof(ULONG_PTR) - 1);
 
     //
     // Allocate the capture buffer from the Port Memory Heap.
@@ -327,6 +328,11 @@ Return Value:
 
     CaptureBuffer = RtlAllocateHeap( CsrPortHeap, 0, Size );
     if (CaptureBuffer == NULL) {
+        PULONG _h = (PULONG)CsrPortHeap;
+        DbgPrint("CSRDLL: RtlAllocateHeap(CsrPortHeap=%p, sz=%lu) NULL! w0..7=%08X %08X %08X %08X %08X %08X %08X %08X\n",
+                 CsrPortHeap, Size,
+                 _h ? _h[0] : 0, _h ? _h[1] : 0, _h ? _h[2] : 0, _h ? _h[3] : 0,
+                 _h ? _h[4] : 0, _h ? _h[5] : 0, _h ? _h[6] : 0, _h ? _h[7] : 0);
 
         //
         // FIX, FIX - need to attempt the receive lost reply messages to
@@ -353,13 +359,13 @@ Return Value:
     //
 
     if (CountPointers != 0) {
-        CaptureBuffer->MessagePointerOffsets = (PULONG)(CaptureBuffer + 1);
+        CaptureBuffer->MessagePointerOffsets = (PULONG_PTR)(CaptureBuffer + 1);
 
         CaptureBuffer->CapturePointerOffsets =
             CaptureBuffer->MessagePointerOffsets + CountMessagePointers;
 
         RtlZeroMemory( CaptureBuffer->MessagePointerOffsets,
-                       CountPointers * sizeof( ULONG )
+                       CountPointers * sizeof( ULONG_PTR )
                      );
 
         CaptureBuffer->FreeSpace = (PCHAR)
@@ -458,10 +464,10 @@ Return Value:
         *Pointer = CaptureBuffer->FreeSpace;
 
         //
-        // Round the length up to a multiple of 4
+        // Round the length up to a pointer alignment boundary
         //
 
-        Length = (Length + 3) & ~3;
+        Length = (Length + (sizeof(ULONG_PTR) - 1)) & ~(sizeof(ULONG_PTR) - 1);
 
         //
         // Update the free space pointer to point to the next available byte
@@ -479,7 +485,7 @@ Return Value:
     //
 
     CaptureBuffer->MessagePointerOffsets[ CaptureBuffer->CountMessagePointers++ ] =
-        (ULONG)Pointer;
+        (ULONG_PTR)Pointer;
 
     //
     // Returned the actual length allocated.
@@ -529,10 +535,10 @@ Return Value:
     *Pointer = CaptureBuffer->FreeSpace;
 
     //
-    // Round the length up to a multiple of 4
+    // Round the length up to a pointer alignment boundary
     //
 
-    Length = (Length + 3) & ~3;
+    Length = (Length + (sizeof(ULONG_PTR) - 1)) & ~(sizeof(ULONG_PTR) - 1);
 
     //
     // Update the free space pointer to point to the next available byte in the
@@ -548,7 +554,7 @@ Return Value:
     //
 
     CaptureBuffer->CapturePointerOffsets[ CaptureBuffer->CountCapturePointers++ ] =
-        (ULONG)Pointer;
+        (ULONG_PTR)Pointer;
 
     //
     // Returned the actual length allocated.
@@ -774,14 +780,14 @@ Return Value:
                (Alignment == 4) || (Alignment == 8));
         StartAddress = (volatile CHAR *)Address;
 
-        if (((ULONG)StartAddress & (Alignment - 1)) != 0) {
+        if (((ULONG_PTR)StartAddress & (Alignment - 1)) != 0) {
             RtlRaiseStatus(STATUS_DATATYPE_MISALIGNMENT);
         } else {
             //
             // BUG, BUG - this should not be necessary once the 386 kernel
             // makes system space inaccessable to user mode.
             //
-            if ((ULONG)StartAddress > CsrNtSysInfo.MaximumUserModeAddress) {
+            if ((ULONG_PTR)StartAddress > CsrNtSysInfo.MaximumUserModeAddress) {
                 RtlRaiseStatus(STATUS_ACCESS_VIOLATION);
             }
 
@@ -845,7 +851,7 @@ Return Value:
                (Alignment == 4) || (Alignment == 8));
         StartAddress = (volatile CHAR *)Address;
 
-        if (((ULONG)StartAddress & (Alignment - 1)) != 0) {
+        if (((ULONG_PTR)StartAddress & (Alignment - 1)) != 0) {
             RtlRaiseStatus(STATUS_DATATYPE_MISALIGNMENT);
         } else {
             Temp = *StartAddress;

@@ -60,7 +60,7 @@ vtfdQueryFont (
         DHPDEV dhpdev,
         HFF    hff,
         ULONG  iFace,
-        ULONG  *pid
+        ULONG_PTR *pid
         );
 
 PVOID
@@ -69,7 +69,7 @@ vtfdQueryFontTree (
     HFF     hff,
     ULONG   iFace,
     ULONG   iMode,
-    ULONG   *pid
+    ULONG_PTR *pid
     );
 
 LONG vtfdQueryFontData

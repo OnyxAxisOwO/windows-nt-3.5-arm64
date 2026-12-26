@@ -179,6 +179,31 @@ typedef struct __JUMP_BUFFER {
 
 #endif
 
+#if defined(_M_ARM64) || defined(_ARM64_)
+#define _JBLEN  24
+#define _JBTYPE unsigned long long
+
+typedef struct __JUMP_BUFFER {
+    unsigned long long Frame;
+    unsigned long long X19;
+    unsigned long long X20;
+    unsigned long long X21;
+    unsigned long long X22;
+    unsigned long long X23;
+    unsigned long long X24;
+    unsigned long long X25;
+    unsigned long long X26;
+    unsigned long long X27;
+    unsigned long long X28;
+    unsigned long long Fp;
+    unsigned long long Lr;
+    unsigned long long Sp;
+    unsigned long long Fpcr;
+    unsigned long long Fpsr;
+    double D[8];
+} _JUMP_BUFFER;
+#endif
+
 
 
 

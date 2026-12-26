@@ -7756,7 +7756,7 @@ Note:
     // object.
     //
 
-    (PIRP) (PsGetCurrentThread())->TopLevelIrp = Irp;
+    (PsGetCurrentThread())->TopLevelIrp = (ULONG)Irp;
     return;
 }
 

@@ -96,6 +96,19 @@ extern PFT *gppftPublic;
 
 class PDEVOBJ;
 
+LBOOL bInitPublicPFT ();
+PFE *ppfeGetAMatch
+(
+    XDCOBJ&        dco         ,
+    EXTLOGFONTW  *pelfwWishSrc ,
+    PWSZ          pwszFaceName ,
+    ULONG         ulMaxPenalty ,
+    FLONG         fl           ,
+    FLONG        *pflSim       ,
+    POINTL       *pptlSim      ,
+    FLONG        *pflAboutMatch
+);
+
 class PFTOBJ     /* pfto */
 {
     friend class PFFMEMOBJ;

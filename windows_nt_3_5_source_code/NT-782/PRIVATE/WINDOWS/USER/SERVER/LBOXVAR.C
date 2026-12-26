@@ -40,7 +40,7 @@ INT LBGetVariableHeightItemHeight(
 
         offsetHeight += itemNumber;
 
-        itemHeight = *(LPBYTE)((UINT)LocalLock(plb->rgpch)+(UINT)offsetHeight);
+        itemHeight = *(LPBYTE)((LPBYTE)LocalLock(plb->rgpch)+(UINT)offsetHeight);
 
         LocalUnlock(plb->rgpch);
         return (INT)itemHeight;

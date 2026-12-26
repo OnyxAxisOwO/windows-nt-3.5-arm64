@@ -846,7 +846,7 @@ Return Value:
     PVOID ProcedureAddress;
     STRING ProcedureName;
 
-    if ( (DWORD)lpProcName & 0xffff0000 ) {
+    if ( (ULONG_PTR)lpProcName > 0xffff ) {
         RtlInitString(&ProcedureName,lpProcName);
         Status = LdrGetProcedureAddress(
                         BasepMapModuleHandle( hModule, FALSE ),
@@ -859,7 +859,7 @@ Return Value:
         Status = LdrGetProcedureAddress(
                         BasepMapModuleHandle( hModule, FALSE ),
                         NULL,
-                        (ULONG)lpProcName,
+                        (ULONG)(ULONG_PTR)lpProcName,
                         &ProcedureAddress
                         );
         }
@@ -1390,7 +1390,7 @@ WINAPI
 EnumResourceTypesA(
     HMODULE hModule,
     ENUMRESTYPEPROC lpEnumFunc,
-    LONG lParam
+    LONG_PTR lParam
     )
 
 /*++
@@ -1600,7 +1600,7 @@ EnumResourceNamesA(
     HMODULE hModule,
     LPCSTR lpType,
     ENUMRESNAMEPROC lpEnumFunc,
-    LONG lParam
+    LONG_PTR lParam
     )
 
 /*++
@@ -1845,7 +1845,7 @@ EnumResourceLanguagesA(
     LPCSTR lpType,
     LPCSTR lpName,
     ENUMRESLANGPROC lpEnumFunc,
-    LONG lParam
+    LONG_PTR lParam
     )
 
 /*++
@@ -2355,7 +2355,7 @@ APIENTRY
 EnumResourceTypesW(
     HMODULE hModule,
     ENUMRESTYPEPROC lpEnumFunc,
-    LONG lParam
+    LONG_PTR lParam
     )
 
 /*++
@@ -2560,7 +2560,7 @@ EnumResourceNamesW(
     HMODULE hModule,
     LPCWSTR lpType,
     ENUMRESNAMEPROC lpEnumFunc,
-    LONG lParam
+    LONG_PTR lParam
     )
 
 /*++
@@ -2798,7 +2798,7 @@ EnumResourceLanguagesW(
     LPCWSTR lpType,
     LPCWSTR lpName,
     ENUMRESLANGPROC lpEnumFunc,
-    LONG lParam
+    LONG_PTR lParam
     )
 
 /*++

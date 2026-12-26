@@ -348,7 +348,7 @@ BOOL JNLPLAY::bStartRemoteJournal()
 * Wrote it.
 \**************************************************************************/
 
-JNLPLAY::bValidHeader()
+BOOL JNLPLAY::bValidHeader()
 {
     JNLMSG("bValidHeader reading the remote journal header\n");
 
@@ -384,7 +384,7 @@ JNLPLAY::bValidHeader()
 * Wrote it.
 \**************************************************************************/
 
-JNLPLAY::bGetDocHeader()
+BOOL JNLPLAY::bGetDocHeader()
 {
     BOOL bReturn = FALSE;
 
@@ -443,7 +443,7 @@ BOOL JNLPLAY::bInitPageRange(ULONG ulStart, ULONG ulEnd)
 BOOL bJnlDump = FALSE;
 #endif
 
-JNLPLAY::bRead(PBYTE pjData, ULONG cjData)
+BOOL JNLPLAY::bRead(PBYTE pjData, ULONG cjData)
 {
     ULONG cjDataIn;
 

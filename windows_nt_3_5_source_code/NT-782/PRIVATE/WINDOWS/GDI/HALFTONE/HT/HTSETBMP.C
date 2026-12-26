@@ -2315,7 +2315,7 @@ Revision History:
                 *pwBuf++ = GET_RGB555_INDEX(PCC.Color, uiDest);
             }
 
-            (LPBYTE)pwBuf += HTBrushData.ScanLinePadBytes;
+            pwBuf = (LPWORD)((LPBYTE)pwBuf + HTBrushData.ScanLinePadBytes);
         }
 
         break;

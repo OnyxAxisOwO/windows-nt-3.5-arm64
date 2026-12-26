@@ -1141,12 +1141,12 @@ SrvGetConsoleCP(
 \***************************************************************************/
 HBRUSH
 GetConsoleWindowBrush(
-    IN PWND pWnd
+    IN PVOID pWnd
     )
 {
     PCONSOLE_INFORMATION Console;
 
-    Console = (PCONSOLE_INFORMATION) _GetWindowLong(pWnd, GWL_USERDATA, FALSE);
+    Console = (PCONSOLE_INFORMATION) _GetWindowLong((PWND)pWnd, GWL_USERDATA, FALSE);
     if (!NT_SUCCESS(ValidateConsole(Console)) || !Console->CurrentScreenBuffer)
         return NULL;
 

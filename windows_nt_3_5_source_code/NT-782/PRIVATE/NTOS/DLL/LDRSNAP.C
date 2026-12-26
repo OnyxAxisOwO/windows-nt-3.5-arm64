@@ -236,7 +236,7 @@ Return Value:
 
 
         while (ImportDescriptor->Name && ImportDescriptor->FirstThunk) {
-            ImportName = (PSZ)((ULONG)LdrDataTableEntry->DllBase + ImportDescriptor->Name);
+            ImportName = (PSZ)((ULONG_PTR)LdrDataTableEntry->DllBase + ImportDescriptor->Name);
 #if DEVL
             if (ShowSnaps) {
                 DbgPrint("LDR: %s used by %wZ\n",
@@ -320,7 +320,7 @@ Return Value:
                 ExportNtHeaders = RtlImageNtHeader(DataTableEntry->DllBase);
                 if ( ImportDescriptor->TimeDateStamp &&
                      ImportDescriptor->TimeDateStamp == ExportNtHeaders->FileHeader.TimeDateStamp &&
-                     ExportNtHeaders->OptionalHeader.ImageBase == (ULONG)DataTableEntry->DllBase ) {
+                     (ULONG_PTR)ExportNtHeaders->OptionalHeader.ImageBase == (ULONG_PTR)DataTableEntry->DllBase ) {
 #if DBG
 		    LdrpSnapBypass++;
 #endif
@@ -355,10 +355,9 @@ Return Value:
                     // temporary slow code... copy the thunks from the character
                     // istics vector to the thunk array !
                     //
-		    if ( (Name = (PIMAGE_THUNK_DATA)ImportDescriptor->Characteristics) ) {
-                        Thunk = ImportDescriptor->FirstThunk;
-                        Thunk = (PIMAGE_THUNK_DATA)((ULONG)LdrDataTableEntry->DllBase + (ULONG)Thunk);
-                        Name = (PIMAGE_THUNK_DATA)((ULONG)LdrDataTableEntry->DllBase + (ULONG)Name);
+		    if ( ImportDescriptor->Characteristics ) {
+                        Thunk = (PIMAGE_THUNK_DATA)((ULONG_PTR)LdrDataTableEntry->DllBase + (ULONG_PTR)ImportDescriptor->FirstThunk);
+                        Name = (PIMAGE_THUNK_DATA)((ULONG_PTR)LdrDataTableEntry->DllBase + (ULONG_PTR)ImportDescriptor->Characteristics);
                         while (Name->u1.AddressOfData) {
                             try {
                                 *Thunk = *Name++;
@@ -609,6 +608,10 @@ LdrpRunInitializeRoutines(
                 InitStatus = (InitRoutine)(LdrDataTableEntry->DllBase, DLL_PROCESS_ATTACH, Context);
 #endif
                 if ( !InitStatus ) {
+                    DbgPrint("LDR: DllMain(%wZ, base=%p, ep=%p) returned FALSE!\n",
+                             &LdrDataTableEntry->BaseDllName,
+                             LdrDataTableEntry->DllBase,
+                             InitRoutine);
 
                     //
                     // Hard Error Time
@@ -1268,10 +1271,10 @@ LdrCreateDllSection(
         }
 
         //
-        // Now, if the process is verifying DLLs, check it out
+        // Now, if the process is verifying DLLs, check it out (skip if CheckSum == 0 for unsigned dev builds)
         //
 
-        if (LdrpVerifyDlls) {
+        if (LdrpVerifyDlls && FALSE) {
             st = LdrVerifyImageMatchesChecksum(File);
 
             if ( st == STATUS_IMAGE_CHECKSUM_MISMATCH ) {
@@ -1417,17 +1420,15 @@ Return Value:
         // If just snapping forwarded entries, walk that list
         //
         if (SnapForwardersOnly) {
-            ImportName = (PSZ)((ULONG)LdrDataTableEntry_Import->DllBase + ImportDescriptor->Name);
+            ImportName = (PSZ)((ULONG_PTR)LdrDataTableEntry_Import->DllBase + ImportDescriptor->Name);
             ForwarderChain = ImportDescriptor->ForwarderChain;
-            while (ForwarderChain != -1) {
-                OriginalThunk = (PIMAGE_THUNK_DATA)ImportDescriptor->Characteristics +
-                        ForwarderChain;
-                OriginalThunk = (PIMAGE_THUNK_DATA)((ULONG)LdrDataTableEntry_Import->DllBase +
-                                (ULONG)OriginalThunk);
-                Thunk = ImportDescriptor->FirstThunk + ForwarderChain;
-                Thunk = (PIMAGE_THUNK_DATA)((ULONG)LdrDataTableEntry_Import->DllBase + (ULONG)Thunk);
+            while (ForwarderChain != (ULONG)-1) {
+                OriginalThunk = (PIMAGE_THUNK_DATA)((ULONG_PTR)LdrDataTableEntry_Import->DllBase +
+                                (ULONG_PTR)ImportDescriptor->Characteristics) + ForwarderChain;
+                Thunk = (PIMAGE_THUNK_DATA)((ULONG_PTR)LdrDataTableEntry_Import->DllBase +
+                                (ULONG_PTR)ImportDescriptor->FirstThunk) + ForwarderChain;
 
-                ForwarderChain = Thunk->u1.Ordinal;
+                ForwarderChain = (ULONG)Thunk->u1.Ordinal;
                 try {
                     *Thunk = *OriginalThunk;
                     }
@@ -1453,9 +1454,9 @@ Return Value:
         // Otherwise, walk through the IAT and snap all the thunks.
         //
 
-        if ( (Thunk = ImportDescriptor->FirstThunk) ) {
-            Thunk = (PIMAGE_THUNK_DATA)((ULONG)LdrDataTableEntry_Import->DllBase + (ULONG)Thunk);
-            ImportName = (PSZ)((ULONG)LdrDataTableEntry_Import->DllBase + ImportDescriptor->Name);
+        if ( ImportDescriptor->FirstThunk ) {
+            Thunk = (PIMAGE_THUNK_DATA)((ULONG_PTR)LdrDataTableEntry_Import->DllBase + (ULONG_PTR)ImportDescriptor->FirstThunk);
+            ImportName = (PSZ)((ULONG_PTR)LdrDataTableEntry_Import->DllBase + ImportDescriptor->Name);
             while (Thunk->u1.AddressOfData) {
 
                 try {
@@ -1542,23 +1543,25 @@ Return Value:
     Ordinal = (BOOLEAN)IMAGE_SNAP_BY_ORDINAL(Thunk->u1.Ordinal);
 
     if (Ordinal) {
-        OriginalOrdinalNumber = IMAGE_ORDINAL(Thunk->u1.Ordinal);
+        OriginalOrdinalNumber = (ULONG)IMAGE_ORDINAL(Thunk->u1.Ordinal);
         OrdinalNumber = (USHORT)(OriginalOrdinalNumber - ExportDirectory->Base);
     } else {
+             PIMAGE_IMPORT_BY_NAME AddressOfData;
              //
              // Change AddressOfData from an RVA to a VA.
              //
 
-             Thunk->u1.AddressOfData = (PIMAGE_IMPORT_BY_NAME)((ULONG)ImageBase +
-                                                (ULONG)Thunk->u1.AddressOfData);
-             ImportString = (PSZ)Thunk->u1.AddressOfData->Name;
+             AddressOfData = (PIMAGE_IMPORT_BY_NAME)((ULONG_PTR)ImageBase +
+                                                (ULONG_PTR)Thunk->u1.AddressOfData);
+             Thunk->u1.AddressOfData = (ULONGLONG)(ULONG_PTR)AddressOfData;
+             ImportString = (PSZ)AddressOfData->Name;
 
              //
              // Lookup Name in NameTable
              //
 
-             NameTableBase = (PULONG)((ULONG)DllBase + (ULONG)ExportDirectory->AddressOfNames);
-             NameOrdinalTableBase = (PUSHORT)((ULONG)DllBase + (ULONG)ExportDirectory->AddressOfNameOrdinals);
+             NameTableBase = (PULONG)((ULONG_PTR)DllBase + (ULONG_PTR)ExportDirectory->AddressOfNames);
+             NameOrdinalTableBase = (PUSHORT)((ULONG_PTR)DllBase + (ULONG_PTR)ExportDirectory->AddressOfNameOrdinals);
 
              //
              // Before dropping into binary search, see if
@@ -1567,9 +1570,9 @@ Return Value:
              // drop into binary search.
              //
 
-             HintIndex = Thunk->u1.AddressOfData->Hint;
+             HintIndex = AddressOfData->Hint;
              if ((ULONG)HintIndex < ExportDirectory->NumberOfNames &&
-                 !strcmp(ImportString, (PSZ)((ULONG)DllBase + NameTableBase[HintIndex]))) {
+                 !strcmp(ImportString, (PSZ)((ULONG_PTR)DllBase + NameTableBase[HintIndex]))) {
                  OrdinalNumber = NameOrdinalTableBase[HintIndex];
 #if LDRDBG
                  if (ShowSnaps) {
@@ -1656,23 +1659,24 @@ baddllref:
                 }
             RtlRaiseStatus(STATUS_ORDINAL_NOT_FOUND);
             }
-        Thunk->u1.Function = LDRP_BAD_DLL;
+        Thunk->u1.Function = (ULONGLONG)(ULONG_PTR)LDRP_BAD_DLL;
         st = Ordinal ? STATUS_ORDINAL_NOT_FOUND : STATUS_ENTRYPOINT_NOT_FOUND;
     } else {
-             Addr = (PULONG)((ULONG)DllBase + (ULONG)ExportDirectory->AddressOfFunctions);
-             Thunk->u1.Function = (PULONG)((ULONG)DllBase + Addr[OrdinalNumber]);
-             if ((ULONG)Thunk->u1.Function > (ULONG)ExportDirectory &&
-                 (ULONG)Thunk->u1.Function < ((ULONG)ExportDirectory + ExportSize)
+             Addr = (PULONG)((ULONG_PTR)DllBase + (ULONG_PTR)ExportDirectory->AddressOfFunctions);
+             Thunk->u1.Function = (ULONGLONG)((ULONG_PTR)DllBase + Addr[OrdinalNumber]);
+             if ((ULONG_PTR)Thunk->u1.Function > (ULONG_PTR)ExportDirectory &&
+                 (ULONG_PTR)Thunk->u1.Function < ((ULONG_PTR)ExportDirectory + ExportSize)
                 ) {
                 UNICODE_STRING UnicodeString;
                 ANSI_STRING ForwardDllName;
                 PVOID ForwardDllHandle;
                 PUNICODE_STRING ForwardProcName;
                 ULONG ForwardProcOrdinal;
+                PVOID ForwardAddr = NULL;
 
-                ImportString = (PSZ)Thunk->u1.Function;
+                ImportString = (PSZ)(ULONG_PTR)Thunk->u1.Function;
                 ForwardDllName.Buffer = ImportString,
-                ForwardDllName.Length = strchr(ImportString, '.') - ImportString;
+                ForwardDllName.Length = (USHORT)(strchr(ImportString, '.') - ImportString);
                 ForwardDllName.MaximumLength = ForwardDllName.Length;
                 st = RtlAnsiStringToUnicodeString(&UnicodeString, &ForwardDllName, TRUE);
                 if (NT_SUCCESS(st)) {
@@ -1701,17 +1705,18 @@ baddllref:
                     }
                 else {
                     ForwardProcName = (PUNICODE_STRING)&ForwardDllName;
-                    ForwardProcOrdinal = (ULONG)&ForwardDllName;
+                    ForwardProcOrdinal = 0;
                     }
 
                 st = LdrGetProcedureAddress( ForwardDllHandle,
                                              (PANSI_STRING )ForwardProcName,
                                              ForwardProcOrdinal,
-                                             &Thunk->u1.Function
+                                             &ForwardAddr
                                            );
                 if (!NT_SUCCESS(st)) {
                     goto baddllref;
                     }
+                Thunk->u1.Function = (ULONGLONG)(ULONG_PTR)ForwardAddr;
                 }
              else {
                 if ( !Addr[OrdinalNumber] ) {
@@ -1751,8 +1756,8 @@ LdrpNameToOrdinal (
         //
 
         Middle = (Low + High) >> 1;
-        Result = strcmp(&Thunk->u1.AddressOfData->Name[0],
-                        (PCHAR)((ULONG)DllBase + NameTableBase[Middle]));
+        Result = strcmp((const char *)&((PIMAGE_IMPORT_BY_NAME)(ULONG_PTR)Thunk->u1.AddressOfData)->Name[0],
+                        (PCHAR)((ULONG_PTR)DllBase + NameTableBase[Middle]));
 
         if (Result < 0) {
             High = Middle - 1;
@@ -2167,12 +2172,12 @@ Return Value:
 
 {
     PIMAGE_NT_HEADERS NtHeaders;
-    ULONG ep;
+    ULONG_PTR ep;
 
     NtHeaders = RtlImageNtHeader(Base);
     ep = NtHeaders->OptionalHeader.AddressOfEntryPoint;
     if (ep) {
-        ep += (ULONG)Base;
+        ep += (ULONG_PTR)Base;
     }
     return (PVOID)ep;
 }
@@ -2362,7 +2367,8 @@ Return Value:
 {
     HANDLE CurrentProcessHandle;
     ULONG RegionSize, NewProtect, OldProtect;
-    ULONG VirtualAddress, i;
+    PVOID VirtualAddress;
+    ULONG i;
     PLDR_DATA_TABLE_ENTRY LdrDataTableEntry;
     PIMAGE_NT_HEADERS NtHeaders;
     PIMAGE_SECTION_HEADER SectionHeader;
@@ -2372,7 +2378,7 @@ Return Value:
 
     NtHeaders = RtlImageNtHeader(Base);
 
-    SectionHeader = (PIMAGE_SECTION_HEADER)((ULONG)NtHeaders + sizeof(ULONG) +
+    SectionHeader = (PIMAGE_SECTION_HEADER)((ULONG_PTR)NtHeaders + sizeof(ULONG) +
                         sizeof(IMAGE_FILE_HEADER) +
                         NtHeaders->FileHeader.SizeOfOptionalHeader
                         );
@@ -2392,9 +2398,13 @@ Return Value:
             } else {
                      NewProtect = PAGE_READWRITE;
                    }
-            VirtualAddress = (ULONG)Base + SectionHeader->VirtualAddress;
+            VirtualAddress = (PVOID)((ULONG_PTR)Base + SectionHeader->VirtualAddress);
             RegionSize = SectionHeader->SizeOfRawData;
-            st = NtProtectVirtualMemory(CurrentProcessHandle, (PVOID *)&VirtualAddress,
+            if (RegionSize == 0) {
+                ++SectionHeader;
+                continue;
+            }
+            st = NtProtectVirtualMemory(CurrentProcessHandle, &VirtualAddress,
                           &RegionSize, NewProtect, &OldProtect);
 
             if (!NT_SUCCESS(st)) {

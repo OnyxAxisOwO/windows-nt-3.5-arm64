@@ -232,15 +232,15 @@ Return Value:
         if (!ARGUMENT_PRESENT( CurrentDirectory )) {
 
             if ( Peb->ProcessParameters->CurrentDirectory.Handle ) {
-                CurDirHandle = (HANDLE)((ULONG)Peb->ProcessParameters->CurrentDirectory.Handle & ~OBJ_HANDLE_TAGBITS);
-                CurDirHandle = (HANDLE)((ULONG)CurDirHandle | RTL_USER_PROC_CURDIR_INHERIT);
+                CurDirHandle = (HANDLE)((ULONG_PTR)Peb->ProcessParameters->CurrentDirectory.Handle & ~OBJ_HANDLE_TAGBITS);
+                CurDirHandle = (HANDLE)((ULONG_PTR)CurDirHandle | RTL_USER_PROC_CURDIR_INHERIT);
                 }
             CurrentDirectory = &Peb->ProcessParameters->CurrentDirectory.DosPath;
             }
         else {
             if ( Peb->ProcessParameters->CurrentDirectory.Handle ) {
-                CurDirHandle = (HANDLE)((ULONG)Peb->ProcessParameters->CurrentDirectory.Handle & ~OBJ_HANDLE_TAGBITS);
-                CurDirHandle = (HANDLE)((ULONG)CurDirHandle | RTL_USER_PROC_CURDIR_CLOSE);
+                CurDirHandle = (HANDLE)((ULONG_PTR)Peb->ProcessParameters->CurrentDirectory.Handle & ~OBJ_HANDLE_TAGBITS);
+                CurDirHandle = (HANDLE)((ULONG_PTR)CurDirHandle | RTL_USER_PROC_CURDIR_CLOSE);
                 }
             }
 
@@ -297,7 +297,7 @@ Return Value:
                                           PAGE_READWRITE
                                         );
         if (!NT_SUCCESS( Status )) {
-            return( Status );
+            leave;
             }
 
         p->MaximumLength = MaxByteCount;
@@ -373,12 +373,12 @@ RtlDestroyProcessParameters(
 
 #define RtlpNormalizeProcessParam( Base, p )        \
     if ((p) != NULL) {                              \
-        (p) = (PWSTR)((PCHAR)(p) + (ULONG)(Base));  \
+        (p) = (PWSTR)((PCHAR)(p) + (ULONG_PTR)(Base));  \
         }                                           \
 
 #define RtlpDeNormalizeProcessParam( Base, p )      \
     if ((p) != NULL) {                              \
-        (p) = (PWSTR)((PCHAR)(p) - (ULONG)(Base));  \
+        (p) = (PWSTR)((PCHAR)(p) - (ULONG_PTR)(Base));  \
         }                                           \
 
 
@@ -958,7 +958,7 @@ Return Value:
                         DUPLICATE_SAME_ACCESS | DUPLICATE_SAME_ATTRIBUTES
                         );
             if ( !NT_SUCCESS(Status) ) {
-                return Status;
+                leave;
             }
         }
 
@@ -974,7 +974,7 @@ Return Value:
                         DUPLICATE_SAME_ACCESS | DUPLICATE_SAME_ATTRIBUTES
                         );
             if ( !NT_SUCCESS(Status) ) {
-                return Status;
+                leave;
             }
         }
 
@@ -990,7 +990,7 @@ Return Value:
                         DUPLICATE_SAME_ACCESS | DUPLICATE_SAME_ATTRIBUTES
                         );
             if ( !NT_SUCCESS(Status) ) {
-                return Status;
+                leave;
             }
         }
 
@@ -1005,6 +1005,10 @@ Return Value:
             ZwClose( ProcessInformation->Process );
             ZwClose( Section );
         }
+    }
+    if ( !NT_SUCCESS(Status) ) {
+        return Status;
+    }
     //
     // Possibly reserve some address space in the new process
     //
@@ -1137,7 +1141,6 @@ Return Value:
             ZwClose( Section );
             return( Status );
             }
-        }
 
     Status = ZwWriteVirtualMemory( ProcessInformation->Process,
                                    &Peb->ProcessParameters,

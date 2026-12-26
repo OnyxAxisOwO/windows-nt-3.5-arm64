@@ -182,7 +182,7 @@ Notes:
 #if defined(u3b2) || defined(m68k)
 #define BYTE_ORDER	BIG_ENDIAN
 #endif
-#if defined(i286) || defined(i386) || defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_)
+#if defined(i286) || defined(i386) || defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_) || defined(_ARM64_)
 #define BYTE_ORDER	LITTLE_ENDIAN
 #endif
 #endif /* ~BYTE_ORDER */

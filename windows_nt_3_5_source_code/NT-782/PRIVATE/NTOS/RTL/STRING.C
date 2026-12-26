@@ -322,8 +322,9 @@ ter
 --*/
 
 {
-    TO_UPPER((UCHAR)Character);
-    return Character;
+    UCHAR UpChar = (UCHAR)Character;
+    TO_UPPER(UpChar);
+    return (CHAR)UpChar;
 }
 
 LONG
@@ -382,8 +383,11 @@ Return Value:
         c2 = *s2++;
 
         if (CaseInSensitive) {
-            TO_UPPER((UCHAR)c1);
-            TO_UPPER((UCHAR)c2);
+            UCHAR uc1 = (UCHAR)c1, uc2 = (UCHAR)c2;
+            TO_UPPER(uc1);
+            TO_UPPER(uc2);
+            c1 = (CHAR)uc1;
+            c2 = (CHAR)uc2;
         }
 
         if ((cDiff = ((LONG)c1 - (LONG)c2)) != 0) {

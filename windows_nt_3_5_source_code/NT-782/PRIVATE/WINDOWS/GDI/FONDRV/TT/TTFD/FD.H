@@ -28,7 +28,7 @@
 #include "common.h"
 
 
-#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_)
+#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_) || defined(_ARM64_)
 
 #define  vLToE(pe,l)           (*(pe) = (FLOAT)(l))
 
@@ -171,7 +171,7 @@ ttfdQueryFont (
     DHPDEV dhpdev,
     HFF    hff,
     ULONG  iFace,
-    ULONG *pid
+    ULONG_PTR *pid
     );
 
 PVOID
@@ -180,7 +180,7 @@ ttfdQueryFontTree (
     HFF     hff,
     ULONG   iFace,
     ULONG   iMode,
-    ULONG   *pid
+    ULONG_PTR *pid
     );
 
 LONG
@@ -196,7 +196,7 @@ ttfdQueryFontData (
 VOID
 ttfdFree (
     PVOID pv,
-    ULONG id
+    ULONG_PTR id
     );
 
 VOID

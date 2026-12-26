@@ -3174,23 +3174,23 @@ Revision History:
             if (((QL)=(x0)+(DWORD)((xT) << 16)) < (x0)) { ++(QH); } }
 
 #define NEG_U64(QH, QL)                                                     \
-        (DWORD)(QH)=(DWORD)~(DWORD)(QH); (DWORD)(QL)=(DWORD)~(DWORD)(QL);   \
-	if (!(++((DWORD)(QL)))) { ++((DWORD)(QH)); }
+        (QH)=(DWORD)~(DWORD)(QH); (QL)=(DWORD)~(DWORD)(QL);                 \
+	if (!((DWORD)(++(QL)))) { ++(QH); }
 
 #define U64AddU64(QH, QL, Q0H, Q0L)                                         \
-	if (((DWORD)(QL)+=(DWORD)(Q0L))<(DWORD)(Q0L)) { ++((DWORD)(QH)); }  \
-        (DWORD)(QH) += (DWORD)(Q0H)
+	if ((DWORD)((QL)+=(DWORD)(Q0L))<(DWORD)(Q0L)) { ++(QH); }           \
+        (QH) += (DWORD)(Q0H)
 
 #define U64AddU32(QH, QL, uD)                                               \
-	if (((DWORD)(QL)+=(DWORD)(uD))<(DWORD)(uD)) { ++((DWORD)(QH)); }
+	if ((DWORD)((QL)+=(DWORD)(uD))<(DWORD)(uD)) { ++(QH); }
 
 #define U64DivFD6_1(xH, xL, uD) {                                           \
         DWORD   xT;                                                         \
-	if (((DWORD)(xL)+=(DWORD)FD6_p5)<(DWORD)FD6_p5) { ++((DWORD)(xH)); }\
-        (DWORD)(uD)=(DWORD)(((xT=(DWORD)((DWORD)(xH) << 12) |               \
+	if ((DWORD)((xL)+=(DWORD)FD6_p5)<(DWORD)FD6_p5) { ++(xH); }         \
+        (uD)=(DWORD)(((xT=(DWORD)((DWORD)(xH) << 12) |                      \
                                  (DWORD)((DWORD)(xL) >> 20)) /              \
                              (DWORD)62500) << 16);                          \
-        (DWORD)(uD)|=(DWORD)((DWORD)((DWORD)((xT % (DWORD)62500)<<16) |     \
+        (uD)|=(DWORD)((DWORD)((DWORD)((xT % (DWORD)62500)<<16) |            \
                                      (DWORD)(((DWORD)(xL)>>4) & 0xffffL)) / \
                              (DWORD)62500);  }
 

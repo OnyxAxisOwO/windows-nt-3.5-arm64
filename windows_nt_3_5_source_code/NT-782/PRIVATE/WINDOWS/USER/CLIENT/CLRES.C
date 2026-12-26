@@ -484,8 +484,12 @@ PBYTE SkipIDorString(
     if (*((LPWORD)pb) == 0xFFFF)
         return pb + 4;
 
-    while (*((PWCHAR)pb)++ != 0)
-        ;
+    {
+        PWCHAR pw = (PWCHAR)pb;
+        while (*pw++ != 0)
+            ;
+        pb = (LPBYTE)pw;
+    }
     return pb;
 }
 

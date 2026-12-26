@@ -338,8 +338,8 @@ DWORD GetWindowData(
 * 01-13-92 ScottLu      Created.
 \***************************************************************************/
 
-#define FNID_TO_CLIENT_PFNA(s) (*(((DWORD *)&gpsi->apfnClientA) + (s - FNID_START)))
-#define FNID_TO_CLIENT_PFNW(s) (*(((DWORD *)&gpsi->apfnClientW) + (s - FNID_START)))
+#define FNID_TO_CLIENT_PFNA(s) ((DWORD)(ULONG_PTR)(*(((PROC *)&gpsi->apfnClientA) + ((s) - FNID_START))))
+#define FNID_TO_CLIENT_PFNW(s) ((DWORD)(ULONG_PTR)(*(((PROC *)&gpsi->apfnClientW) + ((s) - FNID_START))))
 
 DWORD MapServerToClientPfn(
     DWORD dw,

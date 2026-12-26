@@ -487,7 +487,7 @@ BOOL DIBMEMOBJ::bCreateDIB(PDEVBITMAPINFO pdbmi, PVOID pvBitsIn, HANDLE hDIBSect
 // Initialize the DIB fields
 
     if (pvBitsIn == (PVOID) NULL)
-        pvBits((PVOID) (((ULONG) pSurfTemp) + sizeof(DIB)));
+        pvBits((PVOID) (((PBYTE) pSurfTemp) + sizeof(DIB)));
     else
         pvBits(pvBitsIn);
 

@@ -752,7 +752,7 @@ VOID
 vLine8Octant07(
     PDDALINE pDDALine,
     PUCHAR   pjDst,
-    ULONG    lDeltaDst,
+    LONG     lDeltaDst,
     ULONG    iSolidColor
 )
 {
@@ -798,7 +798,7 @@ VOID
 vLine8Octant34(
     PDDALINE pDDALine,
     PUCHAR   pjDst,
-    ULONG    lDeltaDst,
+    LONG     lDeltaDst,
     ULONG    iSolidColor
 )
 {
@@ -849,7 +849,7 @@ VOID
 vLine8Octant16(
     PDDALINE pDDALine,
     PUCHAR   pjDst,
-    ULONG    lDeltaDst,
+    LONG     lDeltaDst,
     ULONG    iSolidColor
 )
 {
@@ -897,7 +897,7 @@ VOID
 vLine8Octant25(
     PDDALINE pDDALine,
     PUCHAR   pjDst,
-    ULONG    lDeltaDst,
+    LONG     lDeltaDst,
     ULONG    iSolidColor
 )
 {
@@ -970,7 +970,7 @@ VOID
 vLine16Octant07(
     PDDALINE pDDALine,
     PUCHAR   pjDst,
-    ULONG    lDeltaDst,
+    LONG     lDeltaDst,
     ULONG    iSolidColor
 )
 {
@@ -1021,7 +1021,7 @@ VOID
 vLine16Octant34(
     PDDALINE pDDALine,
     PUCHAR   pjDst,
-    ULONG    lDeltaDst,
+    LONG     lDeltaDst,
     ULONG    iSolidColor
 )
 {
@@ -1072,7 +1072,7 @@ VOID
 vLine16Octant16(
     PDDALINE pDDALine,
     PUCHAR   pjDst,
-    ULONG    lDeltaDst,
+    LONG     lDeltaDst,
     ULONG    iSolidColor
 )
 {
@@ -1121,7 +1121,7 @@ VOID
 vLine16Octant25(
     PDDALINE pDDALine,
     PUCHAR   pjDst,
-    ULONG    lDeltaDst,
+    LONG     lDeltaDst,
     ULONG    iSolidColor
 )
 {
@@ -1195,7 +1195,7 @@ VOID
 vLine24Octant07(
     PDDALINE pDDALine,
     PUCHAR   pjDst,
-    ULONG    lDeltaDst,
+    LONG     lDeltaDst,
     ULONG    iSolidColor
 )
 {
@@ -1254,7 +1254,7 @@ VOID
 vLine24Octant34(
     PDDALINE pDDALine,
     PUCHAR   pjDst,
-    ULONG    lDeltaDst,
+    LONG     lDeltaDst,
     ULONG    iSolidColor
 )
 {
@@ -1313,7 +1313,7 @@ VOID
 vLine24Octant16(
     PDDALINE pDDALine,
     PUCHAR   pjDst,
-    ULONG    lDeltaDst,
+    LONG     lDeltaDst,
     ULONG    iSolidColor
 )
 {
@@ -1365,7 +1365,7 @@ VOID
 vLine24Octant25(
     PDDALINE pDDALine,
     PUCHAR   pjDst,
-    ULONG    lDeltaDst,
+    LONG     lDeltaDst,
     ULONG    iSolidColor
 )
 {
@@ -1441,7 +1441,7 @@ VOID
 vLine32Octant07(
     PDDALINE pDDALine,
     PUCHAR   pjDst,
-    ULONG    lDeltaDst,
+    LONG     lDeltaDst,
     ULONG    iSolidColor
 )
 {
@@ -1492,7 +1492,7 @@ VOID
 vLine32Octant34(
     PDDALINE pDDALine,
     PUCHAR   pjDst,
-    ULONG    lDeltaDst,
+    LONG     lDeltaDst,
     ULONG    iSolidColor
 )
 {
@@ -1543,7 +1543,7 @@ VOID
 vLine32Octant16(
     PDDALINE pDDALine,
     PUCHAR   pjDst,
-    ULONG    lDeltaDst,
+    LONG     lDeltaDst,
     ULONG    iSolidColor
 )
 {
@@ -1595,7 +1595,7 @@ VOID
 vLine32Octant25(
     PDDALINE pDDALine,
     PUCHAR   pjDst,
-    ULONG    lDeltaDst,
+    LONG     lDeltaDst,
     ULONG    iSolidColor
 )
 {
@@ -1671,7 +1671,7 @@ VOID
 vLine1Octant07(
     PDDALINE pDDALine,
     PUCHAR   pjDst,
-    ULONG    lDeltaDst,
+    LONG     lDeltaDst,
     ULONG    iSolidColor
 )
 {
@@ -1772,7 +1772,7 @@ VOID
 vLine1Octant34(
     PDDALINE pDDALine,
     PUCHAR   pjDst,
-    ULONG    lDeltaDst,
+    LONG     lDeltaDst,
     ULONG    iSolidColor
 )
 {
@@ -1867,7 +1867,7 @@ VOID
 vLine1Octant16(
     PDDALINE pDDALine,
     PUCHAR   pjDst,
-    ULONG    lDeltaDst,
+    LONG     lDeltaDst,
     ULONG    iSolidColor
 )
 {
@@ -1965,7 +1965,7 @@ VOID
 vLine1Octant25(
     PDDALINE pDDALine,
     PUCHAR   pjDst,
-    ULONG    lDeltaDst,
+    LONG     lDeltaDst,
     ULONG    iSolidColor
 )
 {
@@ -2089,7 +2089,7 @@ VOID
 vLine4Octant07(
     PDDALINE pDDALine,
     PUCHAR   pjDst,
-    ULONG    lDeltaDst,
+    LONG     lDeltaDst,
     ULONG    iSolidColor
 )
 {
@@ -2148,7 +2148,7 @@ VOID
 vLine4Octant34(
     PDDALINE pDDALine,
     PUCHAR   pjDst,
-    ULONG    lDeltaDst,
+    LONG     lDeltaDst,
     ULONG    iSolidColor
 )
 {
@@ -2207,7 +2207,7 @@ VOID
 vLine4Octant16(
     PDDALINE pDDALine,
     PUCHAR   pjDst,
-    ULONG    lDeltaDst,
+    LONG     lDeltaDst,
     ULONG    iSolidColor
 )
 {
@@ -2262,7 +2262,7 @@ VOID
 vLine4Octant25(
     PDDALINE pDDALine,
     PUCHAR   pjDst,
-    ULONG    lDeltaDst,
+    LONG     lDeltaDst,
     ULONG    iSolidColor
 )
 {

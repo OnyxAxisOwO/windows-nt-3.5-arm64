@@ -130,16 +130,32 @@ BOOL FHungApp(
     BOOL fPaint)
 {
     PCSR_QLPC_TEB pqteb;
+    DWORD dwTimeLastRead;
+
+    if (pti == NULL || pti->pteb == NULL || pti->ppi == NULL ||
+            (pti->flags & TIF_INCLEANUP)) {
+        return FALSE;
+    }
 
     /*
      * An app is considered hung if it isn't waiting for input, isn't in
      * startup processing, and hasn't called PeekMessage() within the
-     * specified timeout.
+     * specified timeout. Guard TEB/MessageStack access in case the server
+     * QLPC thread has already exited and unmapped its TEB.
      */
-    pqteb = (PCSR_QLPC_TEB)((PTEB)pti->pteb)->CsrQlpcTeb;
+    try {
+        pqteb = (PCSR_QLPC_TEB)((PTEB)pti->pteb)->CsrQlpcTeb;
+        if (pqteb == NULL || pqteb->MessageStack == NULL) {
+            return FALSE;
+        }
+        dwTimeLastRead = pqteb->MessageStack->TimeLastRead;
+    } except (EXCEPTION_EXECUTE_HANDLER) {
+        return FALSE;
+    }
+
     if (!(pti->ppi->flags & PIF_APPSTARTING) &&
             !(pti->fsWakeMask & (QS_MOUSE | QS_KEY)) &&
-            ((NtGetTickCount() - pqteb->MessageStack->TimeLastRead) >
+            ((NtGetTickCount() - dwTimeLastRead) >
             (DWORD)(fPaint ? CMSHUNGAPPTIMEOUT : CMSWAITTOKILLTIMEOUT))) {
         return TRUE;
     }

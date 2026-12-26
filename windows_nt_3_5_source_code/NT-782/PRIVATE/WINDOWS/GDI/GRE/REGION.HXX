@@ -43,7 +43,7 @@
 
 typedef union _INDEX_LONG
 {
-    PTRDIFF i;
+    LONG    i;
     LONG    x;
 } INDEX_LONG;
 
@@ -105,6 +105,10 @@ public:
 };
 
 typedef SCAN *PSCAN;
+
+#ifdef _ARM64_
+typedef char _assert_scan_layout[(sizeof(INDEX_LONG) == 4 && offsetof(SCAN, ai_x) == 12 && NULL_SCAN_SIZE == 16) ? 1 : -1];
+#endif
 
 // The region structure also has an unnamed field.  There may be two array
 // of unknown size.  If the region is defined by trapezoids, we need to save

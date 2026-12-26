@@ -654,7 +654,7 @@ Return value:
             return (ULONG)STATUS_INVALID_PARAMETER;
         }
         if (a->dwFlags == CONSOLE_FULLSCREEN_MODE) {
-#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_)
+#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_) || defined(_ARM64_)
             if (ScreenInfo->Flags & CONSOLE_TEXTMODE_BUFFER) {
                 UnlockConsole(Console);
 		NtClose(hEvent);

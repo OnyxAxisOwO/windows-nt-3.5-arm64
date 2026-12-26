@@ -259,7 +259,7 @@ DWORD PASCAL SizeofGroup(LPGROUPDEF lpgd)
           {
             if (lptag->wID == ID_LASTTAG)
                 return cb;
-            (LPSTR)lptag += lptag->cb;
+            lptag = (LPPMTAG)((LPSTR)lptag + lptag->cb);
           }
       }
     return lpgd->cbGroup;
@@ -944,7 +944,8 @@ DWORD PASCAL AddThing(HANDLE hGroup, LPTSTR lpStuff, DWORD cbStuff)
          * Zero it
          */
         while (cbStuffSize--) {
-            *((LPSTR)lpT)++ = 0;
+            *(LPSTR)lpT = 0;
+            lpT = (LPTSTR)((LPSTR)lpT + 1);
         }
     }
 
@@ -987,7 +988,7 @@ LPPMTAG NEAR PASCAL FindTag(LPGROUPDEF lpgd, int item, WORD id)
             if (lptag->wID == ID_LASTTAG)
                 return NULL;
 
-            (LPSTR)lptag += lptag->cb;
+            lptag = (LPPMTAG)((LPSTR)lptag + lptag->cb);
         }
     }
     return NULL;
@@ -1149,7 +1150,7 @@ INT PASCAL AddTag(HANDLE h, int item, WORD id, LPTSTR lpbuf, int cb)
         lptag->wItem = (int)0xFFFF;
         *(LONG FAR *)lptag->rgb = PMTAG_MAGIC;
         lptag->cb = (WORD)(MyDwordAlign(sizeof(PMTAG)) - MyDwordAlign(sizeof(lptag->rgb)) + 4);
-        (LPSTR)lptag += lptag->cb;
+        lptag = (LPPMTAG)((LPSTR)lptag + lptag->cb);
     }
 
     /*
@@ -1161,7 +1162,7 @@ INT PASCAL AddTag(HANDLE h, int item, WORD id, LPTSTR lpbuf, int cb)
     if (lpbuf) {
         RtlMoveMemory(lptag->rgb, lpbuf, (WORD)cb);
     }
-    (LPSTR)lptag += lptag->cb;
+    lptag = (LPPMTAG)((LPSTR)lptag + lptag->cb);
 
     /*
      * Add the end tag
@@ -1404,6 +1405,7 @@ PITEM PASCAL CreateNewItem(
     BOOL       fWin32App = FALSE;
     BOOL       fUseDefaultIcon = FALSE;
     BOOL       bNoIconPath = TRUE;
+    int        nIconRetries = 0;
     TCHAR      cSeparator;
 
     /*
@@ -1569,7 +1571,7 @@ NoIcon:
 
     lpIconRes = NULL;
     hIconRes = NULL;
-    if (hModule = LoadLibrary(szIconExe)) {
+    if (hModule = LoadLibraryEx(szIconExe, NULL, DONT_RESOLVE_DLL_REFERENCES)) {
         fWin32App = TRUE;
         hIconRes = FindResource(hModule, (LPTSTR) MAKEINTRESOURCE(wIconId), (LPTSTR) MAKEINTRESOURCE(RT_ICON));
         if (hIconRes) {
@@ -1591,9 +1593,18 @@ NoIcon:
     }
 
     if (!lpIconRes) {
-       wIconId = 0;
-       wIconIndex = 0;
-       goto NoIcon;
+       if (hModule) {
+           FreeLibrary(hModule);
+           hModule = NULL;
+       }
+       if (++nIconRetries <= 2) {
+           wIconId = 0;
+           wIconIndex = 0;
+           lstrcpy(szIconExe, TEXT("C:\\NT\\SYSTEM32\\PROGMAN.EXE"));
+           goto NoIcon;
+       }
+       OutputDebugStringW(L"PROGMAN: CreateNewItem failed lpIconRes=NULL\n");
+       return NULL;
     }
 
 
@@ -1734,7 +1745,7 @@ NoIcon:
     // in case a setup program is doing DDE with us,
     // and they reboot the system when finished.
 
-    SaveGroup (pCurrentGroup->hwnd);
+    SaveGroup (hwndGroup);
 
     return pItem;
 
@@ -2356,7 +2367,7 @@ GoAway:
     mdics.szClass = szGroupClass;
     mdics.style = WS_VSCROLL|WS_HSCROLL;
     mdics.x = mdics.y = mdics.cx = mdics.cy = CW_USEDEFAULT;
-    mdics.lParam = (LONG)pGroup;
+    mdics.lParam = (LPARAM)pGroup;
 
     /*
      * REVIEW HACK - Set the auto arranging flag to stop the group being
@@ -2365,7 +2376,7 @@ GoAway:
      * later on anyway and we don't want two error messages.
      */
     bAutoArranging = TRUE;
-    pGroup->hwnd = (HWND)SendMessage(hwndMDIClient, WM_MDICREATE, 0, (DWORD)(LPTSTR)&mdics);
+    pGroup->hwnd = (HWND)SendMessage(hwndMDIClient, WM_MDICREATE, 0, (LPARAM)&mdics);
     bAutoArranging = FALSE;
 
     if (!pGroup->hwnd) {

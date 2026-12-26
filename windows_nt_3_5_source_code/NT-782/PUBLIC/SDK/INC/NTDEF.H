@@ -49,7 +49,7 @@ Revision History:
 #define ANYSIZE_ARRAY 1       // winnt
 #endif
 
-#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_) // winnt
+#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_) || defined(_ARM64_) // winnt
 #define UNALIGNED __unaligned               // winnt
 #else                                       // winnt
 #define UNALIGNED                           // winnt
@@ -61,7 +61,7 @@ Revision History:
 
 // begin_winnt
 
-#if (defined(_M_MRX000) || defined(_M_IX86) || defined(_M_ALPHA) || defined(_M_PPC)) && !defined(MIDL_PASS)
+#if (defined(_M_MRX000) || defined(_M_IX86) || defined(_M_ALPHA) || defined(_M_PPC) || defined(_M_ARM64)) && !defined(MIDL_PASS)
 #define DECLSPEC_IMPORT __declspec(dllimport)
 #else
 #define DECLSPEC_IMPORT
@@ -79,10 +79,12 @@ typedef void *PVOID;    // winnt
 
 // begin_winnt begin_ntndis
 
-#if (_MSC_VER >= 800)
+#if (_MSC_VER >= 800) && !defined(_ARM64_)
 #define NTAPI __stdcall
 #else
+#ifndef _cdecl
 #define _cdecl
+#endif
 #define NTAPI
 #endif
 
@@ -199,6 +201,27 @@ typedef unsigned char UCHAR;
 typedef unsigned short USHORT;
 typedef unsigned long ULONG;
 typedef QUAD UQUAD;
+
+#ifndef _ARM64_PTR_TYPES_DEFINED
+#define _ARM64_PTR_TYPES_DEFINED
+#if defined(_ARM64_)
+typedef unsigned long long ULONG_PTR, *PULONG_PTR;
+typedef long long LONG_PTR, *PLONG_PTR;
+typedef long long INT_PTR, *PINT_PTR;
+typedef unsigned long long UINT_PTR, *PUINT_PTR;
+typedef ULONG_PTR DWORD_PTR, *PDWORD_PTR;
+typedef ULONG_PTR SIZE_T, *PSIZE_T;
+typedef LONG_PTR SSIZE_T, *PSSIZE_T;
+#else
+typedef unsigned long ULONG_PTR, *PULONG_PTR;
+typedef long LONG_PTR, *PLONG_PTR;
+typedef int INT_PTR, *PINT_PTR;
+typedef unsigned int UINT_PTR, *PUINT_PTR;
+typedef unsigned long DWORD_PTR, *PDWORD_PTR;
+typedef unsigned long SIZE_T, *PSIZE_T;
+typedef long SSIZE_T, *PSSIZE_T;
+#endif
+#endif
 
 //
 // Pointer to Unsigned Basics
@@ -619,7 +642,7 @@ Int64ShrlMod32 (
 #define Int64ShrlMod32(a, b) ((ULONGLONG)(a) >> (b))
 
 
-#elif defined(_M_PPC)
+#elif defined(_M_PPC) || defined(_M_ARM64) || defined(_ARM64_)
 
 #define Int32x32To64(a, b) ((LONGLONG)((LONG)(a)) * (LONGLONG)((LONG)(b)))
 #define UInt32x32To64(a, b) ((ULONGLONG)((ULONG)(a)) * (ULONGLONG)((ULONG)(b)))
@@ -638,6 +661,9 @@ Int64ShrlMod32 (
 
 #if !defined(MIDL_PASS)
 
+#if defined(_ARM64_)
+static __inline
+#else
 #ifdef __cplusplus
 extern "C"
 #endif
@@ -648,6 +674,7 @@ static
 #endif
 #if defined(_PPC_)
 static
+#endif
 #endif
 LARGE_INTEGER
 #if defined(_MIPS_)
@@ -977,7 +1004,11 @@ typedef OBJECT_ATTRIBUTES *POBJECT_ATTRIBUTES;
 // Calculate the byte offset of a field in a structure of type type.
 //
 
+#if defined(_ARM64_)
+#define FIELD_OFFSET(type, field)    ((LONG)(LONG_PTR)&(((type *)0)->field))
+#else
 #define FIELD_OFFSET(type, field)    ((LONG)&(((type *)0)->field))
+#endif
 
 
 //

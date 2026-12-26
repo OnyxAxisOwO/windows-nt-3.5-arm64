@@ -370,6 +370,10 @@ Return Value:
 
         exception.ExceptionAddress = (PVOID) context->Iar;
 
+#elif defined(_ARM64_)
+
+        exception.ExceptionAddress = (PVOID) context->Pc;
+
 #else
 
 #error( "unknown processor type" )

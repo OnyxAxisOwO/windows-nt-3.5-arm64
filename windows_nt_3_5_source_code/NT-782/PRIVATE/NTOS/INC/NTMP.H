@@ -45,7 +45,7 @@ typedef volatile ULONG *PVULONG;
 // Define function prototypes for target execution.
 //
 
-#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_)
+#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_) || defined(_ARM64_)
 
 typedef
 VOID
@@ -77,7 +77,7 @@ ULONG
 // Define immediate interprocessor commands.
 //
 
-#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_)
+#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_) || defined(_ARM64_)
 
 #define IPI_APC 1                       // APC interrupt request
 #define IPI_DPC 2                       // DPC interrupt request
@@ -167,7 +167,7 @@ typedef struct _KIPI_COUNTS {
     // Cache flush counters.
     //
 
-#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_)
+#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_) || defined(_ARM64_)
 
     ULONG ChangeColor;
     ULONG SweepDcache;
@@ -225,7 +225,7 @@ KiIpiSend(
     KIPI_REQUEST IpiRequest
     );
 
-#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_)
+#if defined(_MIPS_) || defined(_ALPHA_) || defined(_PPC_) || defined(_ARM64_)
 
 VOID
 KiIpiSendPacket(

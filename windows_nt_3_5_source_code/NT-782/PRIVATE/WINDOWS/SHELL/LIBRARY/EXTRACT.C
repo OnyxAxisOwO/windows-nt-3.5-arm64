@@ -251,7 +251,7 @@ EnumIconFunc(
    HANDLE hModule,
    LPWSTR lpType,
    LPWSTR lpName,
-   LONG lParam)
+   LONG_PTR lParam)
 {
     HICON hIcon = NULL;
     HANDLE hIconList = *(LPHANDLE)lParam;
@@ -451,7 +451,7 @@ ExtractIconW(
           nIcons = 0;
           EnumResourceNames (hModule, RT_GROUP_ICON,
                             (ENUMRESNAMEPROC)EnumIconFunc,
-                            (LONG)&hIconList);
+                            (LONG_PTR)&hIconList);
           if (!nIcons || !hIconList)
               goto Win32Exit;
           ExtractIconInfo.nIcons = nIcons;

@@ -268,7 +268,7 @@ typedef EFLOAT *PEFLOAT;
 
 #if defined(_MIPS_)
 extern BOOL bFToLRound(FLOAT e, PLONG pl);
-#elif defined(_ALPHA_)
+#elif defined(_ALPHA_) || defined(_ARM64_)
 #define bFToLRound(e, pl) (bFToL(e, pl, 4+2))
 #elif defined(_PPC_)
 extern BOOL bFToLRound(FLOAT e, PLONG pl);

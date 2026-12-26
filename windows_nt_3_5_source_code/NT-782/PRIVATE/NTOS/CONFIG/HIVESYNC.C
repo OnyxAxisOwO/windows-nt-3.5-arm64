@@ -1624,7 +1624,7 @@ Return Value:
         Bin = t->BinAddress & HMAP_BASE;
 
         if ((t->BinAddress & HMAP_DISCARDABLE)==0) {
-            if (RtlCheckBit(&Hive->DirtyVector, p / HSECTOR_SIZE, 1)==1) {
+            if (RtlCheckBit(&Hive->DirtyVector, p / HSECTOR_SIZE)==1) {
                 //
                 // The first sector in the HBIN is dirty.
                 // Check the map to see if this is the start

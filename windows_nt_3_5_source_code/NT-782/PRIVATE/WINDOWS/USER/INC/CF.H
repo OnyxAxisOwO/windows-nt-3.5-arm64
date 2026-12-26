@@ -538,7 +538,10 @@ BOOL GetUserObjectInformationA(
         if (fSuccess) {
             if (pnLengthNeeded != NULL)
                  *pnLengthNeeded /= sizeof(WCHAR);
-            WCSToMB(pvInfoW, -1, &(PCHAR)pvInfo, nLength, FALSE);
+            {
+                PCHAR pch = (PCHAR)pvInfo;
+                WCSToMB(pvInfoW, -1, &pch, nLength, FALSE);
+            }
         }
         LocalFree(pvInfoW);
         return fSuccess;
@@ -2711,7 +2714,7 @@ BOOL ServerGetMessage(
          * should be put into background priority.
          */
         MSGDATA()->cSpins = ((DWORD)NtCurrentTeb()->User32Reserved0);
-        ((DWORD)NtCurrentTeb()->User32Reserved0) = 0;
+        NtCurrentTeb()->User32Reserved0 = 0;
 
         MAKECALL(SERVERGETMESSAGE);
 
@@ -4429,7 +4432,7 @@ HANDLE GetInputEvent(
          * should be put into background priority.
          */
         MSGDATA()->cSpins = ((DWORD)NtCurrentTeb()->User32Reserved0);
-        ((DWORD)NtCurrentTeb()->User32Reserved0) = 0;
+        NtCurrentTeb()->User32Reserved0 = 0;
 
         MAKECALL(GETINPUTEVENT);
 

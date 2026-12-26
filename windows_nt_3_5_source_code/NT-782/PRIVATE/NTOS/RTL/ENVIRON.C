@@ -609,7 +609,7 @@ RtlSetEnvironmentVariable(
                                                    NULL
                                                  );
                     if (!NT_SUCCESS( Status )) {
-                        return( Status );
+                        leave;
                         }
 
                     //
@@ -635,7 +635,7 @@ RtlSetEnvironmentVariable(
                                                           PAGE_READWRITE
                                                         );
                         if (!NT_SUCCESS( Status )) {
-                            return( Status );
+                            leave;
                             }
 
                         //
@@ -725,7 +725,7 @@ RtlSetEnvironmentVariable(
                                                NULL
                                              );
                 if (!NT_SUCCESS( Status )) {
-                    return( Status );
+                    leave;
                     }
 
                 //
@@ -763,7 +763,7 @@ RtlSetEnvironmentVariable(
                                                   PAGE_READWRITE
                                                 );
                 if (!NT_SUCCESS( Status )) {
-                    return( Status );
+                    leave;
                     }
 
                 //
@@ -827,7 +827,7 @@ RtlSetEnvironmentVariable(
         //
 
         if (AbnormalTermination()) {
-            return (STATUS_ACCESS_VIOLATION);
+            Status = STATUS_ACCESS_VIOLATION;
             }
         }
 

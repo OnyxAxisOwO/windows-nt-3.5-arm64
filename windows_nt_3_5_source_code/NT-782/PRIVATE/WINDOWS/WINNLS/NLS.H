@@ -1431,13 +1431,13 @@ typedef BOOL (CALLBACK* NLS_ENUMPROC)(PVOID);
         ((WORD)((((WORD)((pTblPtrs->SMWeight)[sm])) << 8) | (WORD)(aw))) :  \
         ((WORD)((((WORD)(sm)) << 8) | (WORD)(aw))) )
 
-#define UNICODE_WT( pwt )         ( (WORD)(((PSORTKEY)(pwt))->UW.Unicode) )
+#define UNICODE_WT( pwt )         ( ((PSORTKEY)(pwt))->UW.Unicode )
 
-#define GET_DIACRITIC( pwt )      ( (BYTE)(((PSORTKEY)(pwt))->Diacritic) )
+#define GET_DIACRITIC( pwt )      ( ((PSORTKEY)(pwt))->Diacritic )
 
 #define GET_CASE( pwt )           ( (BYTE)((((PSORTKEY)(pwt))->Case) & CASE_MASK) )
 
-#define CASE_WT( pwt )            ( (BYTE)(((PSORTKEY)(pwt))->Case) )
+#define CASE_WT( pwt )            ( ((PSORTKEY)(pwt))->Case )
 
 #define GET_COMPRESSION( pwt )    ( (BYTE)((((PSORTKEY)(pwt))->Case) & COMPRESS_3_MASK) )
 
@@ -1449,10 +1449,10 @@ typedef BOOL (CALLBACK* NLS_ENUMPROC)(PVOID);
 #define GET_POSITION_SW( pos )    ( (WORD)(((pos) << 2) | SW_POSITION_MASK) )
 
 
-#define GET_WT_FOUR( pwt )        ( (BYTE)(((PEXTRA_WT)(pwt))->Four) )
-#define GET_WT_FIVE( pwt )        ( (BYTE)(((PEXTRA_WT)(pwt))->Five) )
-#define GET_WT_SIX( pwt )         ( (BYTE)(((PEXTRA_WT)(pwt))->Six) )
-#define GET_WT_SEVEN( pwt )       ( (BYTE)(((PEXTRA_WT)(pwt))->Seven) )
+#define GET_WT_FOUR( pwt )        ( ((PEXTRA_WT)(pwt))->Four )
+#define GET_WT_FIVE( pwt )        ( ((PEXTRA_WT)(pwt))->Five )
+#define GET_WT_SIX( pwt )         ( ((PEXTRA_WT)(pwt))->Six )
+#define GET_WT_SEVEN( pwt )       ( ((PEXTRA_WT)(pwt))->Seven )
 
 
 #define MAKE_SORTKEY_DWORD( wt )  ( (DWORD)(*((LPDWORD)(&(wt)))) )

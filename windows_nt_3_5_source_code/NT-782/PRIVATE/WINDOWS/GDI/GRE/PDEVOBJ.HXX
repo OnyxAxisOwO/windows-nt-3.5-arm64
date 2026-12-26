@@ -119,7 +119,11 @@ public:
     ULONG       ulDragWidth;            // Width of drag rect vertical side
     ULONG       ulDragHeight;           // Height of drag rect horizontal side
     HDC         hdcChain;               // handle to chain of DC's on this PDEV
+#ifdef _ARM64_
+    ULONG_PTR   ajbo[32];               // 256B, 8-byte aligned (>= sizeof(EBRUSHOBJ) on 64-bit)
+#else
     BYTE        ajbo[60];               // sizeof(EBRUSHOBJ)
+#endif
 };
 
 /*********************************Class************************************\

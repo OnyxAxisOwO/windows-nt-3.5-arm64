@@ -239,7 +239,7 @@ VOID HardErrorHandler()
      * with the thread from the pti.
      */
     ClientThread = CSR_SERVER_QUERYCLIENTTHREAD();
-    CSR_SERVER_QUERYCLIENTTHREAD() = gptiHardError->pcsrt;
+    ((PCSR_QLPC_TEB)(NtCurrentTeb()->CsrQlpcTeb))->ClientThread = gptiHardError->pcsrt;
 
     UserAssert(gptiHardError != NULL);
     if (NtDllHandle == NULL) {
@@ -280,7 +280,7 @@ VOID HardErrorHandler()
             EnterCrit();
         }
         if (gphiList == NULL) {
-            CSR_SERVER_QUERYCLIENTTHREAD() = ClientThread;
+            ((PCSR_QLPC_TEB)(NtCurrentTeb()->CsrQlpcTeb))->ClientThread = ClientThread;
             gptiHardError = NULL;
             return;
         }

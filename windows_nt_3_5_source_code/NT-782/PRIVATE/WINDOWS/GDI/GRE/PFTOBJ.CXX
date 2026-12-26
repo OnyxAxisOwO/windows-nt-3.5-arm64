@@ -2535,9 +2535,10 @@ VOID FHOBJ::vDelete(PFEOBJ& pfeoV)
 
     // We also have to remove the HASHBUCKET from the collision list.
 
+        HASHBUCKET **ppbkt;
         for
         (
-          HASHBUCKET **ppbkt = &pfh->pbkt[iBucket];
+          ppbkt = &pfh->pbkt[iBucket];
           *ppbkt != phbkt;
           ppbkt = &((*ppbkt)->pbktCollision)
         )
@@ -2585,7 +2586,8 @@ VOID FHOBJ::vDelete(PFEOBJ& pfeoV)
     // We will stop the scan when we are pointing at the bucket that
     // precedes the new position.
 
-        for ( HASHBUCKET *pbktProbe = phbkt;
+        HASHBUCKET *pbktProbe;
+        for ( pbktProbe = phbkt;
               (pbktProbe->pbktNext != (HASHBUCKET *) NULL) && (pbktProbe->pbktNext->ulTime < phbkt->ulTime);
               pbktProbe = pbktProbe->pbktNext
             );

@@ -136,10 +136,10 @@ LdrRelocateImage (
 PIMAGE_BASE_RELOCATION
 NTAPI
 LdrProcessRelocationBlock(
-    IN ULONG VA,
+    IN ULONG_PTR VA,
     IN ULONG SizeOfBlock,
     IN PUSHORT NextOffset,
-    IN LONG Diff
+    IN LONG_PTR Diff
     );
 
 BOOLEAN

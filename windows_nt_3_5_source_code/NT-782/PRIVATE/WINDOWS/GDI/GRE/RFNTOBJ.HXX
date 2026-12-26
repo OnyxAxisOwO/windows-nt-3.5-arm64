@@ -556,6 +556,8 @@ typedef _WIDTHDATA *PWIDTHDATA;
 \**************************************************************************/
 
 
+HGLYPH hgXlatGeneral(RFONT *, WCHAR);
+
 class RFONTOBJ    /* rfo */
 {
 public:

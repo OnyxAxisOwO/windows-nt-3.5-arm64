@@ -1541,15 +1541,13 @@ typedef struct tagACCELTABLE {
  * STATEOFFSET is the offset into the WND structure of the state field.
  * Be sure to change this definition if the WND structure changes.
  */
-#define STATEOFFSET \
-        (sizeof(WND) - sizeof(HANDLE) - \
-        sizeof(DWORD) - sizeof(DWORD) - sizeof(DWORD))
+#define STATEOFFSET          FIELD_OFFSET(WND, state)
 
 
 /*
  * Offset from the beginning of the CLS structure to the WNDCLASS section.
  */
-#define CFOFFSET             (sizeof(CLS) - sizeof(WNDCLASS))
+#define CFOFFSET             FIELD_OFFSET(CLS, style)
 
 /*
  * Redefine LOBYTE to get rid of compiler warning C4309:
@@ -3264,11 +3262,11 @@ typedef struct tagLBIV {
 
 typedef struct tagLBItem {
     LONG offsz;
-    DWORD itemData;
+    ULONG_PTR itemData;
 } LBItem, *lpLBItem;
 
 typedef struct tagLBODItem {
-    DWORD itemData;
+    ULONG_PTR itemData;
 } LBODItem, *lpLBODItem;
 
 typedef struct tagLBWND {
@@ -3314,11 +3312,11 @@ typedef BOOL            (*PFN_RTLWCSMESSAGEWPARAMCHARTOMB)(DWORD, PDWORD);
 typedef void            (*PFN_SETSERVERINFOPOINTER)(PSERVERINFO);
 typedef int             (*PFN_WCSTOMBEX)(WORD, LPCWSTR, int, LPSTR *, int, BOOL);
 typedef BOOL            (*PFN__ADJUSTWINDOWRECTEX)(LPRECT, LONG, BOOL, DWORD);
-typedef BOOL            (*PFN__ANYPOPUP)(oid);
+typedef BOOL            (*PFN__ANYPOPUP)(void);
 typedef BOOL            (*PFN__CLIENTTOSCREEN)(PWND, PPOINT);
 typedef BOOL            (*PFN__FCHILDVISIBLE)(PWND);
 typedef BOOL            (*PFN__GETCLIENTRECT)(PWND, LPRECT);
-typedef PWND            (*PFN__GETDESKTOPWINDOW)(oid);
+typedef PWND            (*PFN__GETDESKTOPWINDOW)(void);
 typedef PWND            (*PFN__GETFIRSTLEVELCHILD)(PWND, PWND);
 typedef SHORT           (*PFN__GETKEYSTATE)(int);
 typedef PWND            (*PFN__GETLASTACTIVEPOPUP)(PWND);

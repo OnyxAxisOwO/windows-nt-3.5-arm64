@@ -2816,7 +2816,7 @@ VOID vPatCpyRect8_8x8(PATBLTFRAME *ppbf, INT crcl)
 {
     PULONG  pulTrg;
     PULONG  pulTrgTmp;
-    ULONG   lDeltaTrg8;
+    LONG    lDeltaTrg8;
     ULONG   PatRotate;
     ULONG   PatRotateRight;
     ULONG   PatRotateLeft;
@@ -2989,7 +2989,7 @@ VOID vPatCpyRect8_8x8(PATBLTFRAME *ppbf, INT crcl)
 
         PatOffsetY = (ULONG)((prcl->top - ppbf->yPat) & 0x07);
 
-        pulPat = (PULONG)((PBYTE)pulPatBase + lDeltaPat * PatOffsetY);
+        pulPat = (PULONG)((PBYTE)pulPatBase + lDeltaPat * (LONG)PatOffsetY);
 
         pulTrgTmp = (PULONG)(((PBYTE)ppbf->pvTrg                  +
                                      ppbf->lDeltaTrg * prcl->top  +
@@ -3306,7 +3306,7 @@ VOID vPatCpyRow8_8x8(PATBLTFRAME *ppbf, LONG yStart, INT crow)
     PULONG  pulTrg;
     PULONG  pulTrgTmp;
     PUCHAR  pjTrgScan;
-    ULONG   lDeltaTrg8;
+    LONG    lDeltaTrg8;
     ULONG   PatRotate;
     ULONG   PatRotateRight;
     ULONG   PatRotateLeft;
@@ -3377,7 +3377,7 @@ VOID vPatCpyRow8_8x8(PATBLTFRAME *ppbf, LONG yStart, INT crow)
     // Remember where the pattern starts and where the pattern ends for wrapping
     //
 
-    pulPat     = (PULONG)((PBYTE)pulPatBase + lDeltaPat * PatOffsetY);
+    pulPat     = (PULONG)((PBYTE)pulPatBase + lDeltaPat * (LONG)PatOffsetY);
     pulPatMax  = (PULONG)(((PBYTE)pulPatBase) + (lDeltaPat << 3));
 
     #if DBG_PAT_CPY

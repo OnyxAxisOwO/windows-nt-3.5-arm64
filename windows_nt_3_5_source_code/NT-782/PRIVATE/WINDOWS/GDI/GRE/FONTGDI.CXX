@@ -188,7 +188,8 @@ BOOL bFontPathOk(PWSZ pwszPathname)
 
     while ( *pwszPath != UNICODE_NULL )
     {
-        for ( PWSZ pwszEnd = pwszPath;
+        PWSZ pwszEnd;
+        for ( pwszEnd = pwszPath;
             (*pwszEnd != ';') && (*pwszEnd != UNICODE_NULL);
             pwszEnd += 1)
             ;

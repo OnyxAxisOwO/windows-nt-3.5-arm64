@@ -66,7 +66,7 @@ typedef struct _CSR_THREADCONNECT_MSG {
     HANDLE EventPairHandle;
     OUT PCHAR MessageStack;
     OUT ULONG MessageStackSize;
-    OUT ULONG RemoteViewDelta;
+    OUT ULONG_PTR RemoteViewDelta;
 } CSR_THREADCONNECT_MSG, *PCSR_THREADCONNECT_MSG;
 
 #define CSR_PROFILE_START       0x00000001
@@ -97,8 +97,8 @@ typedef struct _CSR_CAPTURE_HEADER {
     struct _CSR_CAPTURE_HEADER *RelatedCaptureBuffer;
     ULONG CountMessagePointers;
     ULONG CountCapturePointers;
-    PULONG MessagePointerOffsets;   // Offsets within CSR_API_MSG of pointers
-    PULONG CapturePointerOffsets;   // Offsets within CaptureBuffer of pointers
+    PULONG_PTR MessagePointerOffsets;   // Offsets within CSR_API_MSG of pointers
+    PULONG_PTR CapturePointerOffsets;   // Offsets within CaptureBuffer of pointers
     PCHAR FreeSpace;
 } CSR_CAPTURE_HEADER, *PCSR_CAPTURE_HEADER;
 
@@ -120,7 +120,11 @@ typedef struct _CSR_API_MSG {
                 CSR_PROFILE_CONTROL_MSG ProfileControl;
                 CSR_IDENTIFY_ALERTABLE_MSG IndentifyAlertable;
                 CSR_SETPRIORITY_CLASS_MSG PriorityClass;
+#if defined(_ARM64_)
+                ULONG_PTR ApiMessageData[48];
+#else
                 ULONG ApiMessageData[30];
+#endif
             } u;
         };
     };
@@ -163,7 +167,7 @@ typedef struct _CSR_QLPC_TEB {
     HANDLE SectionHandle;
     HANDLE EventPairHandle;
     PCSR_QLPC_STACK MessageStack;
-    ULONG RemoteViewDelta;
+    ULONG_PTR RemoteViewDelta;
 } CSR_QLPC_TEB, *PCSR_QLPC_TEB;
 
 NTSYSAPI

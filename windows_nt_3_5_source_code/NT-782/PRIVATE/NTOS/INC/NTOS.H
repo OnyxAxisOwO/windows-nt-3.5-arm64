@@ -48,6 +48,10 @@ Revision History:
 #include "ppc.h"
 #endif
 
+#ifdef _ARM64_
+#include "arm64.h"
+#endif
+
 #include "arc.h"
 #include "ke.h"
 #include "kd.h"

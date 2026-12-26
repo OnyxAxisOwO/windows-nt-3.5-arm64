@@ -909,7 +909,7 @@ PDEVREF::PDEVREF
             // Diable the halfone
             //
 
-            bDisableHalftone;
+            bDisableHalftone();
 
             //
             // Free the PDEV.
@@ -1165,7 +1165,7 @@ PDEVREF::PDEVREF
 
 ULONG PDEVOBJ::cFonts()
 {
-    ULONG id;
+    ULONG_PTR id;
 
     //
     // see if the device already told us how many fonts it has
@@ -1181,7 +1181,7 @@ ULONG PDEVOBJ::cFonts()
 
         if (PFNDRV(lo,QueryFont) != NULL)
         {
-            ppdev->devinfo.cFonts = (ULONG)(*PFNDRV(lo,QueryFont))(dhpdev(),0,0,&id);
+            ppdev->devinfo.cFonts = (ULONG)(ULONG_PTR)(*PFNDRV(lo,QueryFont))(dhpdev(),0,0,&id);
         }
         else
         {

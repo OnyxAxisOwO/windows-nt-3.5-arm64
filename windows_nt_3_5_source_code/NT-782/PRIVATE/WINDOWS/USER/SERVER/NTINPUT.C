@@ -58,7 +58,7 @@ WCHAR wszKBDCLASS[] = L"kbdclass";
 
 extern FASTREGMAP aFastRegMap[PMAP_LAST + 1];
 
-VOID RawInputThread(PVOID pVoid);
+VOID RawInputThread(PWINDOWSTATION pwinsta);
 
 VOID StartTimers(VOID);
 

@@ -131,6 +131,7 @@ typedef struct _IMAGE_FILE_HEADER {
 #define IMAGE_FILE_MACHINE_R4000             0x166   // MIPS little-endian
 #define IMAGE_FILE_MACHINE_ALPHA             0x184   // Alpha_AXP
 #define IMAGE_FILE_MACHINE_POWERPC           0x1F0   // IBM PowerPC Little-Endian
+#define IMAGE_FILE_MACHINE_ARM64             0xAA64  // ARM64 Little-Endian
 
 //
 // Directory format.
@@ -147,7 +148,7 @@ typedef struct _IMAGE_DATA_DIRECTORY {
 // Optional header format.
 //
 
-typedef struct _IMAGE_OPTIONAL_HEADER {
+typedef struct _IMAGE_OPTIONAL_HEADER32 {
     //
     // Standard fields.
     //
@@ -188,7 +189,48 @@ typedef struct _IMAGE_OPTIONAL_HEADER {
     ULONG   LoaderFlags;
     ULONG   NumberOfRvaAndSizes;
     IMAGE_DATA_DIRECTORY DataDirectory[IMAGE_NUMBEROF_DIRECTORY_ENTRIES];
-} IMAGE_OPTIONAL_HEADER, *PIMAGE_OPTIONAL_HEADER;
+} IMAGE_OPTIONAL_HEADER32, *PIMAGE_OPTIONAL_HEADER32;
+
+typedef struct _IMAGE_OPTIONAL_HEADER64 {
+    USHORT      Magic;
+    UCHAR       MajorLinkerVersion;
+    UCHAR       MinorLinkerVersion;
+    ULONG       SizeOfCode;
+    ULONG       SizeOfInitializedData;
+    ULONG       SizeOfUninitializedData;
+    ULONG       AddressOfEntryPoint;
+    ULONG       BaseOfCode;
+    ULONGLONG   ImageBase;
+    ULONG       SectionAlignment;
+    ULONG       FileAlignment;
+    USHORT      MajorOperatingSystemVersion;
+    USHORT      MinorOperatingSystemVersion;
+    USHORT      MajorImageVersion;
+    USHORT      MinorImageVersion;
+    USHORT      MajorSubsystemVersion;
+    USHORT      MinorSubsystemVersion;
+    ULONG       Reserved1;
+    ULONG       SizeOfImage;
+    ULONG       SizeOfHeaders;
+    ULONG       CheckSum;
+    USHORT      Subsystem;
+    USHORT      DllCharacteristics;
+    ULONGLONG   SizeOfStackReserve;
+    ULONGLONG   SizeOfStackCommit;
+    ULONGLONG   SizeOfHeapReserve;
+    ULONGLONG   SizeOfHeapCommit;
+    ULONG       LoaderFlags;
+    ULONG       NumberOfRvaAndSizes;
+    IMAGE_DATA_DIRECTORY DataDirectory[IMAGE_NUMBEROF_DIRECTORY_ENTRIES];
+} IMAGE_OPTIONAL_HEADER64, *PIMAGE_OPTIONAL_HEADER64;
+
+#if defined(_ARM64_)
+typedef IMAGE_OPTIONAL_HEADER64 IMAGE_OPTIONAL_HEADER;
+typedef PIMAGE_OPTIONAL_HEADER64 PIMAGE_OPTIONAL_HEADER;
+#else
+typedef IMAGE_OPTIONAL_HEADER32 IMAGE_OPTIONAL_HEADER;
+typedef PIMAGE_OPTIONAL_HEADER32 PIMAGE_OPTIONAL_HEADER;
+#endif
 
 typedef struct _IMAGE_ROM_OPTIONAL_HEADER {
     USHORT Magic;
@@ -208,10 +250,20 @@ typedef struct _IMAGE_ROM_OPTIONAL_HEADER {
 
 #define IMAGE_SIZEOF_ROM_OPTIONAL_HEADER      56
 #define IMAGE_SIZEOF_STD_OPTIONAL_HEADER      28
-#define IMAGE_SIZEOF_NT_OPTIONAL_HEADER      224
+#define IMAGE_SIZEOF_NT_OPTIONAL32_HEADER    224
+#define IMAGE_SIZEOF_NT_OPTIONAL64_HEADER    240
 
-#define IMAGE_NT_OPTIONAL_HDR_MAGIC        0x10b
+#define IMAGE_NT_OPTIONAL_HDR32_MAGIC      0x10b
+#define IMAGE_NT_OPTIONAL_HDR64_MAGIC      0x20b
 #define IMAGE_ROM_OPTIONAL_HDR_MAGIC       0x107
+
+#if defined(_ARM64_)
+#define IMAGE_SIZEOF_NT_OPTIONAL_HEADER    IMAGE_SIZEOF_NT_OPTIONAL64_HEADER
+#define IMAGE_NT_OPTIONAL_HDR_MAGIC        IMAGE_NT_OPTIONAL_HDR64_MAGIC
+#else
+#define IMAGE_SIZEOF_NT_OPTIONAL_HEADER    IMAGE_SIZEOF_NT_OPTIONAL32_HEADER
+#define IMAGE_NT_OPTIONAL_HDR_MAGIC        IMAGE_NT_OPTIONAL_HDR32_MAGIC
+#endif
 
 typedef struct _IMAGE_NT_HEADERS {
     ULONG Signature;
@@ -225,7 +277,7 @@ typedef struct _IMAGE_ROM_HEADERS {
 } IMAGE_ROM_HEADERS, *PIMAGE_ROM_HEADERS;
 
 #define IMAGE_FIRST_SECTION( ntheader ) ((PIMAGE_SECTION_HEADER)        \
-    ((ULONG)ntheader +                                                  \
+    ((ULONG_PTR)(ntheader) +                                            \
      FIELD_OFFSET( IMAGE_NT_HEADERS, OptionalHeader ) +                 \
      ((PIMAGE_NT_HEADERS)(ntheader))->FileHeader.SizeOfOptionalHeader   \
     ))
@@ -616,6 +668,7 @@ typedef struct _IMAGE_BASE_RELOCATION {
 #define IMAGE_REL_BASED_HIGHLOW               3
 #define IMAGE_REL_BASED_HIGHADJ               4
 #define IMAGE_REL_BASED_MIPS_JMPADDR          5
+#define IMAGE_REL_BASED_DIR64                 10
 
 //
 // Line number format.
@@ -663,6 +716,21 @@ typedef struct _IMAGE_ARCHIVE_MEMBER_HEADER {
 // Export Format
 //
 
+#if defined(_ARM64_)
+typedef struct _IMAGE_EXPORT_DIRECTORY {
+    ULONG   Characteristics;
+    ULONG   TimeDateStamp;
+    USHORT  MajorVersion;
+    USHORT  MinorVersion;
+    ULONG   Name;
+    ULONG   Base;
+    ULONG   NumberOfFunctions;
+    ULONG   NumberOfNames;
+    ULONG   AddressOfFunctions;
+    ULONG   AddressOfNames;
+    ULONG   AddressOfNameOrdinals;
+} IMAGE_EXPORT_DIRECTORY, *PIMAGE_EXPORT_DIRECTORY;
+#else
 typedef struct _IMAGE_EXPORT_DIRECTORY {
     ULONG   Characteristics;
     ULONG   TimeDateStamp;
@@ -676,6 +744,7 @@ typedef struct _IMAGE_EXPORT_DIRECTORY {
     PULONG  *AddressOfNames;
     PUSHORT *AddressOfNameOrdinals;
 } IMAGE_EXPORT_DIRECTORY, *PIMAGE_EXPORT_DIRECTORY;
+#endif
 
 //
 // Import Format
@@ -686,6 +755,28 @@ typedef struct _IMAGE_IMPORT_BY_NAME {
     UCHAR   Name[1];
 } IMAGE_IMPORT_BY_NAME, *PIMAGE_IMPORT_BY_NAME;
 
+#if defined(_ARM64_)
+typedef struct _IMAGE_THUNK_DATA {
+    union {
+        ULONGLONG ForwarderString;
+        ULONGLONG Function;
+        ULONGLONG Ordinal;
+        ULONGLONG AddressOfData;
+    } u1;
+} IMAGE_THUNK_DATA, *PIMAGE_THUNK_DATA;
+
+#define IMAGE_ORDINAL_FLAG 0x8000000000000000ULL
+#define IMAGE_SNAP_BY_ORDINAL(Ordinal) (((Ordinal) & IMAGE_ORDINAL_FLAG) != 0)
+#define IMAGE_ORDINAL(Ordinal) ((Ordinal) & 0xffff)
+
+typedef struct _IMAGE_IMPORT_DESCRIPTOR {
+    ULONG   Characteristics;
+    ULONG   TimeDateStamp;
+    ULONG   ForwarderChain;
+    ULONG   Name;
+    ULONG   FirstThunk;
+} IMAGE_IMPORT_DESCRIPTOR, *PIMAGE_IMPORT_DESCRIPTOR;
+#else
 typedef struct _IMAGE_THUNK_DATA {
     union {
         PULONG Function;
@@ -705,6 +796,7 @@ typedef struct _IMAGE_IMPORT_DESCRIPTOR {
     ULONG   Name;
     PIMAGE_THUNK_DATA FirstThunk;
 } IMAGE_IMPORT_DESCRIPTOR, *PIMAGE_IMPORT_DESCRIPTOR;
+#endif
 
 //
 // Thread Local Storage
@@ -717,6 +809,16 @@ typedef VOID
     PVOID Reserved
     );
 
+#if defined(_ARM64_)
+typedef struct _IMAGE_TLS_DIRECTORY {
+    ULONGLONG StartAddressOfRawData;
+    ULONGLONG EndAddressOfRawData;
+    PULONG    AddressOfIndex;
+    PIMAGE_TLS_CALLBACK *AddressOfCallBacks;
+    ULONG     SizeOfZeroFill;
+    ULONG     Characteristics;
+} IMAGE_TLS_DIRECTORY, *PIMAGE_TLS_DIRECTORY;
+#else
 typedef struct _IMAGE_TLS_DIRECTORY {
     ULONG   StartAddressOfRawData;
     ULONG   EndAddressOfRawData;
@@ -725,6 +827,7 @@ typedef struct _IMAGE_TLS_DIRECTORY {
     ULONG   SizeOfZeroFill;
     ULONG   Characteristics;
 } IMAGE_TLS_DIRECTORY, *PIMAGE_TLS_DIRECTORY;
+#endif
 
 
 //

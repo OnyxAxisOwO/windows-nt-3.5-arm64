@@ -1142,6 +1142,86 @@ VOID PASCAL LoadAllGroups()
     RegSetValueEx(hkeyPMSettings, szSystemDisplay, 0, REG_SZ, (LPBYTE)szPath, sizeof(TCHAR)*lstrlen(szPath));
 
     /*
+     * On first boot with an empty volatile registry (no existing groups),
+     * populate the classic Windows NT 3.5 Main, Accessories, and Games groups
+     * using authentic CreateNewGroup / CreateNewItem icon extraction.
+     */
+    if (pFirstGroup == NULL) {
+        typedef struct _DEFITEM {
+            LPCWSTR title;
+            LPCWSTR cmd;
+            LPCWSTR iconPath;
+            LPCWSTR defDir;
+            WORD    iconIndex;
+        } DEFITEM;
+        static const DEFITEM mainItems[] = {
+            { L"File Manager",     L"C:\\NT\\SYSTEM32\\WINFILE.EXE",  L"C:\\NT\\SYSTEM32\\WINFILE.EXE",  L"C:\\",            0  },
+            { L"Command Prompt",   L"C:\\NT\\SYSTEM32\\CMD.EXE",      L"C:\\NT\\SYSTEM32\\PROGMAN.EXE",  L"C:\\",            48 },
+            { L"Control Panel",    L"C:\\NT\\SYSTEM32\\CONTROL.EXE",  L"C:\\NT\\SYSTEM32\\CONTROL.EXE",  L"C:\\NT\\SYSTEM32",0  },
+            { L"Clipboard Viewer", L"C:\\NT\\SYSTEM32\\CLIPBRD.EXE",  L"C:\\NT\\SYSTEM32\\CLIPBRD.EXE",  L"C:\\NT\\SYSTEM32",0  },
+            { L"Task Manager",     L"C:\\NT\\SYSTEM32\\TASKMAN.EXE",  L"C:\\NT\\SYSTEM32\\PROGMAN.EXE",  L"C:\\NT\\SYSTEM32",6  },
+            { L"Windows Version",  L"C:\\NT\\SYSTEM32\\WINVER.EXE",   L"C:\\NT\\SYSTEM32\\PROGMAN.EXE",  L"C:\\NT\\SYSTEM32",9  },
+        };
+        static const DEFITEM accItems[] = {
+            { L"Notepad",          L"C:\\NT\\SYSTEM32\\NOTEPAD.EXE",  L"C:\\NT\\SYSTEM32\\NOTEPAD.EXE",  L"C:\\",            0  },
+            { L"Paintbrush",       L"C:\\NT\\SYSTEM32\\PAINTBRS.EXE", L"C:\\NT\\SYSTEM32\\PAINTBRS.EXE", L"C:\\",            0  },
+            { L"Calculator",       L"C:\\NT\\SYSTEM32\\CALC.EXE",     L"C:\\NT\\SYSTEM32\\CALC.EXE",     L"C:\\",            0  },
+            { L"Clock",            L"C:\\NT\\SYSTEM32\\CLOCK.EXE",    L"C:\\NT\\SYSTEM32\\CLOCK.EXE",    L"C:\\",            0  },
+            { L"Character Map",    L"C:\\NT\\SYSTEM32\\UCHARMAP.EXE", L"C:\\NT\\SYSTEM32\\UCHARMAP.EXE", L"C:\\",            0  },
+        };
+        static const DEFITEM gameItems[] = {
+            { L"Solitaire",        L"C:\\NT\\SYSTEM32\\SOL.EXE",      L"C:\\NT\\SYSTEM32\\SOL.EXE",      L"C:\\",            0  },
+            { L"Minesweeper",      L"C:\\NT\\SYSTEM32\\WINMINE.EXE",  L"C:\\NT\\SYSTEM32\\WINMINE.EXE",  L"C:\\",            0  },
+            { L"FreeCell",         L"C:\\NT\\SYSTEM32\\FREECELL.EXE", L"C:\\NT\\SYSTEM32\\FREECELL.EXE", L"C:\\",            0  },
+        };
+        static const struct {
+            LPCWSTR        name;
+            const DEFITEM *items;
+            int            count;
+            int            x, y, cx, cy;
+        } defGroups[] = {
+            { L"Games",       gameItems, (int)(sizeof(gameItems)/sizeof(gameItems[0])), 636,   8, 340, 250 },
+            { L"Accessories", accItems,  (int)(sizeof(accItems)/sizeof(accItems[0])),     8, 268, 620, 240 },
+            { L"Main",        mainItems, (int)(sizeof(mainItems)/sizeof(mainItems[0])),   8,   8, 620, 250 },
+        };
+        HWND hwndMainGrp = NULL;
+        int g, k;
+
+        /* Ensure LockGroup reads from hkeyProgramGroups (Unicode), not hkeyAnsiProgramGroups */
+        bUseANSIGroups = FALSE;
+
+        for (g = 0; g < (int)(sizeof(defGroups)/sizeof(defGroups[0])); g++) {
+            TCHAR szGrpName[64];
+            HWND hwndGrp;
+            lstrcpy(szGrpName, defGroups[g].name);
+            hwndGrp = CreateNewGroup(szGrpName, FALSE);
+            if (!hwndGrp) {
+                continue;
+            }
+            for (k = 0; k < defGroups[g].count; k++) {
+                TCHAR szT[64], szC[MAX_PATH], szI[MAX_PATH], szD[MAX_PATH];
+                lstrcpy(szT, defGroups[g].items[k].title);
+                lstrcpy(szC, defGroups[g].items[k].cmd);
+                lstrcpy(szI, defGroups[g].items[k].iconPath);
+                lstrcpy(szD, defGroups[g].items[k].defDir);
+                CreateNewItem(hwndGrp, szT, szC, szI, szD,
+                              0, FALSE, 0, defGroups[g].items[k].iconIndex,
+                              NULL, NULL, 0);
+            }
+            MoveWindow(hwndGrp, defGroups[g].x, defGroups[g].y,
+                       defGroups[g].cx, defGroups[g].cy, TRUE);
+            ArrangeItems(hwndGrp);
+            if (g == 2) {
+                hwndMainGrp = hwndGrp;
+            }
+        }
+        if (hwndMainGrp) {
+            SendMessage(hwndMDIClient, WM_MDIACTIVATE, (WPARAM)hwndMainGrp, 0);
+        }
+        SaveGroupsContent(FALSE);
+    }
+
+    /*
      * Check to see if there was any trouble.
      */
     if (fErrorOnExtract) {

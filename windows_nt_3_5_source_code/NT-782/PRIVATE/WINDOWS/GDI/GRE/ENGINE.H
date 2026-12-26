@@ -310,15 +310,15 @@ typedef ULONG  (*PFN_DrvEscape)(SURFOBJ *, ULONG, ULONG,
                               PVOID, ULONG, PVOID);
 typedef ULONG  (*PFN_DrvDrawEscape)(SURFOBJ *, ULONG, CLIPOBJ *, RECTL *,
                                     ULONG, PVOID);
-typedef PIFIMETRICS (*PFN_DrvQueryFont)(DHPDEV, ULONG, ULONG, ULONG *);
-typedef PVOID  (*PFN_DrvQueryFontTree)(DHPDEV, ULONG, ULONG, ULONG, ULONG *);
+typedef PIFIMETRICS (*PFN_DrvQueryFont)(DHPDEV, ULONG_PTR, ULONG, ULONG_PTR *);
+typedef PVOID  (*PFN_DrvQueryFontTree)(DHPDEV, ULONG_PTR, ULONG, ULONG, ULONG_PTR *);
 typedef LONG   (*PFN_DrvQueryFontData)(DHPDEV, FONTOBJ *, ULONG, HGLYPH,
                               GLYPHDATA *, PVOID, ULONG);
-typedef VOID   (*PFN_DrvFree)(PVOID, ULONG);
+typedef VOID   (*PFN_DrvFree)(PVOID, ULONG_PTR);
 typedef VOID   (*PFN_DrvDestroyFont)(FONTOBJ *);
 typedef LONG   (*PFN_DrvQueryFontCaps)(ULONG, ULONG *);
-typedef ULONG  (*PFN_DrvLoadFontFile)(PWSTR, PWSTR, ULONG);
-typedef BOOL   (*PFN_DrvUnloadFontFile)(ULONG);
+typedef ULONG_PTR (*PFN_DrvLoadFontFile)(PWSTR, PWSTR, ULONG);
+typedef BOOL   (*PFN_DrvUnloadFontFile)(ULONG_PTR);
 typedef BOOL   (*PFN_DrvSetPointerShape)(DHPDEV, SURFOBJ *, SURFOBJ *, XLATEOBJ *,
                                        POINTL, POINTL);
 typedef VOID   (*PFN_DrvMovePointer)(DHPDEV, POINTL);
@@ -339,13 +339,13 @@ typedef BOOL   (*PFN_DrvPaint)(SURFOBJ *,CLIPOBJ *,BRUSHOBJ *,POINTL *,MIX);
 typedef ULONG  (*PFN_DrvQueryObjectData)(DHPDEV dhpdev,int iObjectType,ULONG cObjects,PVOID pvObjects);
 typedef ULONG  (*PFN_DrvGetGlyphMode)(DHPDEV dhpdev,FONTOBJ *pfo);
 typedef BOOL   (*PFN_DrvResetPDEV)(DHPDEV dhpdevOld, DHPDEV dhpdevNew);
-typedef ULONG  (*PFN_DrvSaveScreenBits)(SURFOBJ *, ULONG, ULONG, RECTL *);
+typedef ULONG_PTR (*PFN_DrvSaveScreenBits)(SURFOBJ *, ULONG, ULONG_PTR, RECTL *);
 typedef ULONG  (*PFN_DrvGetModes)(HANDLE, ULONG, DEVMODEW *);
-typedef LONG   (*PFN_DrvQueryTrueTypeTable)(ULONG, ULONG, ULONG, PTRDIFF, ULONG, BYTE *);
-typedef LONG   (*PFN_DrvQueryTrueTypeSection)(ULONG, ULONG, ULONG, HANDLE *, PTRDIFF *);
+typedef LONG   (*PFN_DrvQueryTrueTypeTable)(ULONG_PTR, ULONG, ULONG, PTRDIFF, ULONG, BYTE *);
+typedef LONG   (*PFN_DrvQueryTrueTypeSection)(ULONG_PTR, ULONG, ULONG, HANDLE *, PTRDIFF *);
 typedef LONG   (*PFN_DrvQueryTrueTypeOutline)(DHPDEV, FONTOBJ *, HGLYPH, BOOL, GLYPHDATA *, ULONG, TTPOLYGONHEADER *);
-typedef PVOID  (*PFN_DrvGetTrueTypeFile)(ULONG, ULONG *);
-typedef LONG   (*PFN_DrvQueryFontFile)(ULONG, ULONG, ULONG, ULONG *);
+typedef PVOID  (*PFN_DrvGetTrueTypeFile)(ULONG_PTR, ULONG *);
+typedef LONG   (*PFN_DrvQueryFontFile)(ULONG_PTR, ULONG, ULONG, ULONG *);
 typedef BOOL   (*PFN_DrvQueryAdvanceWidths)(DHPDEV,FONTOBJ *,ULONG,HGLYPH *,LONG *,ULONG);
 typedef ULONG  (*PFN_DrvFontManagement)(SURFOBJ *,FONTOBJ *,ULONG,ULONG,PVOID,ULONG,PVOID);
 typedef BOOL   (*PFN_DrvSetPixelFormat)(SURFOBJ *,LONG,HWND);

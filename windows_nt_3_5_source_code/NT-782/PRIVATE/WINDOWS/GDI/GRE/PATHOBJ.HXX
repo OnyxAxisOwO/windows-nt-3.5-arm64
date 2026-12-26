@@ -121,6 +121,11 @@ typedef struct _PATHDATAL *PPATHDATAL;
 * Wrote it.
 \**************************************************************************/
 
+class PATHALLOC;
+BOOL      bInitPathAlloc();
+PATHALLOC *newpathalloc();
+VOID      freepathalloc(PATHALLOC *);
+
 class PATHALLOC {
     static HSEM hSemFreelist;               // Semaphore for freelist
     static PATHALLOC *freelist;             // Free-list of pathallocs

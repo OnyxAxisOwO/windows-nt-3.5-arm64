@@ -370,8 +370,8 @@ void AskApps(PCPLMODULE pCPlMod, int numApplets)
         NewCPlInfo.dwFlags = 0L;
         (*pCPlMod->lpfnCPlApplet)(hCPlWnd,
                                   CPL_NEWINQUIRE,
-                                  (LONG)i,
-                                  (LONG)&NewCPlInfo);
+                                  (LPARAM)i,
+                                  (LPARAM)&NewCPlInfo);
 
         if (NewCPlInfo.dwSize == sizeof(NEWCPLINFOA))
         {
@@ -385,8 +385,8 @@ void AskApps(PCPLMODULE pCPlMod, int numApplets)
         else
         {
             // old method
-            (*pCPlMod->lpfnCPlApplet)(hCPlWnd, CPL_INQUIRE, (LONG)i,
-                                                (LONG)&CPlInfo);
+            (*pCPlMod->lpfnCPlApplet)(hCPlWnd, CPL_INQUIRE, (LPARAM)i,
+                                                (LPARAM)&CPlInfo);
             SetAppItems(pCPlMod, &CPlInfo, NULL, pCPlApp, i);
         }
     }

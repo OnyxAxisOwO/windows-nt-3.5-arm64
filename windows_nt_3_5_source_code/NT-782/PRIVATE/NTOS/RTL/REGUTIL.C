@@ -424,7 +424,7 @@ Return Value:
                                                       ValueLength,
                                                       QueryTable->EntryContext
                                                     );
-                    (PUNICODE_STRING)(QueryTable->EntryContext) += 1;
+                    QueryTable->EntryContext = (PUNICODE_STRING)(QueryTable->EntryContext) + 1;
                     }
                 else {
                     Status = (QueryTable->QueryRoutine)( ValueName,

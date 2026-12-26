@@ -20,4 +20,4 @@
 
 #include "common.ver"
 
-RCINCLUDE cmdmsg.rc
+#include "cmdmsg.rc"

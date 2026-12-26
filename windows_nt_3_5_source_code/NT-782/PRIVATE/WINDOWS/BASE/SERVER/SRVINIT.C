@@ -222,6 +222,11 @@ ServerDllInitialization(
                                           );
     ASSERT( NT_SUCCESS( Status ) );
     ValueBuffer[ ValueString.Length / sizeof( WCHAR ) ] = UNICODE_NULL;
+#ifdef _ARM64_
+    if (!NT_SUCCESS(Status) || ValueBuffer[0] == L'%' || ValueBuffer[0] == UNICODE_NULL) {
+        wcscpy( ValueBuffer, L"C:\\NT" );
+    }
+#endif
     RtlCreateUnicodeString( &BaseSrvWindowsDirectory, ValueBuffer );
 
     wcscat( NameBuffer, L"\\System32" );
@@ -233,6 +238,11 @@ ServerDllInitialization(
                                           );
     ASSERT( NT_SUCCESS( Status ) );
     ValueBuffer[ ValueString.Length / sizeof( WCHAR ) ] = UNICODE_NULL;
+#ifdef _ARM64_
+    if (!NT_SUCCESS(Status) || ValueBuffer[0] == L'%' || ValueBuffer[0] == UNICODE_NULL) {
+        wcscpy( ValueBuffer, L"C:\\NT\\System32" );
+    }
+#endif
     RtlCreateUnicodeString( &BaseSrvWindowsSystemDirectory, ValueBuffer );
 
     //

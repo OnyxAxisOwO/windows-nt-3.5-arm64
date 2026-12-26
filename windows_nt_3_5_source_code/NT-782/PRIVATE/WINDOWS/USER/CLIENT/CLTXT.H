@@ -242,7 +242,7 @@ BOOL APIENTRY PeekMessage(LPMSG lpMsg, HWND hWnd, UINT wMsgFilterMin,
      * for compatibility because win3.1 peek/getmessage usually takes a trip
      * through the win3.1 scheduler and runs the next task.
      */
-    ((DWORD)NtCurrentTeb()->User32Reserved0)++;
+    NtCurrentTeb()->User32Reserved0 = (PVOID)((ULONG_PTR)NtCurrentTeb()->User32Reserved0 + 1);
     cSpins = ((DWORD)NtCurrentTeb()->User32Reserved0);
     cSpins += pti->cSpins;
 

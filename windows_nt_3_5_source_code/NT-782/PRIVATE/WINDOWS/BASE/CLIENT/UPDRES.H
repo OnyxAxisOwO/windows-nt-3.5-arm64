@@ -71,7 +71,7 @@ typedef struct _RESNAME {
         PSDATA	Type;
 	ULONG	SectionNumber;
         ULONG	DataSize;
-        ULONG   OffsetToDataEntry;
+        ULONG_PTR OffsetToDataEntry;
         USHORT  ResourceNumber;
         USHORT  NumberOfLanguages;
         WORD	LanguageId;
@@ -158,7 +158,7 @@ BOOL
 EnumTypesFunc(
     HANDLE hModule,
     LPWSTR lpType,
-    LONG lParam
+    LONG_PTR lParam
     );
 
 BOOL
@@ -166,7 +166,7 @@ EnumNamesFunc(
     HANDLE hModule,
     LPWSTR lpName,
     LPWSTR lpType,
-    LONG lParam
+    LONG_PTR lParam
     );
 
 BOOL
@@ -175,7 +175,7 @@ EnumLangsFunc(
     LPWSTR lpType,
     LPWSTR lpName,
     WORD languages,
-    LONG lParam
+    LONG_PTR lParam
     );
 
 /* Prototypes for genral worker functions in updres.c */

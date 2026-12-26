@@ -387,7 +387,7 @@ FindMsg(unsigned MsgNum, PTCHAR NullArg, unsigned NumOfArgs, va_list *arglist)
             LocalArgList = (PTCHAR*)malloc(sizeof(PTCHAR) * count);
             for (i=0; i<count; i++) {
                 if (i < NumOfArgs) {
-                    LocalArgList[i] = (PTCHAR)va_arg( *arglist, ULONG );
+                    LocalArgList[i] = (PTCHAR)va_arg( *arglist, PTCHAR );
                     }
                 else {
                     LocalArgList[i] = NullArg;
@@ -532,7 +532,7 @@ PutMsg(unsigned int MsgNum, CRTHANDLE Handle, unsigned int NumOfArgs, va_list *a
 
 PTCHAR argstr1(format, arg)
 TCHAR *format;
-unsigned long arg;
+ULONG_PTR arg;
 {
 	wsprintf(&TmpBuf[MAX_PATH], format, arg);		       /* M020	  */
 	return(&TmpBuf[MAX_PATH]);
@@ -540,7 +540,7 @@ unsigned long arg;
 
 TCHAR * argstr2(format, arg)
 TCHAR *format;
-unsigned long arg;
+ULONG_PTR arg;
 {
 	wsprintf(&TmpBuf[MAX_PATH*2], format, arg);			 /* M020    */
 	return(&TmpBuf[MAX_PATH*2]);
@@ -649,7 +649,7 @@ unsigned int flags, fShareMode;
 	    return(BADHANDLE) ;
 	}
 
-	fh = _open_osfhandle((long)handle, _O_APPEND);
+	fh = _open_osfhandle((LONG_PTR)handle, _O_APPEND);
 	if ((flags & O_APPEND) &&
 	    !FileIsDevice(fh) &&
 	    GetFileSize(handle,NULL) != 0){
@@ -1022,14 +1022,14 @@ TCHAR *sflags ;
 /********************** END  OF SPECIFICATION **************************/
 
 KillProc(pid, wait)
-unsigned pid ;
+HANDLE pid ;
 int wait;
 {
     unsigned i = 0;
 
-    DEBUG((CTGRP,COLVL, "KillProc: Entered PID = %d", pid)) ;
+    DEBUG((CTGRP,COLVL, "KillProc: Entered PID = %p", pid)) ;
 
-    if (!TerminateProcess((HANDLE)pid, 1)) {
+    if (!TerminateProcess(pid, 1)) {
         DosErr = GetLastError();
     }
 
@@ -1064,11 +1064,11 @@ int wait;
  */
 
 WaitProc(pid)
-unsigned pid ;
+HANDLE pid ;
 {
     unsigned FinalRCode;    /* Return value from this function         */
 
-    DEBUG((CTGRP,COLVL, "WaitProc: Entered PID = %d", pid)) ;
+    DEBUG((CTGRP,COLVL, "WaitProc: Entered PID = %p", pid)) ;
 
     //
     // Do  not allow printint of ctrl-c in ctrl-c thread while
@@ -1076,8 +1076,8 @@ unsigned pid ;
     // this if the process exits due to ctrl-c.
     //
     fPrintCtrlC = FALSE;
-    WaitForSingleObject( (HANDLE)pid, INFINITE );
-    GetExitCodeProcess( (HANDLE)pid, (LPDWORD)&FinalRCode );
+    WaitForSingleObject( pid, INFINITE );
+    GetExitCodeProcess( pid, (LPDWORD)&FinalRCode );
 
     //if (CtrlCSeen & (FinalRCode == CONTROL_C_EXIT)) {
 // how do we ever get here???
@@ -1089,8 +1089,8 @@ unsigned pid ;
     }
     fPrintCtrlC = TRUE;
 
-    DEBUG((CTGRP, COLVL, "WaitProc: Returned handle %d, FinalRCode %d", pid, FinalRCode));
-    CloseHandle( (HANDLE)pid );
+    DEBUG((CTGRP, COLVL, "WaitProc: Returned handle %p, FinalRCode %d", pid, FinalRCode));
+    CloseHandle( pid );
 
     DEBUG((CTGRP,COLVL,"WaitProc:Complete and returning %d", FinalRCode)) ;
 
@@ -1555,7 +1555,7 @@ unsigned int flags, fShareMode, FSwitch ;  /* flags and special case flags    */
 
 	if (fCreate == CREATE_ALWAYS &&
 	    (handl=CreateFile(fn, fAccess, fShareMode, &sa, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL)) != INVALID_HANDLE_VALUE) {
-	    rcode = _open_osfhandle((long)handl, _O_APPEND);
+	    rcode = _open_osfhandle((LONG_PTR)handl, _O_APPEND);
 	}
 	else if ((handl = CreateFile(fn, fAccess, fShareMode, &sa, fCreate, FILE_ATTRIBUTE_NORMAL, NULL)) == INVALID_HANDLE_VALUE) {
             DosErr = GetLastError();
@@ -1566,7 +1566,7 @@ unsigned int flags, fShareMode, FSwitch ;  /* flags and special case flags    */
 	    rcode = BADHANDLE;
 	}
 	else {
-	    rcode = _open_osfhandle((long)handl, _O_APPEND);
+	    rcode = _open_osfhandle((LONG_PTR)handl, _O_APPEND);
 	}			/*				   */
     }				/*				   */
     return(rcode ) ;		/* return handle to caller	   */
@@ -1698,7 +1698,7 @@ TCHAR *fn;			/* file name			   */
         rcode = BADHANDLE;
     }
     else {
-	rcode = _open_osfhandle((long)handl, _O_APPEND);
+	rcode = _open_osfhandle((LONG_PTR)handl, _O_APPEND);
     }			/*				   */
     return(rcode ) ;		/* return handle to caller	   */
 }

@@ -1,0 +1,12 @@
+LIBRARY DNSAPI.DLL
+EXPORTS
+    DnsQuery_W
+    DnsQuery_A
+    DnsQuery_UTF8
+    DnsQueryEx
+    DnsCancelQuery
+    DnsRecordListFree
+    DnsFree
+    DnsValidateName_W
+    DnsValidateName_A
+    DnsQueryConfig

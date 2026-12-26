@@ -90,6 +90,9 @@ NTSTATUS Arm64BootVolDriverInitialize(IN PDRIVER_OBJECT DriverObject, IN PUNICOD
 VOID Arm64SetVideoBootInfo(IN PLOADER_PARAMETER_BLOCK LoaderBlock);
 NTSTATUS Arm64VideoDriverInitialize(IN PDRIVER_OBJECT DriverObject, IN PUNICODE_STRING RegistryPath);
 NTSTATUS Arm64VirtioInputDriverInitialize(IN PDRIVER_OBJECT DriverObject, IN PUNICODE_STRING RegistryPath);
+NTSTATUS Arm64RngDriverEntry(IN PDRIVER_OBJECT DriverObject, IN PUNICODE_STRING RegistryPath);
+NTSTATUS Arm64NetDriverEntry(IN PDRIVER_OBJECT DriverObject, IN PUNICODE_STRING RegistryPath);
+NTSTATUS Arm64NpfsDriverEntry(IN PDRIVER_OBJECT DriverObject, IN PUNICODE_STRING RegistryPath);
 #endif
 
 //
@@ -443,7 +446,7 @@ Return Value:
 
 #ifdef _ARM64_
     {
-        UNICODE_STRING bvName, vidName, inpName;
+        UNICODE_STRING bvName, vidName, inpName, rngName, netName, npfsName;
         Arm64SetBootVolumeTable(LoaderBlock);
         RtlInitUnicodeString(&bvName, L"\\Driver\\Arm64BootVol");
         IopInitializeBuiltinDriver(&bvName, &bvName, Arm64BootVolDriverInitialize);
@@ -454,6 +457,15 @@ Return Value:
 
         RtlInitUnicodeString(&inpName, L"\\Driver\\Arm64VirtioInput");
         IopInitializeBuiltinDriver(&inpName, &inpName, Arm64VirtioInputDriverInitialize);
+
+        RtlInitUnicodeString(&rngName, L"\\Driver\\Arm64Rng");
+        IopInitializeBuiltinDriver(&rngName, &rngName, Arm64RngDriverEntry);
+
+        RtlInitUnicodeString(&netName, L"\\Driver\\Arm64Net");
+        IopInitializeBuiltinDriver(&netName, &netName, Arm64NetDriverEntry);
+
+        RtlInitUnicodeString(&npfsName, L"\\Driver\\Arm64Npfs");
+        IopInitializeBuiltinDriver(&npfsName, &npfsName, Arm64NpfsDriverEntry);
     }
 #endif
 

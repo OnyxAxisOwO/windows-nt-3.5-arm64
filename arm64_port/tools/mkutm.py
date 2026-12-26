@@ -3,6 +3,7 @@
 Package the built Windows NT 3.5 (Build 782) ARM64 disk image into a ready-to-run
 UTM 5.0.9 (.utm) virtual machine bundle on the external hard drive (/Volumes/ZHITAI).
 """
+import argparse
 import os
 import plistlib
 import shutil
@@ -19,7 +20,7 @@ UTM_EFI_VARS = "/Applications/UTM.app/Contents/Resources/qemu/edk2-arm-vars.fd"
 FIXED_VM_UUID = str(uuid.uuid5(uuid.NAMESPACE_DNS, "windows-nt-3.5-build782-arm64.utm")).upper()
 FIXED_DRIVE_UUID = str(uuid.uuid5(uuid.NAMESPACE_DNS, "windows-nt-3.5-build782-arm64.drive0")).upper()
 
-def build_utm_bundle(img_path: str, utm_path: str):
+def build_utm_bundle(img_path: str, utm_path: str, mem_mb: int = 512, net_mode: str = "Emulated"):
     if not os.path.exists(img_path):
         raise FileNotFoundError(f"Disk image not found: {img_path}")
 
@@ -93,7 +94,15 @@ def build_utm_bundle(img_path: str, utm_path: str):
             "UsbBusSupport": "Disabled",
             "UsbSharing": False,
         },
-        "Network": [],
+        "Network": [
+            {
+                "Hardware": "virtio-net-pci",
+                "IsolateFromHost": False,
+                "MacAddress": "52:54:00:12:35:64",
+                "Mode": net_mode,
+                "PortForward": [],
+            }
+        ],
         "QEMU": {
             # UTM 5.0.9 (ConfigurationVersion 4) decodes QEMU.AdditionalArguments as
             # [QEMUArgument] where QEMUArgument.init(from:) decodes a plain String directly.
@@ -142,7 +151,7 @@ def build_utm_bundle(img_path: str, utm_path: str):
             "CPUFlagsRemove": [],
             "ForceMulticore": False,
             "JITCacheSize": 0,
-            "MemorySize": 512,
+            "MemorySize": mem_mb,
             "Target": "virt",
         },
     }
@@ -153,12 +162,17 @@ def build_utm_bundle(img_path: str, utm_path: str):
     # Validate plist syntax with macOS plutil
     subprocess.run(["plutil", "-lint", plist_path], check=True)
     print(f"Created UTM bundle: {utm_path}")
-    print(f"  config.plist : {os.path.getsize(plist_path)} bytes (plutil OK)")
+    print(f"  config.plist : {os.path.getsize(plist_path)} bytes (plutil OK, mem={mem_mb}MB, net=virtio-net-pci/{net_mode})")
     print(f"  nt35-arm64.img: {os.path.getsize(dst_img)} bytes")
     if os.path.exists(os.path.join(data_dir, "efi_vars.fd")):
         print(f"  efi_vars.fd   : {os.path.getsize(os.path.join(data_dir, 'efi_vars.fd'))} bytes")
 
 if __name__ == "__main__":
-    img = sys.argv[1] if len(sys.argv) > 1 else DEFAULT_IMG
-    utm = sys.argv[2] if len(sys.argv) > 2 else DEFAULT_UTM
-    build_utm_bundle(img, utm)
+    p = argparse.ArgumentParser(description="Package NT 3.5 ARM64 disk image into a UTM 5.0.9 bundle.")
+    p.add_argument("img", nargs="?", default=DEFAULT_IMG, help="Source GPT+FAT32 disk image")
+    p.add_argument("utm", nargs="?", default=DEFAULT_UTM, help="Destination .utm bundle directory")
+    p.add_argument("--mem", type=int, default=512, help="VM RAM size in MB (default: 512)")
+    p.add_argument("--net-mode", choices=["Emulated", "Shared"], default="Emulated",
+                   help="UTM network mode (Emulated=SLIRP, Shared=vmnet-shared)")
+    args = p.parse_args()
+    build_utm_bundle(args.img, args.utm, mem_mb=args.mem, net_mode=args.net_mode)

@@ -205,11 +205,47 @@ def build_kernel_and_hal():
         (f"{PORT}/kernel/bootvol_fs.c", [f"-I{PORT}/kernel"]),
         (f"{PORT}/kernel/video_fb.c", []),
         (f"{PORT}/kernel/virtio_input.c", [f"-I{PORT}/kernel"]),
+        (f"{PORT}/kernel/virtio_bus.c", [f"-I{PORT}/kernel"]),
+        (f"{PORT}/kernel/virtio_rng.c", [f"-I{PORT}/kernel"]),
+        (f"{PORT}/kernel/virtio_net.c", [f"-I{PORT}/kernel"]),
+        (f"{PORT}/kernel/npfs_lite.c", [f"-I{PORT}/kernel"]),
+        (f"{PORT}/kernel/lwip/port/sys_arch.c", [f"-I{PORT}/kernel"]),
+        (f"{PORT}/kernel/arm64_net_drv.c", [
+            f"-I{PORT}/kernel",
+            f"-I{PORT}/kernel/lwip/port",
+            f"-I{PORT}/kernel/lwip/src/include",
+        ]),
     ]
     for src, inc_extra in arm64_c:
         extra = ["-std=gnu99"] + inc_extra + PORT_WARN_FLAGS + COMMON_DEFS + COMMON_INC
         obj = os.path.join(BUILD, "ntos", "arm64_" + os.path.basename(src) + ".obj")
         jobs.append((src, obj, extra, False))
+        objs.append(obj)
+
+    # Embedded BSD lwIP 2.2.1 freestanding core/ipv4/ethernet C sources
+    lwip_root = f"{PORT}/kernel/lwip"
+    lwip_inc = [
+        "-std=gnu99",
+        f"-I{lwip_root}/port",
+        f"-I{lwip_root}/src/include",
+        f"-I{ROOT}/PUBLIC/SDK/INC/CRT",
+        "-include", os.path.join(PORT, "gen/inc/arm64_compat.h"),
+    ]
+    lwip_srcs = [
+        "src/core/def.c", "src/core/dns.c", "src/core/inet_chksum.c",
+        "src/core/init.c", "src/core/ip.c", "src/core/mem.c", "src/core/memp.c",
+        "src/core/netif.c", "src/core/pbuf.c", "src/core/raw.c", "src/core/stats.c",
+        "src/core/sys.c", "src/core/tcp.c", "src/core/tcp_in.c", "src/core/tcp_out.c",
+        "src/core/timeouts.c", "src/core/udp.c",
+        "src/core/ipv4/acd.c", "src/core/ipv4/dhcp.c", "src/core/ipv4/etharp.c",
+        "src/core/ipv4/icmp.c", "src/core/ipv4/ip4.c", "src/core/ipv4/ip4_addr.c",
+        "src/core/ipv4/ip4_frag.c",
+        "src/netif/ethernet.c",
+    ]
+    for rel in lwip_srcs:
+        src = os.path.join(lwip_root, rel)
+        obj = os.path.join(BUILD, "ntos", "lwip_" + rel.replace("/", "_") + ".obj")
+        jobs.append((src, obj, lwip_inc, False))
         objs.append(obj)
 
     for src in [
@@ -331,6 +367,12 @@ def build_disk(legacy=False):
         stage_dir_bins(rt_dir, required_rt)
         stage_dir_bins(gdi_dir, required_gdi)
         stage_dir_bins(usr_dir, required_usr)
+        net_dir = os.path.join(BUILD, "win32_net")
+        if os.path.isdir(net_dir):
+            stage_dir_bins(net_dir, [])
+        compat_dir = os.path.join(BUILD, "win32_compat")
+        if os.path.isdir(compat_dir):
+            stage_dir_bins(compat_dir, [])
 
         for fn in nls_files:
             p = os.path.join(nls_dir, fn)
@@ -373,11 +415,13 @@ def build_disk(legacy=False):
 if __name__ == "__main__":
     disk_only = ("--disk-only" in sys.argv)
     legacy = ("--legacy" in sys.argv)
+    no_utm = ("--no-utm" in sys.argv)
     if not disk_only:
         build_boot()
         build_kernel_and_hal()
         if legacy or not os.path.exists(os.path.join(BUILD, "win32_runtime/NTDLL.DLL")):
             build_user()
     build_disk(legacy=legacy)
-    assert run(["python3", f"{PORT}/tools/mkutm.py"], "package UTM bundle on external drive")
+    if not no_utm:
+        assert run(["python3", f"{PORT}/tools/mkutm.py"], "package UTM bundle on external drive")
     print("=== ALL WINDOWS NT 3.5 ARM64 ARTIFACTS BUILT SUCCESSFULLY! ===")

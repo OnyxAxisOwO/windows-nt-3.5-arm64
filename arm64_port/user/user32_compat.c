@@ -542,9 +542,240 @@ BOOL WINAPI AdjustWindowRectExForDpi(LPRECT lpRect, DWORD dwStyle, BOOL bMenu, D
     (void)dpi;
     return AdjustWindowRectEx(lpRect, dwStyle, bMenu, dwExStyle);
 }
+typedef struct _U32_NONCLIENTMETRICSW {
+    UINT     cbSize;
+    int      iBorderWidth;
+    int      iScrollWidth;
+    int      iScrollHeight;
+    int      iCaptionWidth;
+    int      iCaptionHeight;
+    LOGFONTW lfCaptionFont;
+    int      iSmCaptionWidth;
+    int      iSmCaptionHeight;
+    LOGFONTW lfSmCaptionFont;
+    int      iMenuWidth;
+    int      iMenuHeight;
+    LOGFONTW lfMenuFont;
+    LOGFONTW lfStatusFont;
+    LOGFONTW lfMessageFont;
+    int      iPaddedBorderWidth;
+} U32_NONCLIENTMETRICSW;
+
+typedef struct _U32_NONCLIENTMETRICSA {
+    UINT     cbSize;
+    int      iBorderWidth;
+    int      iScrollWidth;
+    int      iScrollHeight;
+    int      iCaptionWidth;
+    int      iCaptionHeight;
+    LOGFONTA lfCaptionFont;
+    int      iSmCaptionWidth;
+    int      iSmCaptionHeight;
+    LOGFONTA lfSmCaptionFont;
+    int      iMenuWidth;
+    int      iMenuHeight;
+    LOGFONTA lfMenuFont;
+    LOGFONTA lfStatusFont;
+    LOGFONTA lfMessageFont;
+    int      iPaddedBorderWidth;
+} U32_NONCLIENTMETRICSA;
+
+typedef struct _U32_HIGHCONTRAST {
+    UINT  cbSize;
+    DWORD dwFlags;
+    PVOID lpszDefaultScheme;
+} U32_HIGHCONTRAST;
+
+typedef struct _U32_STICKYKEYS {
+    UINT  cbSize;
+    DWORD dwFlags;
+} U32_STICKYKEYS;
+
+static void u32_fill_default_logfont_w(LOGFONTW *lf, LONG height, LONG weight) {
+    RtlZeroMemory(lf, sizeof(*lf));
+    lf->lfHeight = height;
+    lf->lfWeight = weight;
+    lf->lfCharSet = DEFAULT_CHARSET;
+    lf->lfOutPrecision = OUT_DEFAULT_PRECIS;
+    lf->lfClipPrecision = CLIP_DEFAULT_PRECIS;
+    lf->lfQuality = DEFAULT_QUALITY;
+    lf->lfPitchAndFamily = DEFAULT_PITCH | FF_SWISS;
+    u32_copy_wstr(lf->lfFaceName, 32, L"Arial");
+}
+
+static void u32_fill_default_logfont_a(LOGFONTA *lf, LONG height, LONG weight) {
+    RtlZeroMemory(lf, sizeof(*lf));
+    lf->lfHeight = height;
+    lf->lfWeight = weight;
+    lf->lfCharSet = DEFAULT_CHARSET;
+    lf->lfOutPrecision = OUT_DEFAULT_PRECIS;
+    lf->lfClipPrecision = CLIP_DEFAULT_PRECIS;
+    lf->lfQuality = DEFAULT_QUALITY;
+    lf->lfPitchAndFamily = DEFAULT_PITCH | FF_SWISS;
+    u32_copy_astr(lf->lfFaceName, 32, "Arial");
+}
+
+static BOOL u32_handle_modern_spi(UINT uiAction, UINT uiParam, PVOID pvParam, BOOL isAnsi, BOOL *pHandled) {
+    (void)uiParam;
+    *pHandled = TRUE;
+    switch (uiAction) {
+        case 0x0029: /* SPI_GETNONCLIENTMETRICS */
+            if (!pvParam) { SetLastError(ERROR_INVALID_PARAMETER); return FALSE; }
+            if (!isAnsi) {
+                U32_NONCLIENTMETRICSW tmp;
+                UINT cb = *(UINT *)pvParam;
+                if (cb < sizeof(U32_NONCLIENTMETRICSW) - sizeof(int)) {
+                    cb = sizeof(U32_NONCLIENTMETRICSW);
+                }
+                RtlZeroMemory(&tmp, sizeof(tmp));
+                tmp.cbSize = cb;
+                tmp.iBorderWidth = 1;
+                tmp.iScrollWidth = 17;
+                tmp.iScrollHeight = 17;
+                tmp.iCaptionWidth = 22;
+                tmp.iCaptionHeight = 22;
+                u32_fill_default_logfont_w(&tmp.lfCaptionFont, -12, FW_BOLD);
+                tmp.iSmCaptionWidth = 17;
+                tmp.iSmCaptionHeight = 17;
+                u32_fill_default_logfont_w(&tmp.lfSmCaptionFont, -12, FW_NORMAL);
+                tmp.iMenuWidth = 19;
+                tmp.iMenuHeight = 19;
+                u32_fill_default_logfont_w(&tmp.lfMenuFont, -12, FW_NORMAL);
+                u32_fill_default_logfont_w(&tmp.lfStatusFont, -12, FW_NORMAL);
+                u32_fill_default_logfont_w(&tmp.lfMessageFont, -12, FW_NORMAL);
+                tmp.iPaddedBorderWidth = 4;
+                UINT copyLen = (cb < sizeof(tmp)) ? cb : (UINT)sizeof(tmp);
+                RtlCopyMemory(pvParam, &tmp, copyLen);
+            } else {
+                U32_NONCLIENTMETRICSA tmp;
+                UINT cb = *(UINT *)pvParam;
+                if (cb < sizeof(U32_NONCLIENTMETRICSA) - sizeof(int)) {
+                    cb = sizeof(U32_NONCLIENTMETRICSA);
+                }
+                RtlZeroMemory(&tmp, sizeof(tmp));
+                tmp.cbSize = cb;
+                tmp.iBorderWidth = 1;
+                tmp.iScrollWidth = 17;
+                tmp.iScrollHeight = 17;
+                tmp.iCaptionWidth = 22;
+                tmp.iCaptionHeight = 22;
+                u32_fill_default_logfont_a(&tmp.lfCaptionFont, -12, FW_BOLD);
+                tmp.iSmCaptionWidth = 17;
+                tmp.iSmCaptionHeight = 17;
+                u32_fill_default_logfont_a(&tmp.lfSmCaptionFont, -12, FW_NORMAL);
+                tmp.iMenuWidth = 19;
+                tmp.iMenuHeight = 19;
+                u32_fill_default_logfont_a(&tmp.lfMenuFont, -12, FW_NORMAL);
+                u32_fill_default_logfont_a(&tmp.lfStatusFont, -12, FW_NORMAL);
+                u32_fill_default_logfont_a(&tmp.lfMessageFont, -12, FW_NORMAL);
+                tmp.iPaddedBorderWidth = 4;
+                UINT copyLen = (cb < sizeof(tmp)) ? cb : (UINT)sizeof(tmp);
+                RtlCopyMemory(pvParam, &tmp, copyLen);
+            }
+            return TRUE;
+
+        case 0x0030: /* SPI_GETWORKAREA */
+            if (!pvParam) return FALSE;
+            u32_get_screen_rect((RECT *)pvParam);
+            return TRUE;
+
+        case 0x003A: /* SPI_GETSTICKYKEYS */
+            if (!pvParam) return FALSE;
+            ((U32_STICKYKEYS *)pvParam)->dwFlags = 0;
+            return TRUE;
+
+        case 0x0042: /* SPI_GETHIGHCONTRAST */
+            if (!pvParam) return FALSE;
+            {
+                U32_HIGHCONTRAST *hc = (U32_HIGHCONTRAST *)pvParam;
+                hc->dwFlags = 0;
+                if (hc->cbSize >= sizeof(U32_HIGHCONTRAST)) {
+                    hc->lpszDefaultScheme = NULL;
+                }
+            }
+            return TRUE;
+
+        case 0x0026: /* SPI_GETDRAGFULLWINDOWS */
+        case 0x004A: /* SPI_GETFONTSMOOTHING */
+        case 0x100A: /* SPI_GETKEYBOARDCUES */
+            if (!pvParam) return FALSE;
+            *(BOOL *)pvParam = TRUE;
+            return TRUE;
+
+        case 0x0046: /* SPI_GETSCREENREADER */
+        case 0x0072: /* SPI_GETSCREENSAVERRUNNING */
+        case 0x1002: /* SPI_GETMENUANIMATION */
+        case 0x1004: /* SPI_GETCOMBOBOXANIMATION */
+        case 0x1006: /* SPI_GETLISTBOXSMOOTHSCROLLING */
+        case 0x1014: /* SPI_GETSELECTIONFADE */
+        case 0x1022: /* SPI_GETFLATMENU */
+        case 0x1024: /* SPI_GETDROPSHADOW */
+        case 0x103E: /* SPI_GETUIEFFECTS */
+        case 0x1042: /* SPI_GETCLIENTAREAANIMATION */
+            if (!pvParam) return FALSE;
+            *(BOOL *)pvParam = FALSE;
+            return TRUE;
+
+        case 0x0062: /* SPI_GETMOUSEHOVERWIDTH */
+        case 0x0064: /* SPI_GETMOUSEHOVERHEIGHT */
+            if (!pvParam) return FALSE;
+            *(UINT *)pvParam = 4;
+            return TRUE;
+
+        case 0x0066: /* SPI_GETMOUSEHOVERTIME */
+        case 0x006A: /* SPI_GETMENUSHOWDELAY */
+            if (!pvParam) return FALSE;
+            *(DWORD *)pvParam = 400;
+            return TRUE;
+
+        case 0x0068: /* SPI_GETWHEELSCROLLLINES */
+        case 0x006C: /* SPI_GETWHEELSCROLLCHARS */
+            if (!pvParam) return FALSE;
+            *(UINT *)pvParam = 3;
+            return TRUE;
+
+        case 0x2006: /* SPI_GETCARETWIDTH */
+        case 0x200A: /* SPI_GETFONTSMOOTHINGTYPE (FE_FONTSMOOTHINGSTANDARD = 1) */
+        case 0x200E: /* SPI_GETFOCUSBORDERWIDTH */
+        case 0x2010: /* SPI_GETFOCUSBORDERHEIGHT */
+        case 0x2012: /* SPI_GETFONTSMOOTHINGORIENTATION (RGB = 1) */
+            if (!pvParam) return FALSE;
+            *(UINT *)pvParam = 1;
+            return TRUE;
+
+        case 0x200C: /* SPI_GETFONTSMOOTHINGCONTRAST */
+            if (!pvParam) return FALSE;
+            *(UINT *)pvParam = 1400;
+            return TRUE;
+
+        case 0x2016: /* SPI_GETMESSAGEDURATION */
+            if (!pvParam) return FALSE;
+            *(ULONG *)pvParam = 5;
+            return TRUE;
+
+        default:
+            *pHandled = FALSE;
+            return FALSE;
+    }
+}
+
+BOOL WINAPI U32CompatSystemParametersInfoW(UINT uiAction, UINT uiParam, PVOID pvParam, UINT fWinIni) {
+    BOOL handled = FALSE;
+    BOOL ret = u32_handle_modern_spi(uiAction, uiParam, pvParam, FALSE, &handled);
+    if (handled) return ret;
+    return SystemParametersInfoW(uiAction, uiParam, pvParam, fWinIni);
+}
+
+BOOL WINAPI U32CompatSystemParametersInfoA(UINT uiAction, UINT uiParam, PVOID pvParam, UINT fWinIni) {
+    BOOL handled = FALSE;
+    BOOL ret = u32_handle_modern_spi(uiAction, uiParam, pvParam, TRUE, &handled);
+    if (handled) return ret;
+    return SystemParametersInfoA(uiAction, uiParam, pvParam, fWinIni);
+}
+
 BOOL WINAPI SystemParametersInfoForDpi(UINT uiAction, UINT uiParam, PVOID pvParam, UINT fWinIni, UINT dpi) {
     (void)dpi;
-    return SystemParametersInfoW(uiAction, uiParam, pvParam, fWinIni);
+    return U32CompatSystemParametersInfoW(uiAction, uiParam, pvParam, fWinIni);
 }
 BOOL WINAPI EnableNonClientDpiScaling(HWND hwnd) { (void)hwnd; return TRUE; }
 

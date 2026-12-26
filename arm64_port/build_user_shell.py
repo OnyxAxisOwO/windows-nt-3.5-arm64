@@ -271,6 +271,8 @@ def build_import_libs():
         "EnumDisplayDevicesA": "U32CompatEnumDisplayDevicesA",
         "EnumDisplayDevicesW": "U32CompatEnumDisplayDevicesW",
         "GetCursorInfo": "U32CompatGetCursorInfo",
+        "SystemParametersInfoA": "U32CompatSystemParametersInfoA",
+        "SystemParametersInfoW": "U32CompatSystemParametersInfoW",
     }
     specs = [
         ("winsrv",  f"{NT_ROOT}/PRIVATE/WINDOWS/WINSRV/DAYTONA/WINSRV.DEF",  "WINSRV.DLL",  True,  None, None),

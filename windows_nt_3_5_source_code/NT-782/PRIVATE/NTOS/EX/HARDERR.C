@@ -321,6 +321,50 @@ ExpRaiseHardError(
 
     Process = PsGetCurrentProcess();
 
+    {
+        NTSTATUS CleanStatus = (NTSTATUS)(ErrorStatus & ~0x10000000UL);
+        DbgPrint("[HARDERR] proc=%.16s status=0x%08X (clean=0x%08X) nparams=%lu mask=0x%lx defProc=0x%lx\n",
+                 Process ? (const char *)Process->ImageFileName : "?",
+                 (ULONG)ErrorStatus, (ULONG)CleanStatus,
+                 NumberOfParameters, UnicodeStringParameterMask,
+                 Process ? Process->DefaultHardErrorProcessing : 0UL);
+        if (Parameters && NumberOfParameters > 0) {
+            ULONG pi;
+            for (pi = 0; pi < NumberOfParameters && pi < MAXIMUM_HARDERROR_PARAMETERS; pi++) {
+                if ((UnicodeStringParameterMask & (1UL << pi)) && Parameters[pi] >= 0x10000UL) {
+                    PUNICODE_STRING pus = (PUNICODE_STRING)(ULONG_PTR)Parameters[pi];
+                    char sbuf[128];
+                    ULONG si = 0, chs = 0;
+                    if (pus && pus->Buffer && pus->Length > 0) {
+                        chs = pus->Length / sizeof(WCHAR);
+                        if (chs > sizeof(sbuf) - 1) chs = sizeof(sbuf) - 1;
+                        for (si = 0; si < chs; si++) {
+                            WCHAR wc = pus->Buffer[si];
+                            sbuf[si] = (wc >= 0x20 && wc < 0x7F) ? (char)wc : '?';
+                        }
+                    }
+                    sbuf[si] = '\0';
+                    DbgPrint("[HARDERR]   param[%lu]=\"%s\"\n", pi, sbuf);
+                } else {
+                    DbgPrint("[HARDERR]   param[%lu]=0x%08X\n", pi, Parameters[pi]);
+                }
+            }
+        }
+
+        /* Never stall modern Win32 apps (e.g. Chromium probing optional DLLs) on a modal CSRSS popup
+         * when SEM_FAILCRITICALERRORS disabled hard errors or on loader DLL/entrypoint errors. */
+        if (!(Process->DefaultHardErrorProcessing & 1) ||
+            CleanStatus == STATUS_DLL_NOT_FOUND ||
+            CleanStatus == STATUS_ORDINAL_NOT_FOUND ||
+            CleanStatus == STATUS_ENTRYPOINT_NOT_FOUND ||
+            CleanStatus == STATUS_DLL_INIT_FAILED ||
+            CleanStatus == STATUS_INVALID_IMAGE_FORMAT ||
+            CleanStatus == STATUS_BAD_DLL_ENTRYPOINT) {
+            *Response = (ULONG)ResponseReturnToCaller;
+            return STATUS_SUCCESS;
+        }
+    }
+
     //
     // If the default handler is not installed, then
     // call the fatal hard error handler if the error

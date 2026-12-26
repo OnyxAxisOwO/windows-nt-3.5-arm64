@@ -1,0 +1,26 @@
+LIBRARY IPHLPAPI.DLL
+EXPORTS
+    GetAdaptersAddresses
+    GetAdaptersInfo
+    GetNetworkParams
+    GetBestInterface
+    GetBestInterfaceEx
+    GetIpForwardTable
+    GetIpForwardTable2
+    FreeMibTable
+    NotifyAddrChange
+    CancelIPChangeNotify
+    NotifyRouteChange
+    NotifyIpInterfaceChange
+    CancelMibChangeNotify2
+    if_indextoname
+    if_nametoindex
+    ConvertInterfaceLuidToNameW
+    ConvertInterfaceLuidToNameA
+    ConvertInterfaceIndexToLuid
+    ConvertInterfaceLuidToIndex
+    GetNumberOfInterfaces
+    GetInterfaceInfo
+    GetIfTable
+    GetIfEntry
+    GetIpAddrTable

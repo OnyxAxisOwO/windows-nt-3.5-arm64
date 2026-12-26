@@ -4718,13 +4718,21 @@ SetWindowWord(
     WORD wNewWord);
 
 WINUSERAPI
+#ifdef _ARM64_
+LONG_PTR
+#else
 LONG
+#endif
 WINAPI
 GetWindowLongA(
     HWND hWnd,
     int nIndex);
 WINUSERAPI
+#ifdef _ARM64_
+LONG_PTR
+#else
 LONG
+#endif
 WINAPI
 GetWindowLongW(
     HWND hWnd,
@@ -4736,19 +4744,37 @@ GetWindowLongW(
 #endif // !UNICODE
 
 WINUSERAPI
+#ifdef _ARM64_
+LONG_PTR
+#else
 LONG
+#endif
 WINAPI
 SetWindowLongA(
     HWND hWnd,
     int nIndex,
-    LONG dwNewLong);
+#ifdef _ARM64_
+    LONG_PTR dwNewLong
+#else
+    LONG dwNewLong
+#endif
+    );
 WINUSERAPI
+#ifdef _ARM64_
+LONG_PTR
+#else
 LONG
+#endif
 WINAPI
 SetWindowLongW(
     HWND hWnd,
     int nIndex,
-    LONG dwNewLong);
+#ifdef _ARM64_
+    LONG_PTR dwNewLong
+#else
+    LONG dwNewLong
+#endif
+    );
 #ifdef UNICODE
 #define SetWindowLong  SetWindowLongW
 #else

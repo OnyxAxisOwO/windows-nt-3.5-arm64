@@ -163,8 +163,40 @@ PspGetSetContextSpecialApc (
     IN PVOID *SystemArgument2
     )
 {
-    (VOID)Apc; (VOID)NormalRoutine; (VOID)NormalContext;
-    (VOID)SystemArgument1; (VOID)SystemArgument2;
+    PGETSETCONTEXT ContextBlock;
+    PKTRAP_FRAME TrapFrame;
+    PETHREAD Thread;
+
+    (VOID)NormalRoutine;
+    (VOID)NormalContext;
+
+    ContextBlock = CONTAINING_RECORD(Apc, GETSETCONTEXT, Apc);
+    Thread = (PETHREAD)(*SystemArgument2);
+    TrapFrame = Thread ? Thread->Tcb.TrapFrame : NULL;
+
+    /* Fallback for a newly created user thread that has not yet taken a syscall trap */
+    if (TrapFrame == NULL && Thread && Thread->Tcb.InitialStack != NULL && !IS_SYSTEM_THREAD(Thread)) {
+        TrapFrame = (PKTRAP_FRAME)(((ULONG_PTR)Thread->Tcb.InitialStack & ~15ULL) - sizeof(KTRAP_FRAME));
+    }
+
+    if (TrapFrame != NULL) {
+        if (*SystemArgument1 != NULL) {
+            /* NtSetContextThread */
+            KeContextToKframes(TrapFrame, NULL, &ContextBlock->Context,
+                               ContextBlock->Context.ContextFlags, ContextBlock->Mode);
+            if (ContextBlock->Mode == UserMode) {
+                TrapFrame->Spsr &= 0xF0000000ULL;
+                if (Thread->Tcb.Teb != NULL) {
+                    TrapFrame->X[18] = (ULONGLONG)(ULONG_PTR)Thread->Tcb.Teb;
+                }
+            }
+        } else {
+            /* NtGetContextThread */
+            KeContextFromKframes(TrapFrame, NULL, &ContextBlock->Context);
+        }
+    }
+
+    KeSetEvent(&ContextBlock->OperationComplete, 0, FALSE);
 }
 
 NTSTATUS

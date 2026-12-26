@@ -162,6 +162,24 @@ DWORD TEXT_FN(DispatchHook)(
 * 02-Feb-92 IanJa       Neutral version.
 \***************************************************************************/
 
+#ifdef _ARM64_
+LONG_PTR APIENTRY GetWindowLong(HWND hwnd, int nIndex)
+{
+    PWND pwnd;
+
+    pwnd = ValidateHwnd(hwnd);
+
+    if (pwnd == NULL)
+        return 0;
+
+    return (LONG_PTR)_GetWindowLong(pwnd, nIndex, IS_ANSI);
+}
+
+LONG_PTR APIENTRY SetWindowLong(HWND hWnd, int nIndex, LONG_PTR dwNewLong)
+{
+    return ServerSetWindowLong(hWnd, nIndex, dwNewLong, IS_ANSI);
+}
+#else
 LONG  APIENTRY GetWindowLong(HWND hwnd, int nIndex)
 {
     PWND pwnd;
@@ -178,6 +196,7 @@ LONG  APIENTRY SetWindowLong(HWND hWnd, int nIndex, LONG dwNewLong)
 {
     return ServerSetWindowLong(hWnd, nIndex, dwNewLong, IS_ANSI);
 }
+#endif
 
 DWORD  APIENTRY GetClassLong(HWND hWnd, int nIndex)
 {
@@ -279,12 +298,12 @@ ReturnFalse:
     return FALSE;
 }
 
-LONG APIENTRY DefWindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
+LRESULT APIENTRY DefWindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
 {
     return DefWindowProcWorker(hwnd, message, wParam, lParam, IS_ANSI);
 }
 
-LONG APIENTRY SendMessage(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
+LRESULT APIENTRY SendMessage(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
 {
     extern LONG SendMessageWorker(HWND hwnd, UINT message, WPARAM wParam,
             LPARAM lParam, BOOL fAnsi);
@@ -292,7 +311,7 @@ LONG APIENTRY SendMessage(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
     return SendMessageWorker(hwnd, message, wParam, lParam, IS_ANSI);
 }
 
-LONG APIENTRY SendMessageTimeout(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam,
+LRESULT APIENTRY SendMessageTimeout(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam,
         UINT fuFlags, UINT uTimeout, LPDWORD lpdwResult)
 
 {

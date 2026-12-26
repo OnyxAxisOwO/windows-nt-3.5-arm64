@@ -1171,6 +1171,14 @@ typedef struct _KUSER_SHARED_DATA {
     //
 
     volatile KSYSTEM_TIME TimeZoneBias;
+
+#ifdef _ARM64_
+    //
+    // 64-bit monotonic tick count (milliseconds / ticks) updated by KeUpdateSystemTime.
+    //
+
+    volatile ULONGLONG TickCountQuad;
+#endif
 } KUSER_SHARED_DATA, *PKUSER_SHARED_DATA;
 
 #if defined(USER_SHARED_DATA)
@@ -1253,6 +1261,49 @@ NTAPI
 NtDisplayString(
     IN PUNICODE_STRING String
     );
+
+#ifdef _ARM64_
+#ifndef STATUS_NO_YIELD_PERFORMED
+#define STATUS_NO_YIELD_PERFORMED ((NTSTATUS)0x40000024L)
+#endif
+
+NTSYSAPI
+NTSTATUS
+NTAPI
+NtYieldExecution(
+    VOID
+    );
+
+NTSYSAPI
+NTSTATUS
+NTAPI
+NtCreateKeyedEvent(
+    OUT PHANDLE KeyedEventHandle,
+    IN ACCESS_MASK DesiredAccess,
+    IN POBJECT_ATTRIBUTES ObjectAttributes OPTIONAL,
+    IN ULONG Flags
+    );
+
+NTSYSAPI
+NTSTATUS
+NTAPI
+NtWaitForKeyedEvent(
+    IN HANDLE KeyedEventHandle OPTIONAL,
+    IN PVOID KeyValue,
+    IN BOOLEAN Alertable,
+    IN PLARGE_INTEGER Timeout OPTIONAL
+    );
+
+NTSYSAPI
+NTSTATUS
+NTAPI
+NtReleaseKeyedEvent(
+    IN HANDLE KeyedEventHandle OPTIONAL,
+    IN PVOID KeyValue,
+    IN BOOLEAN Alertable,
+    IN PLARGE_INTEGER Timeout OPTIONAL
+    );
+#endif
 
 
 //

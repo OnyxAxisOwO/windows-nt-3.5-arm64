@@ -864,7 +864,11 @@ Return Value:
         !SynchronousIo( irp, fileObject ))) {
 
         PVOID port = NULL;
+#ifdef _ARM64_
+        PVOID key = NULL;
+#else
         ULONG key;
+#endif
 
         //
         // If there is an I/O competion port object associated w/this request,

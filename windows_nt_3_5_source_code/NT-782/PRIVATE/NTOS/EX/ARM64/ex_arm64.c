@@ -214,6 +214,15 @@ VOID ExRaiseDatatypeMisalignment(VOID) {
     ExRaiseStatus(STATUS_DATATYPE_MISALIGNMENT);
 }
 
+static BOOLEAN ExpIsValidUserRange(ULONG_PTR Start, ULONG Length) {
+    ULONG_PTR End = Start + (ULONG_PTR)Length;
+    if (End < Start) return FALSE;
+    if (End <= (ULONG_PTR)MM_USER_PROBE_ADDRESS) return TRUE;
+    /* High 64-bit User VA window [4 GB, 512 GB - 64 KB) per mm-storage-dev layout */
+    if (Start >= 0x100000000ULL && End <= 0x7FFFFF0000ULL) return TRUE;
+    return FALSE;
+}
+
 #undef ProbeForRead
 VOID ProbeForRead(IN PVOID Address, IN ULONG Length, IN ULONG Alignment) {
     if (Length == 0) return;
@@ -222,8 +231,7 @@ VOID ProbeForRead(IN PVOID Address, IN ULONG Length, IN ULONG Alignment) {
     if (eff_align > 1 && (((ULONG_PTR)Address & (eff_align - 1)) != 0)) {
         ExRaiseDatatypeMisalignment();
     }
-    if ((ULONG_PTR)Address + Length < (ULONG_PTR)Address ||
-        (ULONG_PTR)Address + Length > (ULONG_PTR)MM_USER_PROBE_ADDRESS) {
+    if (!ExpIsValidUserRange((ULONG_PTR)Address, Length)) {
         ExRaiseAccessViolation();
     }
 }
@@ -236,8 +244,7 @@ VOID ProbeForWrite(IN PVOID Address, IN ULONG Length, IN ULONG Alignment) {
     if (eff_align > 1 && (((ULONG_PTR)Address & (eff_align - 1)) != 0)) {
         ExRaiseDatatypeMisalignment();
     }
-    if ((ULONG_PTR)Address + Length < (ULONG_PTR)Address ||
-        (ULONG_PTR)Address + Length > (ULONG_PTR)MM_USER_PROBE_ADDRESS) {
+    if (!ExpIsValidUserRange((ULONG_PTR)Address, Length)) {
         ExRaiseAccessViolation();
     }
     /* Touch every page across [Address, Address+Length) so RO/unmapped pages raise AV cleanly */

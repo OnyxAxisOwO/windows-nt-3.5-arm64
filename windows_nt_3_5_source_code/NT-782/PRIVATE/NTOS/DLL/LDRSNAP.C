@@ -558,6 +558,11 @@ LdrpRunInitializeRoutines(
                     }
                 }
 #endif
+#ifdef _ARM64_
+            if (LdrDataTableEntry->TlsIndex == 0 && !Context) {
+                LdrpHandleTlsData(LdrDataTableEntry);
+            }
+#endif
             if ( InitRoutine ) {
 
                 //
@@ -566,9 +571,15 @@ LdrpRunInitializeRoutines(
 
                 LdrDataTableEntry->Flags |= LDRP_PROCESS_ATTACH_CALLED;
 
+#ifdef _ARM64_
+                if ( LdrDataTableEntry->TlsIndex ) {
+                    LdrpCallTlsInitializers(LdrDataTableEntry->DllBase,DLL_PROCESS_ATTACH);
+                    }
+#else
                 if ( LdrDataTableEntry->TlsIndex && Context) {
                     LdrpCallTlsInitializers(LdrDataTableEntry->DllBase,DLL_PROCESS_ATTACH);
                     }
+#endif
 
 #if defined(_X86_)
                 DllBase = LdrDataTableEntry->DllBase;
@@ -617,17 +628,17 @@ LdrpRunInitializeRoutines(
                     // Hard Error Time
                     //
 
-                    ULONG ErrorParameters[2];
+                    ULONG_PTR ErrorParameters[2];
                     ULONG ErrorResponse;
                     NTSTATUS ErrorStatus;
 
-                    ErrorParameters[0] = (ULONG)&LdrDataTableEntry->FullDllName;
+                    ErrorParameters[0] = (ULONG_PTR)&LdrDataTableEntry->FullDllName;
 
                     ErrorStatus = NtRaiseHardError(
                                     STATUS_DLL_INIT_FAILED,
                                     1,
-                                    1,
-                                    ErrorParameters,
+                                    (ErrorParameters[0] < 0x80000000ULL) ? 1 : 0,
+                                    (PULONG)ErrorParameters,
                                     OptionOk,
                                     &ErrorResponse
                                     );
@@ -651,6 +662,74 @@ LdrpRunInitializeRoutines(
 
     return STATUS_SUCCESS;
 }
+
+#ifdef _ARM64_
+static BOOLEAN
+LdrpStartsWithI(
+    IN PCWSTR Str,
+    IN PCWSTR Prefix
+    )
+{
+    while (*Prefix) {
+        WCHAR c1 = *Str++;
+        WCHAR c2 = *Prefix++;
+        if (c1 >= L'A' && c1 <= L'Z') c1 = (WCHAR)(c1 - L'A' + L'a');
+        if (c2 >= L'A' && c2 <= L'Z') c2 = (WCHAR)(c2 - L'A' + L'a');
+        if (c1 != c2) return FALSE;
+    }
+    return TRUE;
+}
+
+static PCWSTR
+LdrpResolveApiSetName(
+    IN PCWSTR Name,
+    IN BOOLEAN FallbackOnly
+    )
+{
+    PCWSTR Base = Name;
+    PCWSTR p = Name;
+    if (!Name || !Name[0]) return NULL;
+    while (*p) {
+        if (*p == L'\\' || *p == L'/') Base = p + 1;
+        p++;
+    }
+    if (!LdrpStartsWithI(Base, L"api-ms-win-") && !LdrpStartsWithI(Base, L"ext-ms-win-")) {
+        return NULL;
+    }
+
+    if (FallbackOnly) {
+        if (LdrpStartsWithI(Base, L"api-ms-win-core-winrt-")) return L"OLE32.DLL";
+        if (LdrpStartsWithI(Base, L"api-ms-win-power-"))      return L"POWRPROF.DLL";
+        if (LdrpStartsWithI(Base, L"api-ms-win-shcore-"))     return L"USER32.DLL";
+        return NULL;
+    }
+
+    if (LdrpStartsWithI(Base, L"api-ms-win-core-winrt-"))     return NULL;
+    if (LdrpStartsWithI(Base, L"api-ms-win-power-"))          return NULL;
+    if (LdrpStartsWithI(Base, L"api-ms-win-shcore-"))         return NULL;
+    if (LdrpStartsWithI(Base, L"api-ms-win-mm-time-"))        return L"WINMM.DLL";
+    if (LdrpStartsWithI(Base, L"api-ms-win-core-registry-"))  return L"ADVAPI32.DLL";
+    if (LdrpStartsWithI(Base, L"api-ms-win-core-com-"))       return L"OLE32.DLL";
+    if (LdrpStartsWithI(Base, L"api-ms-win-core-"))           return L"KERNEL32.DLL";
+    if (LdrpStartsWithI(Base, L"api-ms-win-security-"))       return L"ADVAPI32.DLL";
+    if (LdrpStartsWithI(Base, L"api-ms-win-service-"))        return L"ADVAPI32.DLL";
+    if (LdrpStartsWithI(Base, L"api-ms-win-eventing-"))       return L"ADVAPI32.DLL";
+    if (LdrpStartsWithI(Base, L"api-ms-win-crt-"))            return L"CRTDLL.DLL";
+    if (LdrpStartsWithI(Base, L"api-ms-win-ntuser-"))         return L"USER32.DLL";
+    if (LdrpStartsWithI(Base, L"ext-ms-win-ntuser-"))         return L"USER32.DLL";
+    if (LdrpStartsWithI(Base, L"api-ms-win-gdi-"))            return L"GDI32.DLL";
+    if (LdrpStartsWithI(Base, L"ext-ms-win-gdi-"))            return L"GDI32.DLL";
+    if (LdrpStartsWithI(Base, L"api-ms-win-shell-"))          return L"SHELL32.DLL";
+    if (LdrpStartsWithI(Base, L"api-ms-win-downlevel-shlwapi-"))  return L"SHLWAPI.DLL";
+    if (LdrpStartsWithI(Base, L"api-ms-win-downlevel-ole32-"))    return L"OLE32.DLL";
+    if (LdrpStartsWithI(Base, L"api-ms-win-downlevel-advapi32-")) return L"ADVAPI32.DLL";
+    if (LdrpStartsWithI(Base, L"api-ms-win-downlevel-user32-"))   return L"USER32.DLL";
+    if (LdrpStartsWithI(Base, L"api-ms-win-downlevel-version-"))  return L"VERSION.DLL";
+    if (LdrpStartsWithI(Base, L"api-ms-win-downlevel-normaliz-")) return L"KERNEL32.DLL";
+    if (LdrpStartsWithI(Base, L"api-ms-win-downlevel-kernel32-")) return L"KERNEL32.DLL";
+    return NULL;
+}
+#endif
 
 NTSTATUS
 LdrpCheckForLoadedDll (
@@ -700,10 +779,23 @@ Return Value:
     BOOLEAN HardCodedPath;
     PWCH p;
     ULONG i;
+#ifdef _ARM64_
+    UNICODE_STRING ApiSetMapped;
+#endif
 
     if (!DllName->Buffer || !DllName->Buffer[0]) {
         return STATUS_UNSUCCESSFUL;
     }
+
+#ifdef _ARM64_
+    {
+        PCWSTR Mapped = LdrpResolveApiSetName(DllName->Buffer, FALSE);
+        if (Mapped != NULL) {
+            RtlInitUnicodeString(&ApiSetMapped, Mapped);
+            DllName = &ApiSetMapped;
+        }
+    }
+#endif
 
 #if LDRDBG
     if (ShowSnaps) {
@@ -948,6 +1040,15 @@ Return Value:
     }
 #endif
 
+#ifdef _ARM64_
+    {
+        PCWSTR Mapped = LdrpResolveApiSetName(DllName, FALSE);
+        if (Mapped != NULL) {
+            DllName = (PWSTR)Mapped;
+        }
+    }
+#endif
+
     Section = NULL;
     if ( StaticLink && LdrpKnownDllObjectDirectory ) {
         Section = LdrpCheckForKnownDll(
@@ -957,13 +1058,28 @@ Return Value:
                         );
         }
     if ( !Section ) {
-        if ( st = LdrpResolveDllName (
+        st = LdrpResolveDllName (
                       DllPath,
                       DllName,
                       &FullDllName,
                       &BaseDllName,
                       &DllFile
-                      ) ) {
+                      );
+#ifdef _ARM64_
+        if ( !st ) {
+            PCWSTR Fallback = LdrpResolveApiSetName(DllName, TRUE);
+            if (Fallback != NULL) {
+                UNICODE_STRING FbStr;
+                RtlInitUnicodeString(&FbStr, Fallback);
+                if (NT_SUCCESS(LdrpCheckForLoadedDll(DllPath, &FbStr, StaticLink, LdrDataTableEntry))) {
+                    return STATUS_SUCCESS;
+                }
+                DllName = (PWSTR)Fallback;
+                st = LdrpResolveDllName(DllPath, DllName, &FullDllName, &BaseDllName, &DllFile);
+            }
+        }
+#endif
+        if ( st ) {
 
 #if DEVL
                 if (ShowSnaps) {
@@ -1279,20 +1395,20 @@ LdrCreateDllSection(
 
             if ( st == STATUS_IMAGE_CHECKSUM_MISMATCH ) {
 
-                ULONG ErrorParameters;
+                ULONG_PTR ErrorParameters;
                 ULONG ErrorResponse;
 
                 //
                 // Hard error time. One of the know DLL's is corrupt !
                 //
 
-                ErrorParameters = (ULONG)BaseName;
+                ErrorParameters = (ULONG_PTR)BaseName;
 
                 NtRaiseHardError(
                     st,
                     1,
-                    1,
-                    &ErrorParameters,
+                    (ErrorParameters < 0x80000000ULL) ? 1 : 0,
+                    (PULONG)&ErrorParameters,
                     OptionOk,
                     &ErrorResponse
                     );
@@ -1322,17 +1438,17 @@ LdrCreateDllSection(
         // hard error time
         //
 
-        ULONG ErrorParameters[1];
+        ULONG_PTR ErrorParameters[1];
         ULONG ErrorResponse;
         NTSTATUS ErrorStatus;
 
-        ErrorParameters[0] = (ULONG)NtFullDllName;
+        ErrorParameters[0] = (ULONG_PTR)NtFullDllName;
 
         ErrorStatus = NtRaiseHardError(
                         STATUS_INVALID_IMAGE_FORMAT,
                         1,
-                        1,
-                        ErrorParameters,
+                        (ErrorParameters[0] < 0x80000000ULL) ? 1 : 0,
+                        (PULONG)ErrorParameters,
                         OptionOk,
                         &ErrorResponse
                         );
@@ -1628,10 +1744,15 @@ baddllref:
             ULONG ErrorResponse;
             NTSTATUS ErrorStatus;
 
+            DbgPrint("LDR: Missing export %s (ord=%lu) in %s\n",
+                     Ordinal ? "<ordinal>" : ImportString,
+                     (ULONG)OriginalOrdinalNumber,
+                     DllName ? DllName : "Unknown");
+
             RtlInitAnsiString(&AnsiScratch,DllName ? DllName : "Unknown");
             RtlAnsiStringToUnicodeString(&ErrorDllName,&AnsiScratch,TRUE);
-            ErrorParameters[1] = (ULONG)&ErrorDllName;
-            ParameterStringMask = 2;
+            ErrorParameters[1] = (ULONG)(ULONG_PTR)&ErrorDllName;
+            ParameterStringMask = (((ULONG_PTR)&ErrorDllName) < 0x80000000ULL) ? 2 : 0;
 
             if ( Ordinal ) {
                 ErrorParameters[0] = OriginalOrdinalNumber;
@@ -1639,8 +1760,10 @@ baddllref:
             else {
                 RtlInitAnsiString(&AnsiScratch,ImportString);
                 RtlAnsiStringToUnicodeString(&ErrorEntryPointName,&AnsiScratch,TRUE);
-                ErrorParameters[0] = (ULONG)&ErrorEntryPointName;
-                ParameterStringMask = 3;
+                ErrorParameters[0] = (ULONG)(ULONG_PTR)&ErrorEntryPointName;
+                if (((ULONG_PTR)&ErrorEntryPointName) < 0x80000000ULL) {
+                    ParameterStringMask |= 1;
+                    }
                 }
 
 
@@ -2409,7 +2532,7 @@ Return Value:
 
             if (!NT_SUCCESS(st)) {
 
-                ULONG ErrorParameters[2];
+                ULONG_PTR ErrorParameters[2];
                 ULONG ErrorResponse;
                 NTSTATUS ErrorStatus;
 
@@ -2422,13 +2545,13 @@ Return Value:
                 //
 
                 LdrpCheckForLoadedDllHandle(Base, &LdrDataTableEntry);
-                ErrorParameters[0] = (ULONG)&LdrDataTableEntry->FullDllName;
+                ErrorParameters[0] = (ULONG_PTR)&LdrDataTableEntry->FullDllName;
 
                 ErrorStatus = NtRaiseHardError(
                                 st,
                                 1,
-                                1,
-                                ErrorParameters,
+                                (ErrorParameters[0] < 0x80000000ULL) ? 1 : 0,
+                                (PULONG)ErrorParameters,
                                 OptionOk,
                                 &ErrorResponse
                                 );

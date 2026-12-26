@@ -82,6 +82,15 @@ DoDefault:
 * 11-26-90 darrinm      Wrote.
 \***************************************************************************/
 
+#ifdef _ARM64_
+ULONG_PTR _GetWindowLong(
+    PWND pwnd,
+    int index,
+    BOOL bAnsi)
+{
+    ULONG_PTR dwProc;
+    DWORD dwCPDType = 0;
+#else
 DWORD _GetWindowLong(
     PWND pwnd,
     int index,
@@ -89,6 +98,7 @@ DWORD _GetWindowLong(
 {
     DWORD dwProc;
     DWORD dwCPDType = 0;
+#endif
 
     /*
      * If it's a dialog window, only a few indices are permitted.
@@ -111,7 +121,7 @@ DWORD _GetWindowLong(
                  * create a call proc handle.
                  */
                 if ((((PDIALOG)pwnd)->flags & DLGF_CLIENT) && ((PDIALOG)pwnd)->lpfnDlg) {
-                    dwProc = (DWORD)((PDIALOG)pwnd)->lpfnDlg;
+                    dwProc = (ULONG_PTR)((PDIALOG)pwnd)->lpfnDlg;
 
                     /*
                      * May need to return a CallProc handle if there is an
@@ -134,8 +144,8 @@ DWORD _GetWindowLong(
                     }
                 } else {
 
-                    dwProc = (DWORD)MapServerToClientPfn(
-                            (DWORD)((PDIALOG)pwnd)->lpfnDlg, bAnsi);
+                    dwProc = (ULONG_PTR)MapServerToClientPfn(
+                            (ULONG_PTR)((PDIALOG)pwnd)->lpfnDlg, bAnsi);
 
                     UserAssert( (((PDIALOG)pwnd)->lpfnDlg == NULL) || dwProc);
                 }
@@ -206,6 +216,15 @@ GetData:
 * 11-26-90 darrinm      Wrote.
 \***************************************************************************/
 
+#ifdef _ARM64_
+ULONG_PTR GetWindowData(
+    PWND pwnd,
+    int index,
+    BOOL bAnsi)
+{
+    ULONG_PTR dwProc;
+    DWORD dwCPDType = 0;
+#else
 DWORD GetWindowData(
     PWND pwnd,
     int index,
@@ -213,6 +232,7 @@ DWORD GetWindowData(
 {
     DWORD dwProc;
     DWORD dwCPDType = 0;
+#endif
 
     switch (index) {
     case GWL_USERDATA:
@@ -226,14 +246,14 @@ DWORD GetWindowData(
 
     case GWL_ID:
         if (TestwndChild(pwnd)) {
-            return (DWORD)pwnd->spmenu;
+            return (ULONG_PTR)pwnd->spmenu;
         } else if (pwnd->spmenu != NULL) {
-            return (DWORD)GetMenu(HW(pwnd));
+            return (ULONG_PTR)GetMenu(HW(pwnd));
         }
         return 0;
 
     case GWL_HINSTANCE:
-        return (DWORD)pwnd->hModule;
+        return (ULONG_PTR)pwnd->hModule;
 
     case GWL_WNDPROC:  // See similar case DWL_DLGPROC
         /*
@@ -251,12 +271,12 @@ DWORD GetWindowData(
          * depending on bAnsi)
          */
         if (TestWF(pwnd, WFSERVERSIDEPROC)) {
-            dwProc = (DWORD)MapServerToClientPfn((DWORD)pwnd->lpfnWndProc, bAnsi);
+            dwProc = (ULONG_PTR)MapServerToClientPfn((ULONG_PTR)pwnd->lpfnWndProc, bAnsi);
             UserAssert(dwProc);
-        } else if (dwProc = MapClientNeuterToClientPfn((DWORD)pwnd->lpfnWndProc, bAnsi)) {
+        } else if (dwProc = MapClientNeuterToClientPfn((ULONG_PTR)pwnd->lpfnWndProc, bAnsi)) {
             ; // Do Nothing
         } else {
-            dwProc = (DWORD)pwnd->lpfnWndProc;
+            dwProc = (ULONG_PTR)pwnd->lpfnWndProc;
 
             /*
              * Need to return a CallProc handle if there is an Ansi/Unicode mismatch
@@ -313,16 +333,16 @@ DWORD GetWindowData(
             return 0;
         }
         if (GETFNID(pwnd->spwndParent) == FNID_DESKTOP) {
-            return (DWORD)HW(pwnd->spwndOwner);
+            return (ULONG_PTR)HW(pwnd->spwndOwner);
         }
 
-        return (DWORD)HW(pwnd->spwndParent);
+        return (ULONG_PTR)HW(pwnd->spwndParent);
 
     /*
      * WOW uses a pointer straight into the window structure.
      */
     case GWL_WOWWORDS:
-        return (DWORD) pwnd->adwWOW;
+        return (ULONG_PTR) pwnd->adwWOW;
     }
 
     SetLastErrorEx(ERROR_INVALID_INDEX, SLE_MINORERROR);
@@ -338,6 +358,46 @@ DWORD GetWindowData(
 * 01-13-92 ScottLu      Created.
 \***************************************************************************/
 
+#ifdef _ARM64_
+#define FNID_TO_CLIENT_PFNA(s) ((ULONG_PTR)(*(((PROC *)&gpsi->apfnClientA) + ((s) - FNID_START))))
+#define FNID_TO_CLIENT_PFNW(s) ((ULONG_PTR)(*(((PROC *)&gpsi->apfnClientW) + ((s) - FNID_START))))
+
+ULONG_PTR MapServerToClientPfn(
+    ULONG_PTR dw,
+    BOOL bAnsi)
+{
+    int i;
+
+    for (i = FNID_WNDPROCSTART; i <= FNID_WNDPROCEND; i++) {
+        if ((WNDPROC_PWND)dw == STOCID(i)) {
+            if (bAnsi) {
+                return FNID_TO_CLIENT_PFNA(i);
+            } else {
+                return FNID_TO_CLIENT_PFNW(i);
+            }
+        }
+    }
+    return 0;
+}
+
+ULONG_PTR MapClientNeuterToClientPfn(
+    ULONG_PTR dw,
+    BOOL bAnsi)
+{
+    if (dw == (ULONG_PTR)EditWndProc) {
+        if (bAnsi) {
+            return (ULONG_PTR)EditWndProcA;
+        } else {
+            return (ULONG_PTR)EditWndProcW;
+        }
+    } else if (dw == (ULONG_PTR)EditWndProcA ||
+            dw == (ULONG_PTR)EditWndProcW) {
+        return (ULONG_PTR)EditWndProc;
+    }
+
+    return 0;
+}
+#else
 #define FNID_TO_CLIENT_PFNA(s) ((DWORD)(ULONG_PTR)(*(((PROC *)&gpsi->apfnClientA) + ((s) - FNID_START))))
 #define FNID_TO_CLIENT_PFNW(s) ((DWORD)(ULONG_PTR)(*(((PROC *)&gpsi->apfnClientW) + ((s) - FNID_START))))
 
@@ -359,15 +419,6 @@ DWORD MapServerToClientPfn(
     return 0;
 }
 
-/***************************************************************************\
-* MapClientNeuterToClientPfn
-*
-* Maps client Neuter routines like editwndproc to Ansi or Unicode versions
-* and back again.
-*
-* 01-13-92 ScottLu      Created.
-\***************************************************************************/
-
 DWORD MapClientNeuterToClientPfn(
     DWORD dw,
     BOOL bAnsi)
@@ -385,3 +436,4 @@ DWORD MapClientNeuterToClientPfn(
 
     return 0;
 }
+#endif

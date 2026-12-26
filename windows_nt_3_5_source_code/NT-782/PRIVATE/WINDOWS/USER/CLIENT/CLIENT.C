@@ -2356,9 +2356,9 @@ BOOL ReleaseCapture()
 \**************************************************************************/
 
 BOOL ReplyMessage(
-    LONG pp1)
+    LRESULT pp1)
 {
-    return (BOOL)ServerCallOneParam(pp1, SFI__REPLYMESSAGE);
+    return (BOOL)ServerCallOneParam((DWORD)pp1, SFI__REPLYMESSAGE);
 }
 
 /**************************************************************************\

@@ -1924,8 +1924,13 @@ BOOL xxxInternalEnumWindow(PWND pwndNext, WNDENUMPROC_PWND lpfn, LONG lParam, UI
 PBWL InternalBuildHwndList(PBWL pbwl, HWND *phwnd, PWND pwnd, UINT flags);
 VOID ISV_InitMinMaxInfo(PWND pwnd);
 VOID ISV_ValidateMinMaxInfo(PWND pwnd);
+#ifdef _ARM64_
+ULONG_PTR GetWindowData(PWND pwnd, int index, BOOL bAnsi);
+ULONG_PTR SetWindowData(PWND pwnd, int index, ULONG_PTR dwData, BOOL bAnsi);
+#else
 DWORD GetWindowData(PWND pwnd, int index, BOOL bAnsi);
 DWORD SetWindowData(PWND pwnd, int index, DWORD dwData, BOOL bAnsi);
+#endif
 int IntersectVisRect(HDC, int, int, int, int);  // Imported from GDI
 VOID xxxDrawCaption(PWND pwnd, LPWSTR pszCaption, HDC hdc, BOOL fDrawBorder,
             BOOL fActive, BOOL fHungRedraw);
@@ -2097,13 +2102,13 @@ LONG xxxButtonWndProc(PWND, UINT, DWORD, LONG);
 LONG xxxStaticWndProc(PWND, UINT, DWORD, LONG);
 LONG xxxTitleWndProc(PWND, UINT, DWORD, LONG);
 LONG xxxSwitchWndProc(PWND, UINT, DWORD, LONG);
-LONG xxxDesktopWndProc(PWND, UINT, DWORD, LONG);
+LONG xxxDesktopWndProc(PWND, UINT, DWORD, LPARAM);
 LONG xxxSitWndProc(PWND, UINT, DWORD, LONG);
 LONG MessageBoxWndProc(PWND, UINT, DWORD, LONG);
 LONG xxxLBoxCtlWndProc(PWND, UINT, DWORD, LONG);
 LONG xxxComboBoxCtlWndProc(PWND, UINT, DWORD, LONG);
 LONG xxxSBWndProc(PSBWND, UINT, DWORD, LONG);
-LONG xxxMDIClientWndProc(PWND, UINT, DWORD, LONG);
+LONG xxxMDIClientWndProc(PWND, UINT, DWORD, LPARAM);
 
 PWND GetFirstTab(PWND pwnd);
 VOID xxxCheckDefPushButton(PWND pwndDlg, PWND pwndOldFocus, PWND pwndNewFocus);
@@ -2131,7 +2136,11 @@ HICON ColorToMonoIcon(HICON);
 
 DWORD SetFakeDialogClass(PWND pwnd);
 VOID _RegisterSystemThread (DWORD flags, DWORD reserved);
+#ifdef _ARM64_
+DWORD GetCPD(PVOID pWndOrCls, DWORD options, ULONG_PTR dwData);
+#else
 DWORD GetCPD(PVOID pWndOrCls, DWORD options, DWORD dwData);
+#endif
 int FindMnemChar(LPWSTR lpstr, WCHAR ch, BOOL fFirst, BOOL fPrefix);
 
 VOID FrameMenuItem(HDC hDC, LPRECT lpRect, PMENU pMenu, PITEM pItem, PWND pwnd);
@@ -2648,7 +2657,11 @@ LONG TabTheTextOutForWimps(HDC hdc, int x, int y, LPWSTR lpstring, int nCount,
  * GETSET.C
  */
 WORD  _SetWindowWord(PWND pwnd, int index, WORD value);
+#ifdef _ARM64_
+ULONG_PTR _ServerSetWindowLong(PWND pwnd, int index, ULONG_PTR value, BOOL bAnsi);
+#else
 DWORD _ServerSetWindowLong(PWND pwnd, int index, DWORD value, BOOL bAnsi);
+#endif
 
 /*
  * CLIPBRD.C
@@ -2712,8 +2725,8 @@ BOOL xxxShowScrollBar(PWND, UINT, BOOL);
  * MDIWIN.C
  */
 LONG _MDIClientWndProc(HWND , UINT, DWORD, LONG);
-LONG xxxDefMDIChildProc(PWND, UINT, DWORD, LONG);
-LONG xxxDefFrameProc(PWND, PWND, UINT, DWORD, LONG);
+LONG xxxDefMDIChildProc(PWND, UINT, DWORD, LPARAM);
+LONG xxxDefFrameProc(PWND, PWND, UINT, DWORD, LPARAM);
 BOOL xxxTranslateMDISysAccel(PWND pwnd, LPMSG lpMsg);
 BOOL xxxTileChildWindows(PWND pwndParent, UINT flags);
 BOOL xxxCascadeChildWindows(PWND pwndParent, UINT flags);

@@ -256,6 +256,12 @@ NTSTATUS
 LdrpAllocateTls(
         VOID
         );
+#ifdef _ARM64_
+NTSTATUS
+LdrpHandleTlsData(
+        IN PLDR_DATA_TABLE_ENTRY Entry
+        );
+#endif
 VOID
 LdrpFreeTls(
         VOID

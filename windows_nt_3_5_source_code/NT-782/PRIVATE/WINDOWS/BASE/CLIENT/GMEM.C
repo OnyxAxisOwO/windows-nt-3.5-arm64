@@ -818,23 +818,44 @@ PVOID
 WINAPI
 VirtualAlloc(
     PVOID lpAddress,
+#ifdef _ARM64_
+    SIZE_T dwSize,
+#else
     DWORD dwSize,
+#endif
     DWORD flAllocationType,
     DWORD flProtect
     )
 {
     NTSTATUS Status;
+#ifdef _ARM64_
+    ULONG RegionSize;
 
+    if (lpAddress != NULL && (ULONG_PTR)lpAddress < BaseStaticServerData->SysInfo.AllocationGranularity) {
+        SetLastError( ERROR_INVALID_PARAMETER );
+        return( NULL );
+        }
+    if (dwSize > 0xFFFFFFFFULL) {
+        SetLastError( ERROR_NOT_ENOUGH_MEMORY );
+        return( NULL );
+        }
+    RegionSize = (ULONG)dwSize;
+#else
     if (lpAddress != NULL && (ULONG)lpAddress < BaseStaticServerData->SysInfo.AllocationGranularity) {
         SetLastError( ERROR_INVALID_PARAMETER );
         return( NULL );
         }
+#endif
 
     try {
         Status = NtAllocateVirtualMemory( NtCurrentProcess(),
                                           &lpAddress,
                                           0,
+#ifdef _ARM64_
+                                          &RegionSize,
+#else
                                           &dwSize,
+#endif
                                           flAllocationType,
                                           flProtect
                                         );
@@ -856,11 +877,18 @@ BOOL
 WINAPI
 VirtualFree(
     LPVOID lpAddress,
+#ifdef _ARM64_
+    SIZE_T dwSize,
+#else
     DWORD dwSize,
+#endif
     DWORD dwFreeType
     )
 {
     NTSTATUS Status;
+#ifdef _ARM64_
+    ULONG RegionSize = (ULONG)dwSize;
+#endif
 
     if ( (dwFreeType & MEM_RELEASE ) && dwSize != 0 ) {
         BaseSetLastNTError( STATUS_INVALID_PARAMETER );
@@ -869,7 +897,11 @@ VirtualFree(
 
     Status = NtFreeVirtualMemory( NtCurrentProcess(),
                                   &lpAddress,
+#ifdef _ARM64_
+                                  &RegionSize,
+#else
                                   &dwSize,
+#endif
                                   dwFreeType
                                 );
 
@@ -887,7 +919,11 @@ BOOL
 WINAPI
 VirtualProtect(
     PVOID lpAddress,
+#ifdef _ARM64_
+    SIZE_T dwSize,
+#else
     DWORD dwSize,
+#endif
     DWORD flNewProtect,
     PDWORD lpflOldProtect
     )
@@ -906,16 +942,27 @@ WINAPI
 VirtualProtectEx(
     HANDLE hProcess,
     PVOID lpAddress,
+#ifdef _ARM64_
+    SIZE_T dwSize,
+#else
     DWORD dwSize,
+#endif
     DWORD flNewProtect,
     PDWORD lpflOldProtect
     )
 {
     NTSTATUS Status;
+#ifdef _ARM64_
+    ULONG RegionSize = (ULONG)dwSize;
+#endif
 
     Status = NtProtectVirtualMemory( hProcess,
                                      &lpAddress,
+#ifdef _ARM64_
+                                     &RegionSize,
+#else
                                      &dwSize,
+#endif
                                      flNewProtect,
                                      lpflOldProtect
                                    );
@@ -929,12 +976,20 @@ VirtualProtectEx(
         }
 }
 
+#ifdef _ARM64_
+SIZE_T
+#else
 DWORD
+#endif
 WINAPI
 VirtualQuery(
     LPCVOID lpAddress,
     PMEMORY_BASIC_INFORMATION lpBuffer,
+#ifdef _ARM64_
+    SIZE_T dwLength
+#else
     DWORD dwLength
+#endif
     )
 {
 
@@ -945,13 +1000,21 @@ VirtualQuery(
                          );
 }
 
+#ifdef _ARM64_
+SIZE_T
+#else
 DWORD
+#endif
 WINAPI
 VirtualQueryEx(
     HANDLE hProcess,
     LPCVOID lpAddress,
     PMEMORY_BASIC_INFORMATION lpBuffer,
+#ifdef _ARM64_
+    SIZE_T dwLength
+#else
     DWORD dwLength
+#endif
     )
 {
     NTSTATUS Status;
@@ -961,7 +1024,7 @@ VirtualQueryEx(
                                    (LPVOID)lpAddress,
                                    MemoryBasicInformation,
                                    (PMEMORY_BASIC_INFORMATION)lpBuffer,
-                                   dwLength,
+                                   (ULONG)dwLength,
                                    &ReturnLength
                                  );
     if (NT_SUCCESS( Status )) {
@@ -977,7 +1040,11 @@ BOOL
 WINAPI
 VirtualLock(
     LPVOID lpAddress,
+#ifdef _ARM64_
+    SIZE_T dwSize
+#else
     DWORD dwSize
+#endif
     )
 
 /*++
@@ -1041,7 +1108,11 @@ BOOL
 WINAPI
 VirtualUnlock(
     LPVOID lpAddress,
+#ifdef _ARM64_
+    SIZE_T dwSize
+#else
     DWORD dwSize
+#endif
     )
 
 /*++
@@ -1103,7 +1174,11 @@ WINAPI
 FlushInstructionCache(
     HANDLE hProcess,
     LPCVOID lpBaseAddress,
+#ifdef _ARM64_
+    SIZE_T dwSize
+#else
     DWORD dwSize
+#endif
     )
 
 /*++

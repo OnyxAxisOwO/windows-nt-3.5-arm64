@@ -216,7 +216,11 @@ Return Value:
         SectionSize = NULL;
         }
 
+#ifdef _ARM64_
+    if (hFile == INVALID_HANDLE_VALUE || (ULONG_PTR)hFile == 0xFFFFFFFFULL) {
+#else
     if (hFile == INVALID_HANDLE_VALUE) {
+#endif
         hFile = NULL;
         if ( !SectionSize ) {
             SetLastError(ERROR_INVALID_PARAMETER);
@@ -346,7 +350,11 @@ MapViewOfFile(
     DWORD dwDesiredAccess,
     DWORD dwFileOffsetHigh,
     DWORD dwFileOffsetLow,
+#ifdef _ARM64_
+    SIZE_T dwNumberOfBytesToMap
+#else
     DWORD dwNumberOfBytesToMap
+#endif
     )
 
 /*++
@@ -438,7 +446,11 @@ MapViewOfFileEx(
     DWORD dwDesiredAccess,
     DWORD dwFileOffsetHigh,
     DWORD dwFileOffsetLow,
+#ifdef _ARM64_
+    SIZE_T dwNumberOfBytesToMap,
+#else
     DWORD dwNumberOfBytesToMap,
+#endif
     LPVOID lpBaseAddress
     )
 
@@ -574,7 +586,11 @@ BOOL
 APIENTRY
 FlushViewOfFile(
     LPCVOID lpBaseAddress,
+#ifdef _ARM64_
+    SIZE_T dwNumberOfBytesToFlush
+#else
     DWORD dwNumberOfBytesToFlush
+#endif
     )
 
 /*++

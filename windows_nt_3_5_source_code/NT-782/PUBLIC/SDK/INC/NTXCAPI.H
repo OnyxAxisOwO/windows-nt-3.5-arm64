@@ -66,7 +66,11 @@ typedef struct _EXCEPTION_RECORD {
     struct _EXCEPTION_RECORD *ExceptionRecord;
     PVOID ExceptionAddress;
     ULONG NumberParameters;
+#ifdef _ARM64_
+    ULONG_PTR ExceptionInformation[EXCEPTION_MAXIMUM_PARAMETERS];
+#else
     ULONG ExceptionInformation[EXCEPTION_MAXIMUM_PARAMETERS];
+#endif
     } EXCEPTION_RECORD;
 
 typedef EXCEPTION_RECORD *PEXCEPTION_RECORD;
@@ -79,6 +83,14 @@ typedef struct _EXCEPTION_POINTERS {
     PEXCEPTION_RECORD ExceptionRecord;
     PCONTEXT ContextRecord;
 } EXCEPTION_POINTERS, *PEXCEPTION_POINTERS;
+#ifdef _ARM64_
+#ifndef _PVECTORED_EXCEPTION_HANDLER_DEFINED
+#define _PVECTORED_EXCEPTION_HANDLER_DEFINED
+typedef LONG (NTAPI *PVECTORED_EXCEPTION_HANDLER)(
+    struct _EXCEPTION_POINTERS *ExceptionInfo
+    );
+#endif
+#endif
 // end_winnt
 
 // end_ntddk end_nthal

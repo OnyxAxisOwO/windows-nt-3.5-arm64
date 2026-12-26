@@ -1496,3 +1496,43 @@ ZwWriteVirtualMemory:
     mov x8, #186
     svc #0
     ret
+    .align 2
+    .global NtSetIoCompletion
+    .global ZwSetIoCompletion
+NtSetIoCompletion:
+ZwSetIoCompletion:
+    mov x8, #187
+    svc #0
+    ret
+    .align 2
+    .global NtYieldExecution
+    .global ZwYieldExecution
+NtYieldExecution:
+ZwYieldExecution:
+    mov x8, #188
+    svc #0
+    ret
+    .align 2
+    .global NtCreateKeyedEvent
+    .global ZwCreateKeyedEvent
+NtCreateKeyedEvent:
+ZwCreateKeyedEvent:
+    mov x8, #189
+    svc #0
+    ret
+    .align 2
+    .global NtWaitForKeyedEvent
+    .global ZwWaitForKeyedEvent
+NtWaitForKeyedEvent:
+ZwWaitForKeyedEvent:
+    mov x8, #190
+    svc #0
+    ret
+    .align 2
+    .global NtReleaseKeyedEvent
+    .global ZwReleaseKeyedEvent
+NtReleaseKeyedEvent:
+ZwReleaseKeyedEvent:
+    mov x8, #191
+    svc #0
+    ret

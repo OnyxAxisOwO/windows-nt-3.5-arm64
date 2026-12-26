@@ -218,6 +218,11 @@ typedef struct _KNONVOLATILE_CONTEXT_POINTERS {
 // ARM64 Runtime Function & SEH definitions.
 //
 
+#define UNW_FLAG_NHANDLER   0x0
+#define UNW_FLAG_EHANDLER   0x1
+#define UNW_FLAG_UHANDLER   0x2
+#define UNW_FLAG_CHAININFO  0x4
+
 typedef struct _RUNTIME_FUNCTION {
     ULONG BeginAddress;
     ULONG UnwindData;
@@ -232,6 +237,10 @@ typedef struct _DISPATCHER_CONTEXT {
     PCONTEXT ContextRecord;
     PEXCEPTION_ROUTINE LanguageHandler;
     PVOID HandlerData;
+    PVOID HistoryTable;
+    ULONG ScopeIndex;
+    BOOLEAN ControlPcIsUnwound;
+    PUCHAR NonVolatileRegisters;
 } DISPATCHER_CONTEXT, *PDISPATCHER_CONTEXT;
 
 VOID
@@ -244,6 +253,48 @@ RtlLookupFunctionEntry (
     IN ULONG_PTR ControlPc,
     OUT PULONG_PTR ImageBase,
     IN OUT PVOID HistoryTable OPTIONAL
+    );
+
+PEXCEPTION_ROUTINE
+RtlVirtualUnwind (
+    IN ULONG HandlerType,
+    IN ULONG_PTR ImageBase,
+    IN ULONG_PTR ControlPc,
+    IN PRUNTIME_FUNCTION FunctionEntry,
+    IN OUT PCONTEXT ContextRecord,
+    OUT PVOID *HandlerData,
+    OUT PULONG_PTR EstablisherFrame,
+    IN OUT PKNONVOLATILE_CONTEXT_POINTERS ContextPointers OPTIONAL
+    );
+
+struct _EXCEPTION_RECORD;
+
+VOID
+RtlUnwindEx (
+    IN PVOID TargetFrame OPTIONAL,
+    IN PVOID TargetIp OPTIONAL,
+    IN struct _EXCEPTION_RECORD *ExceptionRecord OPTIONAL,
+    IN PVOID ReturnValue,
+    IN PCONTEXT OriginalContext,
+    IN PVOID HistoryTable OPTIONAL
+    );
+
+VOID
+RtlRestoreContext (
+    IN PCONTEXT ContextRecord,
+    IN struct _EXCEPTION_RECORD *ExceptionRecord OPTIONAL
+    );
+
+BOOLEAN
+RtlAddFunctionTable (
+    IN PRUNTIME_FUNCTION FunctionTable,
+    IN ULONG EntryCount,
+    IN ULONG_PTR BaseAddress
+    );
+
+BOOLEAN
+RtlDeleteFunctionTable (
+    IN PRUNTIME_FUNCTION FunctionTable
     );
 
 #endif // _ARM64_

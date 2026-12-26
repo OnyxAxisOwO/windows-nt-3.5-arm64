@@ -165,10 +165,22 @@ extern "C" {
 //
 
 typedef struct _OVERLAPPED {
+#ifdef _ARM64_
+    ULONG_PTR Internal;
+    ULONG_PTR InternalHigh;
+    union {
+        struct {
+            DWORD Offset;
+            DWORD OffsetHigh;
+        };
+        PVOID Pointer;
+    };
+#else
     DWORD   Internal;
     DWORD   InternalHigh;
     DWORD   Offset;
     DWORD   OffsetHigh;
+#endif
     HANDLE  hEvent;
 } OVERLAPPED, *LPOVERLAPPED;
 
@@ -440,6 +452,29 @@ typedef struct _COMMCONFIG {
 } COMMCONFIG,*LPCOMMCONFIG;
 
 typedef struct _SYSTEM_INFO {
+#ifdef _ARM64_
+    union {
+        DWORD dwOemId;
+        struct {
+            WORD wProcessorArchitecture;
+            WORD wReserved;
+        };
+    };
+    DWORD dwPageSize;
+    LPVOID lpMinimumApplicationAddress;
+    LPVOID lpMaximumApplicationAddress;
+    DWORD_PTR dwActiveProcessorMask;
+    DWORD dwNumberOfProcessors;
+    DWORD dwProcessorType;
+    DWORD dwAllocationGranularity;
+    union {
+        DWORD dwReserved;
+        struct {
+            WORD wProcessorLevel;
+            WORD wProcessorRevision;
+        };
+    };
+#else
     DWORD dwOemId;
     DWORD dwPageSize;
     LPVOID lpMinimumApplicationAddress;
@@ -449,6 +484,7 @@ typedef struct _SYSTEM_INFO {
     DWORD dwProcessorType;
     DWORD dwAllocationGranularity;
     DWORD dwReserved;
+#endif
 } SYSTEM_INFO, *LPSYSTEM_INFO;
 
 #define FreeModule(hLibModule) FreeLibrary((hLibModule))
@@ -1181,7 +1217,11 @@ WINAPI
 FlushInstructionCache(
     HANDLE hProcess,
     LPCVOID lpBaseAddress,
+#ifdef _ARM64_
+    SIZE_T dwSize
+#else
     DWORD dwSize
+#endif
     );
 
 WINBASEAPI
@@ -1189,7 +1229,11 @@ LPVOID
 WINAPI
 VirtualAlloc(
     LPVOID lpAddress,
+#ifdef _ARM64_
+    SIZE_T dwSize,
+#else
     DWORD dwSize,
+#endif
     DWORD flAllocationType,
     DWORD flProtect
     );
@@ -1199,7 +1243,11 @@ BOOL
 WINAPI
 VirtualFree(
     LPVOID lpAddress,
+#ifdef _ARM64_
+    SIZE_T dwSize,
+#else
     DWORD dwSize,
+#endif
     DWORD dwFreeType
     );
 
@@ -1208,18 +1256,30 @@ BOOL
 WINAPI
 VirtualProtect(
     LPVOID lpAddress,
+#ifdef _ARM64_
+    SIZE_T dwSize,
+#else
     DWORD dwSize,
+#endif
     DWORD flNewProtect,
     PDWORD lpflOldProtect
     );
 
 WINBASEAPI
+#ifdef _ARM64_
+SIZE_T
+#else
 DWORD
+#endif
 WINAPI
 VirtualQuery(
     LPCVOID lpAddress,
     PMEMORY_BASIC_INFORMATION lpBuffer,
+#ifdef _ARM64_
+    SIZE_T dwLength
+#else
     DWORD dwLength
+#endif
     );
 
 WINBASEAPI
@@ -1228,19 +1288,31 @@ WINAPI
 VirtualProtectEx(
     HANDLE hProcess,
     LPVOID lpAddress,
+#ifdef _ARM64_
+    SIZE_T dwSize,
+#else
     DWORD dwSize,
+#endif
     DWORD flNewProtect,
     PDWORD lpflOldProtect
     );
 
 WINBASEAPI
+#ifdef _ARM64_
+SIZE_T
+#else
 DWORD
+#endif
 WINAPI
 VirtualQueryEx(
     HANDLE hProcess,
     LPCVOID lpAddress,
     PMEMORY_BASIC_INFORMATION lpBuffer,
+#ifdef _ARM64_
+    SIZE_T dwLength
+#else
     DWORD dwLength
+#endif
     );
 
 WINBASEAPI
@@ -1248,8 +1320,13 @@ HANDLE
 WINAPI
 HeapCreate(
     DWORD flOptions,
+#ifdef _ARM64_
+    SIZE_T dwInitialSize,
+    SIZE_T dwMaximumSize
+#else
     DWORD dwInitialSize,
     DWORD dwMaximumSize
+#endif
     );
 
 WINBASEAPI
@@ -1265,7 +1342,11 @@ WINAPI
 HeapAlloc(
     HANDLE hHeap,
     DWORD dwFlags,
+#ifdef _ARM64_
+    SIZE_T dwBytes
+#else
     DWORD dwBytes
+#endif
     );
 
 WINBASEAPI
@@ -1275,7 +1356,11 @@ HeapReAlloc(
     HANDLE hHeap,
     DWORD dwFlags,
     LPVOID lpMem,
+#ifdef _ARM64_
+    SIZE_T dwBytes
+#else
     DWORD dwBytes
+#endif
     );
 
 WINBASEAPI
@@ -1288,7 +1373,11 @@ HeapFree(
     );
 
 WINBASEAPI
+#ifdef _ARM64_
+SIZE_T
+#else
 DWORD
+#endif
 WINAPI
 HeapSize(
     HANDLE hHeap,
@@ -1589,7 +1678,11 @@ HANDLE
 WINAPI
 CreateThread(
     LPSECURITY_ATTRIBUTES lpThreadAttributes,
+#ifdef _ARM64_
+    SIZE_T dwStackSize,
+#else
     DWORD dwStackSize,
+#endif
     LPTHREAD_START_ROUTINE lpStartAddress,
     LPVOID lpParameter,
     DWORD dwCreationFlags,
@@ -1602,7 +1695,11 @@ WINAPI
 CreateRemoteThread(
     HANDLE hProcess,
     LPSECURITY_ATTRIBUTES lpThreadAttributes,
+#ifdef _ARM64_
+    SIZE_T dwStackSize,
+#else
     DWORD dwStackSize,
+#endif
     LPTHREAD_START_ROUTINE lpStartAddress,
     LPVOID lpParameter,
     DWORD dwCreationFlags,
@@ -1719,7 +1816,11 @@ WINAPI
 CreateIoCompletionPort(
     HANDLE FileHandle,
     HANDLE ExistingCompletionPort,
+#ifdef _ARM64_
+    ULONG_PTR CompletionKey,
+#else
     DWORD CompletionKey,
+#endif
     DWORD NumberOfConcurrentThreads
     );
 
@@ -1729,10 +1830,48 @@ WINAPI
 GetQueuedCompletionStatus(
     HANDLE CompletionPort,
     LPDWORD lpNumberOfBytesTransferred,
+#ifdef _ARM64_
+    PULONG_PTR lpCompletionKey,
+#else
     LPDWORD lpCompletionKey,
+#endif
     LPOVERLAPPED *lpOverlapped,
     DWORD dwMilliseconds
     );
+
+#ifdef _ARM64_
+WINBASEAPI
+BOOL
+WINAPI
+PostQueuedCompletionStatus(
+    HANDLE CompletionPort,
+    DWORD dwNumberOfBytesTransferred,
+    ULONG_PTR dwCompletionKey,
+    LPOVERLAPPED lpOverlapped
+    );
+
+WINBASEAPI
+BOOL
+WINAPI
+SwitchToThread(
+    VOID
+    );
+
+WINBASEAPI
+PVOID
+WINAPI
+AddVectoredExceptionHandler(
+    ULONG First,
+    PVECTORED_EXCEPTION_HANDLER Handler
+    );
+
+WINBASEAPI
+ULONG
+WINAPI
+RemoveVectoredExceptionHandler(
+    PVOID Handle
+    );
+#endif
 
 #define SEM_FAILCRITICALERRORS      0x0001
 #define SEM_NOGPFAULTERRORBOX       0x0002
@@ -2915,7 +3054,11 @@ MapViewOfFile(
     DWORD dwDesiredAccess,
     DWORD dwFileOffsetHigh,
     DWORD dwFileOffsetLow,
+#ifdef _ARM64_
+    SIZE_T dwNumberOfBytesToMap
+#else
     DWORD dwNumberOfBytesToMap
+#endif
     );
 
 WINBASEAPI
@@ -2923,7 +3066,11 @@ BOOL
 WINAPI
 FlushViewOfFile(
     LPCVOID lpBaseAddress,
+#ifdef _ARM64_
+    SIZE_T dwNumberOfBytesToFlush
+#else
     DWORD dwNumberOfBytesToFlush
+#endif
     );
 
 WINBASEAPI
@@ -6221,7 +6368,11 @@ BOOL
 WINAPI
 VirtualLock(
     LPVOID lpAddress,
+#ifdef _ARM64_
+    SIZE_T dwSize
+#else
     DWORD dwSize
+#endif
     );
 
 WINBASEAPI
@@ -6229,7 +6380,11 @@ BOOL
 WINAPI
 VirtualUnlock(
     LPVOID lpAddress,
+#ifdef _ARM64_
+    SIZE_T dwSize
+#else
     DWORD dwSize
+#endif
     );
 
 WINBASEAPI
@@ -6240,7 +6395,11 @@ MapViewOfFileEx(
     DWORD dwDesiredAccess,
     DWORD dwFileOffsetHigh,
     DWORD dwFileOffsetLow,
+#ifdef _ARM64_
+    SIZE_T dwNumberOfBytesToMap,
+#else
     DWORD dwNumberOfBytesToMap,
+#endif
     LPVOID lpBaseAddress
     );
 

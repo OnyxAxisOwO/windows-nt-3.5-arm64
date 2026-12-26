@@ -37,7 +37,11 @@ typedef struct _MEMORY_BASIC_INFORMATION {
     PVOID BaseAddress;
     PVOID AllocationBase;
     ULONG AllocationProtect;
+#ifdef _ARM64_
+    SIZE_T RegionSize;
+#else
     ULONG RegionSize;
+#endif
     ULONG State;
     ULONG Protect;
     ULONG Type;

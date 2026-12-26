@@ -623,6 +623,18 @@ EXPORTS
     RtlVirtualUnwind = NTDLL.RtlVirtualUnwind
 #endif
 
+#if defined(_ARM64_)
+    PostQueuedCompletionStatus
+    SwitchToThread
+    AddVectoredExceptionHandler = NTDLL.RtlAddVectoredExceptionHandler
+    RemoveVectoredExceptionHandler = NTDLL.RtlRemoveVectoredExceptionHandler
+    RtlUnwindEx = NTDLL.RtlUnwindEx
+    RtlRestoreContext = NTDLL.RtlRestoreContext
+    RtlAddFunctionTable = NTDLL.RtlAddFunctionTable
+    RtlDeleteFunctionTable = NTDLL.RtlDeleteFunctionTable
+    RtlCaptureStackBackTrace = NTDLL.RtlCaptureStackBackTrace
+#endif
+
 #if defined(ALPHA)
     RtlCaptureContext = NTDLL.RtlCaptureContext
     RtlLookupFunctionEntry = NTDLL.RtlLookupFunctionEntry

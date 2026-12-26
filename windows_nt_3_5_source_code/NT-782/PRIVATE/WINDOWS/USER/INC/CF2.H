@@ -4135,14 +4135,22 @@ typedef struct _CSGETCPDMSG {
     CSR_QLPC_API_MSG csr;
     HWND hwnd;
     DWORD options;
+#ifdef _ARM64_
+    ULONG_PTR dwData;
+#else
     DWORD dwData;
+#endif
 } CSGETCPDMSG;
 
 #ifdef SENDSIDE
 DWORD CsGetCPD(
     HWND hwnd,
     DWORD options,
+#ifdef _ARM64_
+    ULONG_PTR dwData)
+#else
     DWORD dwData)
+#endif
 {
     BEGINSEND(CSGETCPD)
 
@@ -4180,9 +4188,33 @@ typedef struct _SERVERGETWINDOWLONGMSG {
     HWND hwnd;
     int nIndex;
     BOOL bAnsi;
+#ifdef _ARM64_
+    LONG_PTR dwResult;
+#endif
 } SERVERGETWINDOWLONGMSG;
 
 #ifdef SENDSIDE
+#ifdef _ARM64_
+LONG_PTR ServerGetWindowLong(
+    HWND hwnd,
+    int nIndex,
+    BOOL bAnsi)
+{
+    LONG_PTR val = 0;
+    BEGINSEND(SERVERGETWINDOWLONG)
+
+        MSGDATA()->hwnd = hwnd;
+        MSGDATA()->nIndex = nIndex;
+        MSGDATA()->bAnsi = bAnsi;
+        MSGDATA()->dwResult = 0;
+
+        MAKECALL(SERVERGETWINDOWLONG);
+        val = MSGDATA()->dwResult;
+        return val;
+
+    ENDSEND(LONG_PTR,0);
+}
+#else
 LONG ServerGetWindowLong(
     HWND hwnd,
     int nIndex,
@@ -4198,6 +4230,7 @@ LONG ServerGetWindowLong(
 
     ENDSEND(LONG,0);
 }
+#endif
 #endif // SENDSIDE
 
 #ifdef RECVSIDE
@@ -4209,7 +4242,13 @@ RECVCALL(ServerGetWindowLong, SERVERGETWINDOWLONGMSG)
     //      operation is performed in the User server API dispatcher.
     //
 
+#ifdef _ARM64_
+    LONG_PTR val = (LONG_PTR)_GetWindowLong(pwnd, CALLDATA(nIndex), CALLDATA(bAnsi));
+    pmsg->dwResult = val;
+    return (DWORD)val;
+#else
     return (DWORD)_GetWindowLong(pwnd, CALLDATA(nIndex), CALLDATA(bAnsi));
+#endif
 }
 #endif // RECVSIDE
 

@@ -142,9 +142,15 @@ typedef unsigned int        *PUINT;
 #endif /* NT_INCLUDED */
 
 /* Types use for passing & returning polymorphic values */
+#ifdef _ARM64_
+typedef UINT_PTR WPARAM;
+typedef LONG_PTR LPARAM;
+typedef LONG_PTR LRESULT;
+#else
 typedef UINT WPARAM;
 typedef LONG LPARAM;
 typedef LONG LRESULT;
+#endif
 
 #ifndef NOMINMAX
 

@@ -452,8 +452,16 @@ typedef enum _STORAGE_TYPE {
 //
 
 typedef struct _IO_STATUS_BLOCK {
+#ifdef _ARM64_
+    union {
+        NTSTATUS Status;
+        PVOID Pointer;
+    };
+    ULONG_PTR Information;
+#else
     NTSTATUS Status;
     ULONG Information;
+#endif
 } IO_STATUS_BLOCK, *PIO_STATUS_BLOCK;
 
 //
@@ -755,7 +763,11 @@ typedef struct _FILE_STREAM_INFORMATION {
 
 typedef struct _FILE_COMPLETION_INFORMATION {
     HANDLE Port;
+#ifdef _ARM64_
+    PVOID Key;
+#else
     ULONG Key;
+#endif
 } FILE_COMPLETION_INFORMATION, *PFILE_COMPLETION_INFORMATION;
 
 typedef struct _FILE_PIPE_INFORMATION {
@@ -1592,6 +1604,19 @@ NtRemoveIoCompletion (
     PIO_STATUS_BLOCK IoStatusBlock,
     IN PLARGE_INTEGER Timeout
     );
+
+#ifdef _ARM64_
+NTSYSAPI
+NTSTATUS
+NTAPI
+NtSetIoCompletion (
+    IN HANDLE IoCompletionHandle,
+    IN PVOID KeyContext,
+    IN PVOID ApcContext,
+    IN NTSTATUS IoStatus,
+    IN ULONG_PTR IoStatusInformation
+    );
+#endif
 
 
 //

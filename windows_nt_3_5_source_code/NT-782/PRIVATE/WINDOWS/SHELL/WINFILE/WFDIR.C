@@ -391,12 +391,12 @@ CreateLBLine(register DWORD dwLineFormat, LPXDTA lpxdta, LPWSTR szBuffer)
 }
 
 
-LPARAM
+LONG
 DirWndProc(
    HWND hwnd,
    UINT uMsg,
    WPARAM wParam,
-   LONG lParam)
+   LPARAM lParam)
 {
    INT iSel, i;
    HWND hwndLB;

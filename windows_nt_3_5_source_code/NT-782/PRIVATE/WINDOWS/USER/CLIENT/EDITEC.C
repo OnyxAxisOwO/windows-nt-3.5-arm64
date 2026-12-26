@@ -1856,7 +1856,7 @@ LONG EditWndProcA(
     HWND hwnd,
     UINT message,
     WPARAM wParam,
-    LONG lParam)
+    LPARAM lParam)
 {
     PED ped;
 
@@ -1894,7 +1894,7 @@ LONG EditWndProcW(
     HWND hwnd,
     UINT message,
     WPARAM wParam,
-    LONG lParam)
+    LPARAM lParam)
 {
     PED ped;
 

@@ -612,8 +612,13 @@ HANDLE
 WINAPI
 HeapCreate(
     DWORD flOptions,
+#ifdef _ARM64_
+    SIZE_T dwInitialSize,
+    SIZE_T dwMaximumSize
+#else
     DWORD dwInitialSize,
     DWORD dwMaximumSize
+#endif
     )
 {
     HANDLE hHeap;

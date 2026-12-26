@@ -910,7 +910,11 @@ typedef struct _CALLPROCDATA {
     HEAD            head;
     PVOID           hheapDesktop;   /* Allocation source */
     struct _CALLPROCDATA *pcpdNext;
+#ifdef _ARM64_
+    ULONG_PTR       pfnClientPrevious;
+#else
     DWORD           pfnClientPrevious;
+#endif
     WORD            wType;
 } CALLPROCDATA, *PCALLPROCDATA;
 
@@ -1029,7 +1033,11 @@ typedef struct tagWND           // wnd
                                 // access through GETFNID
     DWORD         dwExpWinVer;  // matches expwinver of hModule
 
+#ifdef _ARM64_
+    ULONG_PTR     dwUserData;   // Reserved for random application data
+#else
     DWORD         dwUserData;   // Reserved for random application data
+#endif
     HDC           hdcOwn;
     int           iHungRedraw;  // Index into hung redraw table
     /*
@@ -2721,6 +2729,21 @@ BOOL HMRelocateLockRecord(PVOID ppobjOld, int cbDelta);
 #define HMLockObject(p)     (((PHEAD)p)->cLockObj++)
 #endif
 
+#ifdef _ARM64_
+ULONG_PTR MapClientToServerPfn(ULONG_PTR dw);
+ULONG_PTR MapClientNeuterToClientPfn(ULONG_PTR dw, BOOL bAnsi);
+ULONG_PTR MapServerToClientPfn(ULONG_PTR dw, BOOL bAnsi);
+
+/*
+ * GETSET.C
+ */
+WINUSERAPI WORD  _GetWindowWord(PWND pwnd, int index);
+WORD  _SetWindowWord(PWND pwnd, int index, WORD value);
+WINUSERAPI ULONG_PTR _GetWindowLong(PWND pwnd, int index, BOOL bAnsi);
+ULONG_PTR _ServerSetWindowLong(PWND pwnd, int index, ULONG_PTR value, BOOL bAnsi);
+ULONG_PTR GetWindowData(PWND pwnd, int index, BOOL bAnsi);
+ULONG_PTR SetWindowData(PWND pwnd, int index, ULONG_PTR dwData, BOOL bAnsi);
+#else
 DWORD MapClientToServerPfn(DWORD dw);
 DWORD MapClientNeuterToClientPfn(DWORD dw, BOOL bAnsi);
 DWORD MapServerToClientPfn(DWORD dw, BOOL bAnsi);
@@ -2734,6 +2757,7 @@ WINUSERAPI DWORD _GetWindowLong(PWND pwnd, int index, BOOL bAnsi);
 DWORD _ServerSetWindowLong(PWND pwnd, int index, DWORD value, BOOL bAnsi);
 DWORD GetWindowData(PWND pwnd, int index, BOOL bAnsi);
 DWORD SetWindowData(PWND pwnd, int index, DWORD dwData, BOOL bAnsi);
+#endif
 
 WINUSERAPI BOOL _GetClientRect(PWND pwnd, LPRECT prc);
 WINUSERAPI BOOL _GetWindowRect(PWND pwnd, LPRECT prc);
@@ -2868,7 +2892,11 @@ HDC  APIENTRY CsBeginPaint(HWND hWnd, LPPAINTSTRUCT lpPaint);
 BOOL APIENTRY CsEndPaint(HWND hWnd, LPPAINTSTRUCT lpPaint);
 HDC APIENTRY CsGetWindowDC(HWND hWnd);
 
+#ifdef _ARM64_
+DWORD APIENTRY CsGetCPD(HWND hwnd, DWORD dwType, ULONG_PTR dwProc);
+#else
 DWORD APIENTRY CsGetCPD(HWND hwnd, DWORD dwType, DWORD dwProc);
+#endif
 
 #define SCDLG_CLIENT            0x0001
 #define SCDLG_ANSI              0x0002
@@ -2946,7 +2974,11 @@ int cdecl _wsprintf(LPWSTR, LPSTR, ...);
 * Stuff that uses structures defined above the thank section.
 \***************************************************************************/
 
+#ifdef _ARM64_
+LONG_PTR ServerGetWindowLong(HWND hwnd,int nIndex,BOOL bAnsi);
+#else
 LONG ServerGetWindowLong(HWND hwnd,int nIndex,BOOL bAnsi);
+#endif
 DWORD RtlGetExpWinVer(HANDLE hmod);
 PCURSORRESOURCE RtlLoadCursorIconResource(HANDLE, LPHANDLE, LPCTSTR, LPTSTR,
         PRESCALLS, PDISPLAYINFO, PDWORD);
@@ -3301,8 +3333,13 @@ typedef int             (*PFN_CLIENTDRAWTEXT)(HDC, LPWSTR, int, LPRECT, UINT, BO
 typedef void            (*PFN_CLIENTPSMTEXTOUT)(HDC, int, int, LPWSTR, int);
 typedef LONG            (*PFN_CLIENTTABTHETEXTOUTFORWIMPS)(HDC, int, int, LPCWSTR, int, int, LPINT, int, BOOL);
 typedef LONG            (*PFN_GETPREFIXCOUNT)(LPWSTR, int, LPWSTR, int);
+#ifdef _ARM64_
+typedef ULONG_PTR       (*PFN_MAPCLIENTNEUTERTOCLIENTPFN)(ULONG_PTR, BOOL);
+typedef ULONG_PTR       (*PFN_MAPSERVERTOCLIENTPFN)(ULONG_PTR, BOOL);
+#else
 typedef DWORD           (*PFN_MAPCLIENTNEUTERTOCLIENTPFN)(DWORD, BOOL);
 typedef DWORD           (*PFN_MAPSERVERTOCLIENTPFN)(DWORD, BOOL);
+#endif
 typedef void            (*PFN_RTLFREECURSORICONRESOURCE)(HANDLE, HANDLE, PRESCALLS);
 typedef int             (*PFN_RTLGETIDFROMDIRECTORY)(PBYTE, UINT, PDISPLAYINFO, PDWORD);
 typedef PCURSORRESOURCE (*PFN_RTLLOADCURSORICONRESOURCE)(HANDLE, LPHANDLE, LPCWSTR, LPWSTR, PRESCALLS, PDISPLAYINFO, PDWORD);
@@ -3329,7 +3366,11 @@ typedef PWND            (*PFN__GETPARENT)(PWND);
 typedef PMENU           (*PFN__GETSUBMENU)(PMENU, int);
 typedef PWND            (*PFN__GETTOPWINDOW)(PWND);
 typedef PWND            (*PFN__GETWINDOW)(PWND, UINT);
+#ifdef _ARM64_
+typedef ULONG_PTR       (*PFN__GETWINDOWLONG)(PWND, int, BOOL);
+#else
 typedef DWORD           (*PFN__GETWINDOWLONG)(PWND, int, BOOL);
+#endif
 typedef BOOL            (*PFN__GETWINDOWRECT)(PWND, LPRECT);
 typedef WORD            (*PFN__GETWINDOWWORD)(PWND, int);
 typedef BOOL            (*PFN__ISCHILD)(PWND, PWND);

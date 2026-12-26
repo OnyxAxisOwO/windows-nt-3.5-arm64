@@ -189,7 +189,11 @@ WINAPI
 CreateIoCompletionPort(
     HANDLE FileHandle,
     HANDLE ExistingCompletionPort,
+#ifdef _ARM64_
+    ULONG_PTR CompletionKey,
+#else
     DWORD CompletionKey,
+#endif
     DWORD NumberOfConcurrentThreads
     )
 
@@ -276,9 +280,22 @@ Return Value:
             return NULL;
             }
         }
+#ifdef _ARM64_
+    if ( FileHandle == INVALID_HANDLE_VALUE ) {
+        if ( ARGUMENT_PRESENT(ExistingCompletionPort) ) {
+            SetLastError(ERROR_INVALID_PARAMETER);
+            return NULL;
+            }
+        return Port;
+        }
+#endif
 
     CompletionInfo.Port = Port;
+#ifdef _ARM64_
+    CompletionInfo.Key = (PVOID)CompletionKey;
+#else
     CompletionInfo.Key = CompletionKey;
+#endif
 
     Status = NtSetInformationFile(
                 FileHandle,
@@ -303,7 +320,11 @@ WINAPI
 GetQueuedCompletionStatus(
     HANDLE CompletionPort,
     LPDWORD lpNumberOfBytesTransferred,
+#ifdef _ARM64_
+    PULONG_PTR lpCompletionKey,
+#else
     LPDWORD lpCompletionKey,
+#endif
     LPOVERLAPPED *lpOverlapped,
     DWORD dwMilliseconds
     )
@@ -419,7 +440,7 @@ Return Value:
     else {
         *lpOverlapped = LocalOverlapped;
 
-        *lpNumberOfBytesTransferred = IoSb.Information;
+        *lpNumberOfBytesTransferred = (DWORD)IoSb.Information;
 
         if ( !NT_SUCCESS(IoSb.Status) ){
             BaseSetLastNTError( IoSb.Status );
@@ -431,6 +452,42 @@ Return Value:
         }
     return rv;
 }
+
+#ifdef _ARM64_
+BOOL
+WINAPI
+PostQueuedCompletionStatus(
+    HANDLE CompletionPort,
+    DWORD dwNumberOfBytesTransferred,
+    ULONG_PTR dwCompletionKey,
+    LPOVERLAPPED lpOverlapped
+    )
+{
+    NTSTATUS Status;
+
+    Status = NtSetIoCompletion(
+                CompletionPort,
+                (PVOID)dwCompletionKey,
+                (PVOID)lpOverlapped,
+                STATUS_SUCCESS,
+                (ULONG_PTR)dwNumberOfBytesTransferred
+                );
+    if ( !NT_SUCCESS(Status) ) {
+        BaseSetLastNTError(Status);
+        return FALSE;
+        }
+    return TRUE;
+}
+
+BOOL
+WINAPI
+SwitchToThread(
+    VOID
+    )
+{
+    return (NtYieldExecution() != STATUS_NO_YIELD_PERFORMED);
+}
+#endif
 
 BOOL
 WINAPI
@@ -486,7 +543,7 @@ Return Value:
     // default (file handle) used?
     //
 
-    if (lpOverlapped->Internal == (DWORD)STATUS_PENDING ) {
+    if ((NTSTATUS)lpOverlapped->Internal == STATUS_PENDING ) {
         WaitReturn = WaitForSingleObject(
                         ( lpOverlapped->hEvent != NULL ) ?
                             lpOverlapped->hEvent : hFile,
@@ -504,13 +561,13 @@ Return Value:
              }
         }
 
-    *lpNumberOfBytesTransferred = lpOverlapped->InternalHigh;
+    *lpNumberOfBytesTransferred = (DWORD)lpOverlapped->InternalHigh;
 
-    if ( NT_SUCCESS(lpOverlapped->Internal) ){
+    if ( NT_SUCCESS((NTSTATUS)lpOverlapped->Internal) ){
         return TRUE;
         }
     else {
-        BaseSetLastNTError( lpOverlapped->Internal );
+        BaseSetLastNTError( (NTSTATUS)lpOverlapped->Internal );
         return FALSE;
         }
 }

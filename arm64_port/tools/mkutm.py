@@ -20,9 +20,10 @@ UTM_EFI_VARS = "/Applications/UTM.app/Contents/Resources/qemu/edk2-arm-vars.fd"
 FIXED_VM_UUID = str(uuid.uuid5(uuid.NAMESPACE_DNS, "windows-nt-3.5-build782-arm64.utm")).upper()
 FIXED_DRIVE_UUID = str(uuid.uuid5(uuid.NAMESPACE_DNS, "windows-nt-3.5-build782-arm64.drive0")).upper()
 
-def build_utm_bundle(img_path: str, utm_path: str, mem_mb: int = 512, net_mode: str = "Emulated"):
+def build_utm_bundle(img_path: str, utm_path: str, mem_mb: int = 2048, net_mode: str = "Emulated"):
     if not os.path.exists(img_path):
         raise FileNotFoundError(f"Disk image not found: {img_path}")
+    img_mb = max(1, os.path.getsize(img_path) // (1024 * 1024))
 
     data_dir = os.path.join(utm_path, "Data")
     os.makedirs(data_dir, exist_ok=True)
@@ -81,11 +82,12 @@ def build_utm_bundle(img_path: str, utm_path: str, mem_mb: int = 512, net_mode: 
                 "Windows NT 3.5 (Build 782) compiled natively for ARM64 (0xAA64 PE32+) "
                 "from authentic NT-782 source code.\n"
                 "- UEFI Loader: BOOTAA64.EFI\n"
-                "- Kernel: NTOSKRNL.EXE (authentic NT-782 subsystems + ARM64 MM/SEH/LPC/Video0/VirtIO-Blk/FAT32/VirtIO-Input)\n"
-                "- HAL: HAL.DLL (GICv2/GICv3, PL011 UART, PL031 RTC, 100Hz CNTV timer, 1024x768 GOP framebuffer, PSCI)\n"
-                "- Persistent 128 MB R/W FAT32 C: disk over VirtIO-Blk\n"
+                f"- Kernel: NTOSKRNL.EXE (authentic NT-782 subsystems + ARM64 4GB MM/SEH/LPC/Video0/VirtIO-Blk/FAT32/VirtIO-Input/VirtIO-Net+lwIP/VirtIO-RNG/NPFS)\n"
+                f"- HAL: HAL.DLL (GICv2/GICv3, PL011 UART, PL031 RTC, 100Hz CNTV timer, 1024x768 GOP framebuffer, PSCI)\n"
+                f"- Persistent {img_mb} MB R/W FAT32 C: disk over VirtIO-Blk ({mem_mb} MB RAM, VirtIO-Net SLIRP)\n"
                 "- Win32 Graphical Desktop: CSRSS, BASESRV, WINSRV+CONSRV, GDI32, FRAMEBUF, USER32, SHELL32, "
-                "WINLOGON, PROGMAN, CMD, WINFILE, NOTEPAD, PAINTBRS, CALC, CLOCK, SOL, WINMINE, FREECELL, CONTROL, WINVER."
+                "WINLOGON, PROGMAN, CMD, WINFILE, NOTEPAD, PAINTBRS, CALC, CLOCK, SOL, WINMINE, FREECELL, CONTROL, WINVER.\n"
+                "- Modern Web Browser: Chromium M136 (C:\\CHROMIUM\\content_shell.exe, or run CHROMIUM <url> from CMD)."
             ),
             "UUID": vm_uuid,
         },
@@ -171,7 +173,7 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description="Package NT 3.5 ARM64 disk image into a UTM 5.0.9 bundle.")
     p.add_argument("img", nargs="?", default=DEFAULT_IMG, help="Source GPT+FAT32 disk image")
     p.add_argument("utm", nargs="?", default=DEFAULT_UTM, help="Destination .utm bundle directory")
-    p.add_argument("--mem", type=int, default=512, help="VM RAM size in MB (default: 512)")
+    p.add_argument("--mem", type=int, default=2048, help="VM RAM size in MB (default: 2048)")
     p.add_argument("--net-mode", choices=["Emulated", "Shared"], default="Emulated",
                    help="UTM network mode (Emulated=SLIRP, Shared=vmnet-shared)")
     args = p.parse_args()

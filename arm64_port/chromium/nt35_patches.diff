@@ -1,0 +1,686 @@
+diff --git a/base/allocator/partition_allocator/src/partition_alloc/shim/allocator_shim_default_dispatch_to_winheap.cc b/base/allocator/partition_allocator/src/partition_alloc/shim/allocator_shim_default_dispatch_to_winheap.cc
+index 9338184b87..97b6fee0c3 100644
+--- a/base/allocator/partition_allocator/src/partition_alloc/shim/allocator_shim_default_dispatch_to_winheap.cc
++++ b/base/allocator/partition_allocator/src/partition_alloc/shim/allocator_shim_default_dispatch_to_winheap.cc
+@@ -23,7 +23,7 @@ void* DefaultWinHeapCallocImpl(size_t n, size_t elem_size, void* context) {
+     return nullptr;
+   }
+ 
+-  void* result = DefaultWinHeapMallocImpl(self, size, context);
++  void* result = DefaultWinHeapMallocImpl(size, context);
+   if (result) {
+     memset(result, 0, size);
+   }
+diff --git a/base/win/windows_version.cc b/base/win/windows_version.cc
+index 42c07ebc30..2a0cde2cb0 100644
+--- a/base/win/windows_version.cc
++++ b/base/win/windows_version.cc
+@@ -292,7 +292,10 @@ base::Version OSInfo::Kernel32BaseVersion() {
+       file_version_info = FileVersionInfoWin::CreateFileVersionInfoWin(
+           FilePath(FILE_PATH_LITERAL("kernelbase.dll")));
+     }
+-    CHECK(file_version_info);
++    if (!file_version_info) {
++      // NT 3.5 ARM64 fallback if kernel32/kernelbase lack VS_VERSIONINFO.
++      return base::Version({10, 0, 19045, 0});
++    }
+     return file_version_info->GetFileVersion();
+   }());
+   return *version;
+diff --git a/build/config/apple/sdk_info.py b/build/config/apple/sdk_info.py
+index bbadc12473..71d4b2b8f9 100755
+--- a/build/config/apple/sdk_info.py
++++ b/build/config/apple/sdk_info.py
+@@ -58,11 +58,18 @@ def FillXcodeVersion(settings, developer_dir):
+     settings['xcode_build'] = version_plist['ProductBuildVersion']
+     return
+ 
+-  lines = subprocess.check_output(['xcodebuild',
+-                                   '-version']).decode('UTF-8').splitlines()
+-  settings['xcode_version'] = FormatVersion(lines[0].split()[-1])
+-  settings['xcode_version_int'] = int(settings['xcode_version'], 10)
+-  settings['xcode_build'] = lines[-1].split()[-1]
++  try:
++    lines = subprocess.check_output(
++        ['xcodebuild', '-version'],
++        stderr=subprocess.DEVNULL).decode('UTF-8').splitlines()
++    settings['xcode_version'] = FormatVersion(lines[0].split()[-1])
++    settings['xcode_version_int'] = int(settings['xcode_version'], 10)
++    settings['xcode_build'] = lines[-1].split()[-1]
++  except (subprocess.CalledProcessError, FileNotFoundError):
++    # CLT-only macOS host (no Xcode.app); provide synthetic Xcode version for host tools.
++    settings['xcode_version'] = FormatVersion('16.3')
++    settings['xcode_version_int'] = int(settings['xcode_version'], 10)
++    settings['xcode_build'] = '16E140'
+ 
+ 
+ def FillMachineOSBuild(settings):
+@@ -79,9 +86,13 @@ def FillSDKPathAndVersion(settings, platform, xcode_version):
+   settings['sdk_version'] = subprocess.check_output(
+       ['xcrun', '-sdk', platform,
+        '--show-sdk-version']).decode('UTF-8').strip()
+-  settings['sdk_platform_path'] = subprocess.check_output(
+-      ['xcrun', '-sdk', platform,
+-       '--show-sdk-platform-path']).decode('UTF-8').strip()
++  try:
++    settings['sdk_platform_path'] = subprocess.check_output(
++        ['xcrun', '-sdk', platform, '--show-sdk-platform-path'],
++        stderr=subprocess.DEVNULL).decode('UTF-8').strip()
++  except subprocess.CalledProcessError:
++    settings['sdk_platform_path'] = subprocess.check_output(
++        ['xcode-select', '-print-path']).decode('UTF-8').strip()
+   settings['sdk_build'] = subprocess.check_output(
+       ['xcrun', '-sdk', platform,
+        '--show-sdk-build-version']).decode('UTF-8').strip()
+diff --git a/build/config/win/BUILD.gn b/build/config/win/BUILD.gn
+index a71603fb1b..0079e7d1be 100644
+--- a/build/config/win/BUILD.gn
++++ b/build/config/win/BUILD.gn
+@@ -315,6 +315,7 @@ config("sdk_link") {
+ config("common_linker_setup") {
+   ldflags = [
+     "/FIXED:NO",
++    "/ignore:4099",
+     "/ignore:4199",
+     "/ignore:4221",
+     "/NXCOMPAT",
+diff --git a/build/mac/find_sdk.py b/build/mac/find_sdk.py
+index 3dcc4d5d36..a030b9a45b 100755
+--- a/build/mac/find_sdk.py
++++ b/build/mac/find_sdk.py
+@@ -71,6 +71,8 @@ def main():
+   dev_dir = out.decode('UTF-8').rstrip()
+   sdk_dir = os.path.join(
+       dev_dir, 'Platforms/MacOSX.platform/Developer/SDKs')
++  if not os.path.isdir(sdk_dir):
++    sdk_dir = os.path.join(dev_dir, 'SDKs')
+ 
+   if not os.path.isdir(sdk_dir):
+     raise SdkError('Install Xcode, launch it, accept the license ' +
+@@ -90,18 +92,24 @@ def main():
+     print(sdk_path)
+ 
+   if options.print_bin_path:
+-    bin_path = 'Toolchains/XcodeDefault.xctoolchain/usr/bin/'
+-    print(os.path.join(dev_dir, bin_path))
++    bin_path = os.path.join(dev_dir, 'Toolchains/XcodeDefault.xctoolchain/usr/bin/')
++    if not os.path.isdir(bin_path):
++      bin_path = os.path.join(dev_dir, 'usr/bin/')
++    print(bin_path)
+ 
+   if options.print_sdk_build:
+     system_version_plist = os.path.join(sdk_path,
+       'System/Library/CoreServices/SystemVersion.plist')
+-    with open(system_version_plist, 'rb') as f:
+-      system_version_info = plistlib.load(f)
+-      if 'ProductBuildVersion' not in system_version_info:
+-        raise Exception('Failed to determine ProductBuildVersion' +
+-                        'for SDK at path %s' % system_version_plist)
+-      print(system_version_info['ProductBuildVersion'])
++    if os.path.exists(system_version_plist):
++      with open(system_version_plist, 'rb') as f:
++        system_version_info = plistlib.load(f)
++        if 'ProductBuildVersion' not in system_version_info:
++          raise Exception('Failed to determine ProductBuildVersion' +
++                          'for SDK at path %s' % system_version_plist)
++        print(system_version_info['ProductBuildVersion'])
++    else:
++      print(subprocess.check_output(
++          ['xcrun', '-sdk', 'macosx', '--show-sdk-build-version']).decode('UTF-8').strip())
+ 
+   print(best_sdk)
+ 
+diff --git a/build/vs_toolchain.py b/build/vs_toolchain.py
+index 61b3229502..0333546d3b 100755
+--- a/build/vs_toolchain.py
++++ b/build/vs_toolchain.py
+@@ -406,6 +406,11 @@ def CopyDlls(target_dir, configuration, target_cpu):
+   vs_runtime_dll_dirs = SetEnvironmentAndGetRuntimeDllDirs()
+   if not vs_runtime_dll_dirs:
+     return
++  # xwin cross-compile (static CRT /MT): skip copying VC Redist/Debuggers DLLs.
++  vc_redist = os.path.join(
++      NormalizePath(os.environ.get('GYP_MSVS_OVERRIDE_PATH', '')), 'VC', 'Redist')
++  if not os.path.isdir(vc_redist):
++    return
+ 
+   x64_runtime, x86_runtime, arm64_runtime = vs_runtime_dll_dirs
+   if target_cpu == 'x64':
+diff --git a/components/viz/service/display_embedder/software_output_device_win.cc b/components/viz/service/display_embedder/software_output_device_win.cc
+index f0aca972c4..e79c92ac35 100644
+--- a/components/viz/service/display_embedder/software_output_device_win.cc
++++ b/components/viz/service/display_embedder/software_output_device_win.cc
+@@ -182,25 +182,8 @@ std::unique_ptr<SoftwareOutputDevice> CreateSoftwareOutputDeviceWin(
+     mojom::DisplayClient* display_client,
+     HWND& child_hwnd) {
+   child_hwnd = NULL;
+-
+-  if (features::ShouldRemoveRedirectionBitmap()) {
+-    return std::make_unique<SoftwareOutputDeviceWinSwapChain>(hwnd, child_hwnd,
+-                                                              backing);
+-  }
+-
+-  if (NeedsToUseLayerWindow(hwnd)) {
+-    DCHECK(display_client);
+-
+-    // Setup mojom::LayeredWindowUpdater implementation in the browser process
+-    // to draw to the HWND.
+-    mojo::PendingRemote<mojom::LayeredWindowUpdater> layered_window_updater;
+-    display_client->CreateLayeredWindowUpdater(
+-        layered_window_updater.InitWithNewPipeAndPassReceiver());
+-
+-    return std::make_unique<SoftwareOutputDeviceWinProxy>(
+-        hwnd, std::move(layered_window_updater));
+-  }
+-
++  // NT 3.5 ARM64: Always use direct GDI CreateDIBSection + BitBlt presentation
++  // (no DXGI/DirectComposition swapchain or layered-window proxy).
+   return std::make_unique<SoftwareOutputDeviceWinDirect>(hwnd, backing);
+ }
+ 
+diff --git a/content/child/dwrite_font_proxy/dwrite_font_proxy_init_impl_win.cc b/content/child/dwrite_font_proxy/dwrite_font_proxy_init_impl_win.cc
+index 896d975020..23f2b66c4a 100644
+--- a/content/child/dwrite_font_proxy/dwrite_font_proxy_init_impl_win.cc
++++ b/content/child/dwrite_font_proxy/dwrite_font_proxy_init_impl_win.cc
+@@ -29,13 +29,18 @@ namespace content {
+ 
+ namespace {
+ 
++#if 0  // NT 3.5 ARM64: DirectWrite unused.
+ // Created on demand and then kept around until process exit.
+ DWriteFontCollectionProxy* g_font_collection = nullptr;
+ FontFallback* g_font_fallback = nullptr;
++#else
++DWriteFontCollectionProxy* g_font_collection = nullptr;
++#endif
+ 
+ base::RepeatingCallback<mojo::PendingRemote<blink::mojom::DWriteFontProxy>(
+     void)>* g_connection_callback_override = nullptr;
+ 
++#if 0  // NT 3.5 ARM64: DirectWrite unused.
+ // Windows-only DirectWrite support. These warm up the DirectWrite paths
+ // before sandbox lock down to allow Skia access to the Font Manager service.
+ void CreateDirectWriteFactory(IDWriteFactory** factory) {
+@@ -47,39 +52,16 @@ void CreateDirectWriteFactory(IDWriteFactory** factory) {
+                                       __uuidof(IDWriteFactory),
+                                       reinterpret_cast<IUnknown**>(factory))));
+ }
++#endif
+ 
+ }  // namespace
+ 
+ void InitializeDWriteFontProxy() {
+   TRACE_EVENT0("dwrite,fonts", "InitializeDWriteFontProxy");
+-  mswr::ComPtr<IDWriteFactory> factory;
+-
+-  CreateDirectWriteFactory(&factory);
+-
+-  if (!g_font_collection) {
+-    mojo::PendingRemote<blink::mojom::DWriteFontProxy> dwrite_font_proxy;
+-    if (g_connection_callback_override)
+-      dwrite_font_proxy = g_connection_callback_override->Run();
+-    DWriteFontCollectionProxy::Create(&g_font_collection, factory.Get(),
+-                                      std::move(dwrite_font_proxy));
+-  }
+-
+-  mswr::ComPtr<IDWriteFactory2> factory2;
+-
+-  if (SUCCEEDED(factory.As(&factory2)) && factory2.Get()) {
+-    if (g_font_fallback)
+-      g_font_fallback->Release();
+-    FontFallback::Create(&g_font_fallback, g_font_collection);
+-  }
+-
+-  sk_sp<SkFontMgr> skia_font_manager = SkFontMgr_New_DirectWrite(
+-      factory.Get(), g_font_collection, g_font_fallback);
++  // NT 3.5 ARM64: Use FreeType custom-directory SkFontMgr directly without
++  // DirectWrite COM or IAT patching.
++  sk_sp<SkFontMgr> skia_font_manager = skia::DefaultFontMgr();
+   blink::WebFontRendering::SetSkiaFontManager(skia_font_manager);
+-  blink::WebFontRendering::SetFontRenderingClient(g_font_collection);
+-
+-  skia::OverrideDefaultSkFontMgr(std::move(skia_font_manager));
+-
+-  DCHECK(g_font_fallback);
+ }
+ 
+ void UninitializeDWriteFontProxy() {
+diff --git a/content/child/font_warmup_win.cc b/content/child/font_warmup_win.cc
+index 02cf6bdc9f..3ac0f54334 100644
+--- a/content/child/font_warmup_win.cc
++++ b/content/child/font_warmup_win.cc
+@@ -28,6 +28,7 @@
+ #include "base/win/iat_patch_function.h"
+ #include "build/build_config.h"
+ #include "ppapi/buildflags/buildflags.h"
++#include "skia/ext/font_utils.h"
+ #include "third_party/skia/include/core/SkFontMgr.h"
+ #include "third_party/skia/include/core/SkRefCnt.h"
+ #include "third_party/skia/include/ports/SkTypeface_win.h"
+@@ -427,7 +428,7 @@ void PatchServiceManagerCalls() {
+ 
+ GdiFontPatchData* PatchGdiFontEnumeration(const base::FilePath& path) {
+   if (!g_warmup_fontmgr)
+-    g_warmup_fontmgr = SkFontMgr_New_DirectWrite().release();
++    g_warmup_fontmgr = skia::DefaultFontMgr().release();
+   DCHECK(g_warmup_fontmgr);
+   return new GdiFontPatchDataImpl(path);
+ }
+diff --git a/content/shell/app/shell_main_delegate.cc b/content/shell/app/shell_main_delegate.cc
+index 5d6872df6f..a48a3d6177 100644
+--- a/content/shell/app/shell_main_delegate.cc
++++ b/content/shell/app/shell_main_delegate.cc
+@@ -119,7 +119,7 @@ base::LazyInstance<content::ShellCrashReporterClient>::Leaky
+ //    @="Content Shell"
+ 
+ // {6A3E50A4-7E15-4099-8413-EC94D8C2A4B6}
+-const GUID kContentShellProviderName = {
++[[maybe_unused]] const GUID kContentShellProviderName = {
+     0x6a3e50a4, 0x7e15, 0x4099,
+         { 0x84, 0x13, 0xec, 0x94, 0xd8, 0xc2, 0xa4, 0xb6 } };
+ #endif
+@@ -218,10 +218,38 @@ std::optional<int> ShellMainDelegate::BasicStartupComplete() {
+ #endif
+ 
+ #if BUILDFLAG(IS_WIN)
+-  // Enable trace control and transport through event tracing for Windows.
+-  logging::LogEventProvider::Initialize(kContentShellProviderName);
+-
+-  v8_crashpad_support::SetUp();
++  // NT 3.5 ARM64: Skip ETW & Crashpad setup; default to single-process
++  // GDI software-composited mode when launched directly without flags.
++  if (!command_line.HasSwitch("multi-process")) {
++    if (!command_line.HasSwitch(switches::kSingleProcess))
++      command_line.AppendSwitch(switches::kSingleProcess);
++    if (!command_line.HasSwitch("no-sandbox"))
++      command_line.AppendSwitch("no-sandbox");
++    if (!command_line.HasSwitch("disable-gpu"))
++      command_line.AppendSwitch("disable-gpu");
++    if (!command_line.HasSwitch("disable-gpu-compositing"))
++      command_line.AppendSwitch("disable-gpu-compositing");
++    if (!command_line.HasSwitch("no-zygote"))
++      command_line.AppendSwitch("no-zygote");
++    if (!command_line.HasSwitch("use-gl"))
++      command_line.AppendSwitchASCII("use-gl", "disabled");
++    if (!command_line.HasSwitch("disable-software-rasterizer"))
++      command_line.AppendSwitch("disable-software-rasterizer");
++    if (!command_line.HasSwitch("disable-accelerated-2d-canvas"))
++      command_line.AppendSwitch("disable-accelerated-2d-canvas");
++    std::string disable_features =
++        command_line.GetSwitchValueASCII("disable-features");
++    for (const char* feat :
++         {"RemoveRedirectionBitmap", "CalculateNativeWinOcclusion"}) {
++      if (disable_features.find(feat) == std::string::npos) {
++        if (!disable_features.empty())
++          disable_features += ",";
++        disable_features += feat;
++      }
++    }
++    command_line.RemoveSwitch("disable-features");
++    command_line.AppendSwitchASCII("disable-features", disable_features);
++  }
+ #endif
+ 
+ #if BUILDFLAG(IS_MAC)
+diff --git a/gpu/command_buffer/service/BUILD.gn b/gpu/command_buffer/service/BUILD.gn
+index ef544da41f..9c7f398be8 100644
+--- a/gpu/command_buffer/service/BUILD.gn
++++ b/gpu/command_buffer/service/BUILD.gn
+@@ -541,6 +541,12 @@ target(link_target_type, "gles2_sources") {
+       ]
+       deps += [ "//ui/gfx/linux:drm" ]
+     }
++  } else if (is_win && use_dawn) {
++    sources += [
++      "shared_image/dawn_shared_texture_cache.cc",
++      "shared_image/dawn_shared_texture_cache.h",
++    ]
++    deps += [ "//third_party/dawn/src/dawn:cpp" ]
+   }
+ 
+   if (is_android) {
+diff --git a/gpu/command_buffer/service/shared_image/d3d_image_backing.cc b/gpu/command_buffer/service/shared_image/d3d_image_backing.cc
+index 842284d57c..0984bd2283 100644
+--- a/gpu/command_buffer/service/shared_image/d3d_image_backing.cc
++++ b/gpu/command_buffer/service/shared_image/d3d_image_backing.cc
+@@ -748,10 +748,14 @@ std::unique_ptr<DawnImageRepresentation> D3DImageBacking::ProduceDawn(
+ 
+   {
+     AutoLock auto_lock(this);
++#if BUILDFLAG(SKIA_USE_DAWN)
+     auto* dawn_context_provider = context_state->dawn_context_provider();
+     const bool is_graphite_device =
+         dawn_context_provider &&
+         dawn_context_provider->GetDevice().Get() == device.Get();
++#else
++    const bool is_graphite_device = false;
++#endif
+ 
+     // Persistently open the shared handle by caching it on this backing.
+     auto shared_texture_memory = GetSharedTextureMemory(device);
+diff --git a/gpu/command_buffer/service/shared_image/d3d_image_representation.cc b/gpu/command_buffer/service/shared_image/d3d_image_representation.cc
+index a2eb1ec818..0a7f711ac5 100644
+--- a/gpu/command_buffer/service/shared_image/d3d_image_representation.cc
++++ b/gpu/command_buffer/service/shared_image/d3d_image_representation.cc
+@@ -435,6 +435,7 @@ D3D11VideoImageCopyRepresentation::GetD3D11Texture() const {
+   return d3d11_texture_;
+ }
+ 
++#if BUILDFLAG(SKIA_USE_DAWN)
+ // D3DSkiaGraphiteDawnImageRepresentation
+ 
+ D3DSkiaGraphiteDawnImageRepresentation::
+@@ -479,5 +480,6 @@ D3DSkiaGraphiteDawnImageRepresentation::WrapBackendTextures(
+   return d3d_image_backing->CreateGraphiteTextureHolders(
+       GetDevice(), std::move(texture), std::move(backend_textures));
+ }
++#endif  // BUILDFLAG(SKIA_USE_DAWN)
+ 
+ }  // namespace gpu
+diff --git a/gpu/command_buffer/service/shared_image/d3d_image_representation.h b/gpu/command_buffer/service/shared_image/d3d_image_representation.h
+index 3aee61a93d..73e93430e9 100644
+--- a/gpu/command_buffer/service/shared_image/d3d_image_representation.h
++++ b/gpu/command_buffer/service/shared_image/d3d_image_representation.h
+@@ -165,6 +165,7 @@ class D3D11VideoImageCopyRepresentation : public VideoImageRepresentation {
+   Microsoft::WRL::ComPtr<ID3D11Texture2D> d3d11_texture_;
+ };
+ 
++#if BUILDFLAG(SKIA_USE_DAWN)
+ class D3DSkiaGraphiteDawnImageRepresentation
+     : public SkiaGraphiteDawnImageRepresentation {
+  public:
+@@ -180,6 +181,7 @@ class D3DSkiaGraphiteDawnImageRepresentation
+       wgpu::Texture texture,
+       std::vector<skgpu::graphite::BackendTexture> backend_textures) override;
+ };
++#endif  // BUILDFLAG(SKIA_USE_DAWN)
+ 
+ }  // namespace gpu
+ #endif  // GPU_COMMAND_BUFFER_SERVICE_SHARED_IMAGE_D3D_IMAGE_REPRESENTATION_H_
+diff --git a/gpu/ipc/service/gpu_init.cc b/gpu/ipc/service/gpu_init.cc
+index 05023d9ef4..33b99ced53 100644
+--- a/gpu/ipc/service/gpu_init.cc
++++ b/gpu/ipc/service/gpu_init.cc
+@@ -871,9 +871,12 @@ bool GpuInit::InitializeAndStartSandbox(base::CommandLine* command_line,
+ #if BUILDFLAG(IS_WIN)
+   {
+     Microsoft::WRL::ComPtr<ID3D11Device> d3d11_device;
++#if BUILDFLAG(SKIA_USE_DAWN)
+     if (dawn_context_provider_) {
+       d3d11_device = dawn_context_provider_->GetD3D11Device();
+-    } else {
++    } else
++#endif
++    {
+       d3d11_device = gl::QueryD3D11DeviceObjectFromANGLE();
+     }
+     gl::InitializeDirectComposition(std::move(d3d11_device));
+diff --git a/skia/BUILD.gn b/skia/BUILD.gn
+index 1ecbf6a85e..0487aa3ef5 100644
+--- a/skia/BUILD.gn
++++ b/skia/BUILD.gn
+@@ -410,6 +410,8 @@ component("skia") {
+       sources += skia_ports_fontmgr_custom_sources
+       sources += skia_ports_fontmgr_empty_sources
+       public += skia_ports_fontmgr_empty_public
++      sources += skia_ports_fontmgr_directory_sources
++      public += skia_ports_fontmgr_directory_public
+     }
+     sources += skia_ports_typeface_proxy_sources
+     sources += skia_ports_typeface_fontations_sources
+diff --git a/skia/ext/font_utils.cc b/skia/ext/font_utils.cc
+index 782adb3422..fa5417daef 100644
+--- a/skia/ext/font_utils.cc
++++ b/skia/ext/font_utils.cc
+@@ -35,6 +35,8 @@
+ #endif
+ 
+ #if BUILDFLAG(IS_WIN)
++#include "third_party/skia/include/core/SkString.h"
++#include "third_party/skia/include/ports/SkFontMgr_directory.h"
+ #include "third_party/skia/include/ports/SkTypeface_win.h"
+ #endif
+ 
+@@ -81,7 +83,31 @@ static sk_sp<SkFontMgr> fontmgr_factory() {
+   base::ComponentContextForProcess()->svc()->Connect(provider.NewRequest());
+   return SkFontMgr_New_Fuchsia(std::move(provider));
+ #elif BUILDFLAG(IS_WIN)
+-  return SkFontMgr_New_DirectWrite();
++  // NT 3.5 ARM64: Use FreeType custom directory SkFontMgr (no DirectWrite COM).
++  auto has_real_fonts = [](const sk_sp<SkFontMgr>& fm) -> bool {
++    if (!fm || fm->countFamilies() == 0) {
++      return false;
++    }
++    if (fm->countFamilies() > 1) {
++      return true;
++    }
++    SkString name;
++    fm->getFamilyName(0, &name);
++    return !name.isEmpty();
++  };
++  if (auto fm = SkFontMgr_New_Custom_Directory("C:\\Windows\\Fonts");
++      has_real_fonts(fm)) {
++    return fm;
++  }
++  if (auto fm = SkFontMgr_New_Custom_Directory("C:\\NT\\SYSTEM32");
++      has_real_fonts(fm)) {
++    return fm;
++  }
++#if defined(SK_FONTMGR_FREETYPE_EMPTY_AVAILABLE)
++  return SkFontMgr_New_Custom_Empty();
++#else
++  return SkFontMgr::RefEmpty();
++#endif
+ #elif defined(SK_FONTMGR_FREETYPE_EMPTY_AVAILABLE)
+   return SkFontMgr_New_Custom_Empty();
+ #else
+diff --git a/third_party/blink/renderer/platform/fonts/font_cache.cc b/third_party/blink/renderer/platform/fonts/font_cache.cc
+index 6cc6c46e8f..8889f368ec 100644
+--- a/third_party/blink/renderer/platform/fonts/font_cache.cc
++++ b/third_party/blink/renderer/platform/fonts/font_cache.cc
+@@ -99,20 +99,7 @@ FontCache& FontCache::Get() {
+ FontCache::FontCache() : font_manager_(sk_ref_sp(static_font_manager_)) {
+ #if BUILDFLAG(IS_WIN)
+   if (!font_manager_ || should_use_test_font_mgr) {
+-    // This code path is only for unit tests. This SkFontMgr does not work in
+-    // sandboxed environments, but injecting this initialization code to all
+-    // unit tests isn't easy.
+-    font_manager_ = SkFontMgr_New_DirectWrite();
+-    // Set |is_test_font_mgr_| to capture if this is not happening in the
+-    // production code. crbug.com/561873
+-    is_test_font_mgr_ = true;
+-
+-    // Tests[1][2] construct |FontCache| without |static_font_manager|, but
+-    // these tests install font manager with dwrite proxy even if they don't
+-    // have remote end in browser.
+-    // [1] HtmlBasedUsernameDetectorTest.UserGroupAttributes
+-    // [2] RenderViewImplTest.OnDeleteSurroundingTextInCodePoints
+-    should_use_test_font_mgr = true;
++    font_manager_ = skia::DefaultFontMgr();
+   }
+   DCHECK(font_manager_.get());
+ #endif
+diff --git a/ui/gfx/win/direct_write.cc b/ui/gfx/win/direct_write.cc
+index 22047f1cb6..1cd0ba8b83 100644
+--- a/ui/gfx/win/direct_write.cc
++++ b/ui/gfx/win/direct_write.cc
+@@ -34,6 +34,7 @@ IDWriteFactory* g_direct_write_factory = nullptr;
+ // font. Usually this is the Ahem.ttf font. Leaked at shutdown.
+ std::vector<base::FilePath>* g_sideloaded_fonts = nullptr;
+ 
++#if 0  // NT 3.5 ARM64: DirectWrite unused.
+ bool GetFontCollection(Microsoft::WRL::ComPtr<IDWriteFactory>& factory,
+                        IDWriteFontCollection** collection) {
+   if (!g_sideloaded_fonts) {
+@@ -114,6 +115,7 @@ void SetDirectWriteFactory(IDWriteFactory* factory) {
+   factory->AddRef();
+   g_direct_write_factory = factory;
+ }
++#endif  // NT 3.5 ARM64
+ 
+ }  // anonymous namespace
+ 
+@@ -126,56 +128,25 @@ void SideLoadFontForTesting(base::FilePath path) {
+ }
+ 
+ void CreateDWriteFactory(IDWriteFactory** factory) {
+-  Microsoft::WRL::ComPtr<IUnknown> factory_unknown;
+-  HRESULT hr =
+-      DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
+-                          &factory_unknown);
+-  if (FAILED(hr)) {
+-    base::debug::Alias(&hr);
+-    NOTREACHED();
++  // NT 3.5 ARM64: DirectWrite is not present; fonts use FreeType SkFontMgr.
++  if (factory) {
++    *factory = nullptr;
+   }
+-  factory_unknown.CopyTo(factory);
+ }
+ 
+ void InitializeDirectWrite() {
+   static bool tried_dwrite_initialize = false;
+-  DCHECK(!tried_dwrite_initialize);
++  if (tried_dwrite_initialize) {
++    return;
++  }
+   tried_dwrite_initialize = true;
+ 
+   TRACE_EVENT0("fonts", "gfx::InitializeDirectWrite");
+-
+-  Microsoft::WRL::ComPtr<IDWriteFactory> factory;
+-  CreateDWriteFactory(&factory);
+-  CHECK(!!factory);
+-  SetDirectWriteFactory(factory.Get());
+-
+-  // Get a font collection that contains sideloaded fonts for web tests, or
+-  // nullptr to tell the DirectWrite FontMgr to use the system font collection.
+-  // SkFontMgr_DirectWrite increments this object's ref count.
+-  Microsoft::WRL::ComPtr<IDWriteFontCollection> collection;
+-  bool should_use_collection = GetFontCollection(factory, &collection);
+-  if (g_sideloaded_fonts) {
+-    DCHECK(should_use_collection);
+-  } else {
+-    DCHECK(!should_use_collection);
+-  }
+-
+-  sk_sp<SkFontMgr> direct_write_font_mgr = SkFontMgr_New_DirectWrite(
+-      factory.Get(), should_use_collection ? collection.Get() : nullptr);
+-  CHECK(!!direct_write_font_mgr);
+-
+-  // Override the default skia font manager. This must be called before any
+-  // use of the skia font manager is done (e.g. before any call to
+-  // skia::DefaultFontMgr()).
+-  skia::OverrideDefaultSkFontMgr(std::move(direct_write_font_mgr));
++  // Warm up the NT 3.5 FreeType custom-directory SkFontMgr cleanly.
++  (void)skia::DefaultFontMgr();
+ }
+ 
+ IDWriteFactory* GetDirectWriteFactory() {
+-  // Some unittests may access this accessor without any previous call to
+-  // |InitializeDirectWrite|. A call to |InitializeDirectWrite| after this
+-  // function being called is still invalid.
+-  if (!g_direct_write_factory)
+-    InitializeDirectWrite();
+   return g_direct_write_factory;
+ }
+ 
+@@ -217,6 +188,9 @@ std::optional<std::string> RetrieveLocalizedFontName(
+     const std::string& locale) {
+   Microsoft::WRL::ComPtr<IDWriteFactory> factory;
+   CreateDWriteFactory(&factory);
++  if (!factory) {
++    return std::nullopt;
++  }
+ 
+   Microsoft::WRL::ComPtr<IDWriteFontCollection> font_collection;
+   if (FAILED(factory->GetSystemFontCollection(&font_collection))) {
+diff --git a/ui/gl/init/gl_factory_win.cc b/ui/gl/init/gl_factory_win.cc
+index 8e0cd3ab19..9f4deffbdf 100644
+--- a/ui/gl/init/gl_factory_win.cc
++++ b/ui/gl/init/gl_factory_win.cc
+@@ -58,6 +58,7 @@ scoped_refptr<GLContext> CreateGLContext(GLShareGroup* share_group,
+       return stub_context;
+     }
+     case kGLImplementationDisabled:
++    case kGLImplementationNone:
+       return nullptr;
+     default:
+       DUMP_WILL_BE_NOTREACHED();
+@@ -78,6 +79,9 @@ scoped_refptr<GLSurface> CreateViewGLSurface(GLDisplay* display,
+     case kGLImplementationMockGL:
+     case kGLImplementationStubGL:
+       return InitializeGLSurface(new GLSurfaceStub());
++    case kGLImplementationDisabled:
++    case kGLImplementationNone:
++      return nullptr;
+     default:
+       NOTREACHED();
+   }
+@@ -99,6 +103,9 @@ scoped_refptr<GLSurface> CreateOffscreenGLSurface(GLDisplay* display,
+     case kGLImplementationMockGL:
+     case kGLImplementationStubGL:
+       return InitializeGLSurface(new GLSurfaceStub());
++    case kGLImplementationDisabled:
++    case kGLImplementationNone:
++      return nullptr;
+     default:
+       NOTREACHED();
+   }
+@@ -106,13 +113,14 @@ scoped_refptr<GLSurface> CreateOffscreenGLSurface(GLDisplay* display,
+ 
+ void SetDisabledExtensionsPlatform(const std::string& disabled_extensions) {
+   GLImplementation implementation = GetGLImplementation();
+-  DCHECK_NE(kGLImplementationNone, implementation);
+   switch (implementation) {
+     case kGLImplementationEGLANGLE:
+       SetDisabledExtensionsEGL(disabled_extensions);
+       break;
+     case kGLImplementationMockGL:
+     case kGLImplementationStubGL:
++    case kGLImplementationDisabled:
++    case kGLImplementationNone:
+       break;
+     default:
+       NOTREACHED();
+@@ -121,13 +129,14 @@ void SetDisabledExtensionsPlatform(const std::string& disabled_extensions) {
+ 
+ bool InitializeExtensionSettingsOneOffPlatform(GLDisplay* display) {
+   GLImplementation implementation = GetGLImplementation();
+-  DCHECK_NE(kGLImplementationNone, implementation);
+   switch (implementation) {
+     case kGLImplementationEGLANGLE:
+       return InitializeExtensionSettingsOneOffEGL(
+           display->GetAs<GLDisplayEGL>());
+     case kGLImplementationMockGL:
+     case kGLImplementationStubGL:
++    case kGLImplementationDisabled:
++    case kGLImplementationNone:
+       return true;
+     default:
+       NOTREACHED();
+diff --git a/ui/gl/init/gl_initializer_win.cc b/ui/gl/init/gl_initializer_win.cc
+index 053f113eda..2cb18467bd 100644
+--- a/ui/gl/init/gl_initializer_win.cc
++++ b/ui/gl/init/gl_initializer_win.cc
+@@ -149,6 +149,8 @@ GLDisplay* InitializeGLOneOffPlatform(gl::GpuPreference gpu_preference) {
+     }
+     case kGLImplementationMockGL:
+     case kGLImplementationStubGL:
++    case kGLImplementationDisabled:
++    case kGLImplementationNone:
+       break;
+     default:
+       NOTREACHED();
+@@ -157,6 +159,11 @@ GLDisplay* InitializeGLOneOffPlatform(gl::GpuPreference gpu_preference) {
+ }
+ 
+ bool InitializeStaticGLBindings(GLImplementationParts implementation) {
++  if (implementation.gl == kGLImplementationDisabled) {
++    SetGLImplementationParts(implementation);
++    return true;
++  }
++
+   // Prevent reinitialization with a different implementation. Once the gpu
+   // unit tests have initialized with kGLImplementationMock, we don't want to
+   // later switch to another GL implementation.

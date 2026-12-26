@@ -309,7 +309,34 @@ def build_user():
     ], "link SMSS.EXE")
     print(f"Built SMSS.EXE ({os.path.getsize(BUILD + '/SMSS.EXE')} bytes)")
 
-def build_disk(legacy=False):
+DEFAULT_CHROMIUM_DIR = "/Volumes/ZHITAI/Project/chromium_nt35/dist"
+
+def collect_chromium_entries(chromium_dir):
+    exe_path = os.path.join(chromium_dir, "content_shell.exe")
+    if not os.path.isfile(exe_path):
+        return []
+    allow_ext = (".exe", ".dll", ".dat", ".pak", ".bin", ".json", ".crt", ".pem")
+    staged = []
+    for root, dirs, files in os.walk(chromium_dir):
+        rel_root = os.path.relpath(root, chromium_dir)
+        in_asset_subdir = False
+        if rel_root != ".":
+            top = rel_root.split(os.sep)[0].lower()
+            if top not in ("locales", "resources"):
+                dirs[:] = []
+                continue
+            in_asset_subdir = True
+        for fn in sorted(files):
+            low = fn.lower()
+            if low.endswith(".pdb") or low == ".ds_store":
+                continue
+            if in_asset_subdir or low.endswith(allow_ext):
+                full = os.path.join(root, fn)
+                rel = fn if rel_root == "." else os.path.join(rel_root, fn).replace("\\", "/")
+                staged.append(f"CHROMIUM/{rel}={full}")
+    return staged
+
+def build_disk(legacy=False, chromium_dir=None):
     assert run(["python3", f"{PORT}/tools/gen_hive.py", f"{BUILD}/SYSTEM"], "gen SYSTEM hive")
     nls_dir = os.path.join(ROOT, "PRIVATE/WINDOWS/WINNLS/DATA")
     rt_dir  = os.path.join(BUILD, "win32_runtime")
@@ -402,23 +429,52 @@ def build_disk(legacy=False):
                         if os.path.isfile(p):
                             entries.append(f"NT/{fn}={p}")
 
+    chromium_entries = []
+    if not legacy and chromium_dir and os.path.isdir(chromium_dir):
+        chromium_entries = collect_chromium_entries(chromium_dir)
+        if chromium_entries:
+            cmd_path = os.path.join(BUILD, "CHROMIUM.CMD")
+            with open(cmd_path, "wb") as f:
+                f.write(b"@start C:\\CHROMIUM\\content_shell.exe %*\r\n")
+            entries.append(f"NT/SYSTEM32/CHROMIUM.CMD={cmd_path}")
+            entries.extend(chromium_entries)
+
+    disk_mb = 1024 if chromium_entries else 128
     assert run(
-        ["python3", f"{PORT}/tools/mkdisk.py", f"{BUILD}/nt35-arm64.img", "128"] + entries,
+        ["python3", f"{PORT}/tools/mkdisk.py", f"{BUILD}/nt35-arm64.img", str(disk_mb)] + entries,
         "mkdisk nt35-arm64.img"
     )
     nt_count = sum(1 for e in entries if e.startswith("NT/"))
-    print(f"Staged {nt_count} boot-volume files (+ BOOTAA64.EFI) into {BUILD}/nt35-arm64.img")
+    if chromium_entries:
+        print(f"Staged {nt_count} boot-volume files + {len(chromium_entries)} Chromium files (+ BOOTAA64.EFI) into {BUILD}/nt35-arm64.img ({disk_mb} MB)")
+    else:
+        print(f"Staged {nt_count} boot-volume files (+ BOOTAA64.EFI) into {BUILD}/nt35-arm64.img ({disk_mb} MB)")
+    return bool(chromium_entries)
 
 if __name__ == "__main__":
     disk_only = ("--disk-only" in sys.argv)
     legacy = ("--legacy" in sys.argv)
     no_utm = ("--no-utm" in sys.argv)
+    no_chromium = ("--no-chromium" in sys.argv)
+    chromium_dir = None
+    for i, arg in enumerate(sys.argv[1:], 1):
+        if arg == "--chromium-dir" and i + 1 < len(sys.argv):
+            chromium_dir = sys.argv[i + 1]
+        elif arg.startswith("--chromium-dir="):
+            chromium_dir = arg.split("=", 1)[1]
+    if not no_chromium and chromium_dir is None:
+        if os.path.isfile(os.path.join(DEFAULT_CHROMIUM_DIR, "content_shell.exe")):
+            chromium_dir = DEFAULT_CHROMIUM_DIR
+
     if not disk_only:
         build_boot()
         build_kernel_and_hal()
         if legacy or not os.path.exists(os.path.join(BUILD, "win32_runtime/NTDLL.DLL")):
             build_user()
-    build_disk(legacy=legacy)
+    has_chromium = build_disk(legacy=legacy, chromium_dir=chromium_dir)
     if not no_utm:
-        assert run(["python3", f"{PORT}/tools/mkutm.py"], "package UTM bundle on external drive")
+        utm_cmd = ["python3", f"{PORT}/tools/mkutm.py"]
+        if has_chromium:
+            utm_cmd += ["--mem", "2048"]
+        assert run(utm_cmd, "package UTM bundle on external drive")
     print("=== ALL WINDOWS NT 3.5 ARM64 ARTIFACTS BUILT SUCCESSFULLY! ===")

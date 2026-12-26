@@ -319,6 +319,117 @@ BOOL WINAPI EnumDisplaySettingsExA(LPCSTR lpszDeviceName, DWORD iModeNum, DEVMOD
     return EnumDisplaySettingsA(lpszDeviceName, iModeNum, lpDevMode);
 }
 
+typedef struct _U32_DISPLAY_DEVICEW {
+    DWORD cb;
+    WCHAR DeviceName[32];
+    WCHAR DeviceString[128];
+    DWORD StateFlags;
+    WCHAR DeviceID[128];
+    WCHAR DeviceKey[128];
+} U32_DISPLAY_DEVICEW;
+
+typedef struct _U32_DISPLAY_DEVICEA {
+    DWORD cb;
+    CHAR  DeviceName[32];
+    CHAR  DeviceString[128];
+    DWORD StateFlags;
+    CHAR  DeviceID[128];
+    CHAR  DeviceKey[128];
+} U32_DISPLAY_DEVICEA;
+
+static void u32_copy_wstr(WCHAR *dst, int cap, const WCHAR *src) {
+    int i = 0;
+    while (src[i] && i < cap - 1) { dst[i] = src[i]; i++; }
+    dst[i] = 0;
+}
+
+static void u32_copy_astr(CHAR *dst, int cap, const CHAR *src) {
+    int i = 0;
+    while (src[i] && i < cap - 1) { dst[i] = src[i]; i++; }
+    dst[i] = '\0';
+}
+
+/* Modern Win98+/Win10 EnumDisplayDevicesW/A (overrides NT 3.5's 1992 private callback signature) */
+BOOL WINAPI U32CompatEnumDisplayDevicesW(
+    LPCWSTR lpDevice, DWORD iDevNum, U32_DISPLAY_DEVICEW *lpDisplayDevice, DWORD dwFlags)
+{
+    (void)dwFlags;
+    if (iDevNum > 0 || !lpDisplayDevice || lpDisplayDevice->cb < sizeof(DWORD)) {
+        return FALSE;
+    }
+    DWORD savedCb = lpDisplayDevice->cb;
+    U32_DISPLAY_DEVICEW tmp;
+    RtlZeroMemory(&tmp, sizeof(tmp));
+    tmp.cb = savedCb;
+    if (!lpDevice) {
+        u32_copy_wstr(tmp.DeviceName,   32,  L"\\\\.\\DISPLAY1");
+        u32_copy_wstr(tmp.DeviceString, 128, L"NT 3.5 ARM64 VirtIO Framebuffer");
+        tmp.StateFlags = 0x00000005UL; /* DISPLAY_DEVICE_ATTACHED_TO_DESKTOP | DISPLAY_DEVICE_PRIMARY_DEVICE */
+        u32_copy_wstr(tmp.DeviceID,     128, L"PCI\\VEN_1AF4&DEV_1050");
+        u32_copy_wstr(tmp.DeviceKey,    128, L"\\Registry\\Machine\\System\\CurrentControlSet\\Services\\Framebuf\\Device0");
+    } else {
+        u32_copy_wstr(tmp.DeviceName,   32,  L"\\\\.\\DISPLAY1\\Monitor0");
+        u32_copy_wstr(tmp.DeviceString, 128, L"Generic Non-PnP Monitor");
+        tmp.StateFlags = 0x00000003UL; /* DISPLAY_DEVICE_ACTIVE | DISPLAY_DEVICE_ATTACHED */
+        u32_copy_wstr(tmp.DeviceID,     128, L"MONITOR\\DEFAULT\\0");
+        u32_copy_wstr(tmp.DeviceKey,    128, L"\\Registry\\Machine\\System\\CurrentControlSet\\Control\\Class\\{4d36e96e-e325-11ce-bfc1-08002be10318}\\0000");
+    }
+    DWORD copyLen = (savedCb < sizeof(tmp)) ? savedCb : (DWORD)sizeof(tmp);
+    RtlCopyMemory(lpDisplayDevice, &tmp, copyLen);
+    return TRUE;
+}
+
+BOOL WINAPI U32CompatEnumDisplayDevicesA(
+    LPCSTR lpDevice, DWORD iDevNum, U32_DISPLAY_DEVICEA *lpDisplayDevice, DWORD dwFlags)
+{
+    (void)dwFlags;
+    if (iDevNum > 0 || !lpDisplayDevice || lpDisplayDevice->cb < sizeof(DWORD)) {
+        return FALSE;
+    }
+    DWORD savedCb = lpDisplayDevice->cb;
+    U32_DISPLAY_DEVICEA tmp;
+    RtlZeroMemory(&tmp, sizeof(tmp));
+    tmp.cb = savedCb;
+    if (!lpDevice) {
+        u32_copy_astr(tmp.DeviceName,   32,  "\\\\.\\DISPLAY1");
+        u32_copy_astr(tmp.DeviceString, 128, "NT 3.5 ARM64 VirtIO Framebuffer");
+        tmp.StateFlags = 0x00000005UL;
+        u32_copy_astr(tmp.DeviceID,     128, "PCI\\VEN_1AF4&DEV_1050");
+        u32_copy_astr(tmp.DeviceKey,    128, "\\Registry\\Machine\\System\\CurrentControlSet\\Services\\Framebuf\\Device0");
+    } else {
+        u32_copy_astr(tmp.DeviceName,   32,  "\\\\.\\DISPLAY1\\Monitor0");
+        u32_copy_astr(tmp.DeviceString, 128, "Generic Non-PnP Monitor");
+        tmp.StateFlags = 0x00000003UL;
+        u32_copy_astr(tmp.DeviceID,     128, "MONITOR\\DEFAULT\\0");
+        u32_copy_astr(tmp.DeviceKey,    128, "\\Registry\\Machine\\System\\CurrentControlSet\\Control\\Class\\{4d36e96e-e325-11ce-bfc1-08002be10318}\\0000");
+    }
+    DWORD copyLen = (savedCb < sizeof(tmp)) ? savedCb : (DWORD)sizeof(tmp);
+    RtlCopyMemory(lpDisplayDevice, &tmp, copyLen);
+    return TRUE;
+}
+
+typedef struct _U32_CURSORINFO {
+    DWORD   cbSize;
+    DWORD   flags;
+    HCURSOR hCursor;
+    POINT   ptScreenPos;
+} U32_CURSORINFO;
+
+/* Modern Win98+/Win10 GetCursorInfo (overrides NT 3.5's 1992 5-arg animated cursor frame query) */
+BOOL WINAPI U32CompatGetCursorInfo(U32_CURSORINFO *pci) {
+    if (!pci || pci->cbSize < sizeof(U32_CURSORINFO)) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    pci->flags = 0x00000001UL; /* CURSOR_SHOWING */
+    pci->hCursor = GetCursor();
+    if (!GetCursorPos(&pci->ptScreenPos)) {
+        pci->ptScreenPos.x = 0;
+        pci->ptScreenPos.y = 0;
+    }
+    return TRUE;
+}
+
 LONG WINAPI GetDisplayConfigBufferSizes(UINT flags, UINT *numPathArrayElements, UINT *numModeInfoArrayElements) {
     (void)flags;
     if (numPathArrayElements) *numPathArrayElements = 0;

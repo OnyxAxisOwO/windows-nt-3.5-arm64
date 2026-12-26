@@ -266,7 +266,12 @@ def clean_def(src_path, dst_path, dll_name, keep_private=False, extra_exports=No
 def build_import_libs():
     os.makedirs(DEFS, exist_ok=True)
     os.makedirs(OUT, exist_ok=True)
-    u32_overrides = {"MapVirtualKeyExA": "U32CompatMapVirtualKeyExA"}
+    u32_overrides = {
+        "MapVirtualKeyExA": "U32CompatMapVirtualKeyExA",
+        "EnumDisplayDevicesA": "U32CompatEnumDisplayDevicesA",
+        "EnumDisplayDevicesW": "U32CompatEnumDisplayDevicesW",
+        "GetCursorInfo": "U32CompatGetCursorInfo",
+    }
     specs = [
         ("winsrv",  f"{NT_ROOT}/PRIVATE/WINDOWS/WINSRV/DAYTONA/WINSRV.DEF",  "WINSRV.DLL",  True,  None, None),
         ("user32",  f"{NT_ROOT}/PRIVATE/WINDOWS/USER/CLIENT/USER32.DEF",     "USER32.DLL",  False, USER32_COMPAT_EXPORTS, u32_overrides),

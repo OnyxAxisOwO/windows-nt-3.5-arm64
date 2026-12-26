@@ -19,6 +19,7 @@ Capabilities:
 
 import argparse
 import glob
+import http.server
 import json
 import os
 import plistlib
@@ -26,15 +27,28 @@ import re
 import select
 import shutil
 import socket
+import ssl
 import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+import urllib.parse
 import zlib
 
-WORKSPACE = "/Volumes/ZHITAI/Project/windows_nt_3_5_source_code"
-QRUN = os.path.join(WORKSPACE, "arm64_port/tools/qrun")
+SCRIPT_WORKSPACE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+MAIN_WORKSPACE = "/Volumes/ZHITAI/Project/windows_nt_3_5_source_code"
+if os.environ.get("NT35_WORKSPACE"):
+    WORKSPACE = os.environ["NT35_WORKSPACE"]
+elif os.path.isdir(os.path.join(SCRIPT_WORKSPACE, "arm64_port/build")):
+    WORKSPACE = SCRIPT_WORKSPACE
+else:
+    WORKSPACE = MAIN_WORKSPACE
+
+_QRUN_LOCAL = os.path.join(SCRIPT_WORKSPACE, "arm64_port/tools/qrun")
+_QRUN_MAIN = os.path.join(MAIN_WORKSPACE, "arm64_port/tools/qrun")
+QRUN = _QRUN_LOCAL if os.path.exists(_QRUN_LOCAL) else _QRUN_MAIN
 DEFAULT_IMG = os.path.join(WORKSPACE, "arm64_port/build/nt35-arm64.img")
 UTM_BUNDLE = "/Volumes/ZHITAI/Data/UTM/Windows NT 3.5 ARM64.utm"
 UTM_IMG = os.path.join(UTM_BUNDLE, "Data/nt35-arm64.img")
@@ -181,6 +195,25 @@ class QmpClient:
             ]
         })
 
+    def send_wheel(self, clicks: int, axis: str = "vertical"):
+        """Send mouse wheel scroll clicks via QMP input-send-event (virtio-tablet/mouse REL_WHEEL)."""
+        if clicks == 0:
+            return {}
+        if axis == "horizontal":
+            btn = "wheel-right" if clicks > 0 else "wheel-left"
+        else:
+            btn = "wheel-up" if clicks > 0 else "wheel-down"
+        last = {}
+        for _ in range(abs(int(clicks))):
+            last = self.execute("input-send-event", {
+                "events": [
+                    {"type": "btn", "data": {"button": btn, "down": True}},
+                    {"type": "btn", "data": {"button": btn, "down": False}},
+                ]
+            })
+            time.sleep(0.03)
+        return last
+
     def close(self):
         try:
             self.rfile.close()
@@ -286,6 +319,329 @@ def diff_ppms(ppm_a: str, ppm_b: str) -> dict:
         "changed_pct": round(100.0 * changed / max(1, total), 4),
         "bbox": [min_x, min_y, max_x, max_y] if changed > 0 else None,
     }
+
+
+def assert_viewport_ppm(
+    ppm_path: str,
+    rect=None,
+    min_colors: int = 2,
+    not_all_black: bool = True,
+    not_uniform: bool = True,
+    probes=None,
+) -> tuple:
+    """
+    Verify framebuffer region quality (non-blank, color richness, and RGB pixel probes).
+    rect: optional [x1, y1, x2, y2] (clamped to image bounds).
+    probes: optional list of {"x", "y", "r": [lo, hi], "g": [lo, hi], "b": [lo, hi],
+                              "radius": 0, "label": "..."}.
+    Returns (ok: bool, report: dict).
+    """
+    w, h, rgb = read_ppm_rgb(ppm_path)
+    if rect is None:
+        x1, y1, x2, y2 = 0, 0, w, h
+    else:
+        x1 = max(0, min(w - 1, int(rect[0])))
+        y1 = max(0, min(h - 1, int(rect[1])))
+        x2 = max(x1 + 1, min(w, int(rect[2])))
+        y2 = max(y1 + 1, min(h, int(rect[3])))
+
+    colors = {}
+    row_bytes = w * 3
+    step = 2 if (x2 - x1) * (y2 - y1) > 100000 else 1
+    for y in range(y1, y2, step):
+        rbase = y * row_bytes
+        for x in range(x1, x2, step):
+            o = rbase + x * 3
+            c = (rgb[o], rgb[o + 1], rgb[o + 2])
+            colors[c] = colors.get(c, 0) + 1
+
+    unique = len(colors)
+    is_all_black = (unique == 1 and (0, 0, 0) in colors)
+    failures = []
+    if not_all_black and is_all_black:
+        failures.append("viewport is completely black")
+    if not_uniform and unique <= 1:
+        failures.append(f"viewport is uniform single color ({list(colors.keys())})")
+    if min_colors is not None and unique < int(min_colors):
+        failures.append(f"unique colors {unique} < min_colors {min_colors}")
+
+    probe_results = []
+    for pr in (probes or []):
+        px = max(0, min(w - 1, int(pr["x"])))
+        py = max(0, min(h - 1, int(pr["y"])))
+        rad = max(0, int(pr.get("radius", 0)))
+        sr = sg = sb = cnt = 0
+        for yy in range(max(0, py - rad), min(h, py + rad + 1)):
+            rb = yy * row_bytes
+            for xx in range(max(0, px - rad), min(w, px + rad + 1)):
+                o = rb + xx * 3
+                sr += rgb[o]
+                sg += rgb[o + 1]
+                sb += rgb[o + 2]
+                cnt += 1
+        ar, ag, ab = sr // max(1, cnt), sg // max(1, cnt), sb // max(1, cnt)
+        lbl = pr.get("label", f"({px},{py})")
+        pr_ok = True
+        for ch_name, val, bounds in (("r", ar, pr.get("r")), ("g", ag, pr.get("g")), ("b", ab, pr.get("b"))):
+            if bounds is not None and not (int(bounds[0]) <= val <= int(bounds[1])):
+                pr_ok = False
+                failures.append(f"probe {lbl} {ch_name}={val} not in [{bounds[0]},{bounds[1]}]")
+        probe_results.append({"label": lbl, "x": px, "y": py, "rgb": [ar, ag, ab], "ok": pr_ok})
+
+    top_colors = sorted(colors.items(), key=lambda kv: kv[1], reverse=True)[:5]
+    report = {
+        "width": w,
+        "height": h,
+        "rect": [x1, y1, x2, y2],
+        "unique_colors": unique,
+        "is_all_black": is_all_black,
+        "top_colors": [f"#{r:02x}{g:02x}{b:02x}({cnt})" for (r, g, b), cnt in top_colors],
+        "probes": probe_results,
+        "failures": failures,
+    }
+    return len(failures) == 0, report
+
+
+class HostTestServer:
+    """
+    Embeddable threaded HTTP/HTTPS test server reachable from QEMU SLIRP guests
+    via 10.0.2.2:<port>. Provides:
+      - GET /ping -> 200 OK "PONG\\n"
+      - GET /bulk?size=N -> deterministic N-byte payload + X-CRC32 header
+      - GET/POST /beacon -> records query/JSON beacons + wakes wait_for_beacon()
+      - Custom routes via set_route() and optional static directory serving
+    """
+
+    def __init__(self, host: str = "127.0.0.1", port: int = 0, static_dir: str = None, use_tls: bool = False):
+        self.host = host
+        self.requested_port = port
+        self.static_dir = static_dir
+        self.use_tls = use_tls
+        self.routes = {}
+        self.beacons = []
+        self.requests = []
+        self._lock = threading.Lock()
+        self._cond = threading.Condition(self._lock)
+        self._httpd = None
+        self._thread = None
+        self._tmpdir = None
+        self.cert_path = None
+        self.port = None
+
+    def set_route(self, path: str, body, content_type: str = "text/html; charset=utf-8", status: int = 200, headers: dict = None):
+        data = body.encode("utf-8") if isinstance(body, str) else bytes(body)
+        with self._lock:
+            self.routes[path] = (int(status), content_type, data, dict(headers or {}))
+
+    def _make_self_signed_cert(self):
+        self._tmpdir = tempfile.mkdtemp(prefix="nt35_tls_srv_")
+        key_p = os.path.join(self._tmpdir, "key.pem")
+        cert_p = os.path.join(self._tmpdir, "cert.pem")
+        openssl_bin = "/opt/homebrew/bin/openssl" if os.path.exists("/opt/homebrew/bin/openssl") else "openssl"
+        subprocess.run(
+            [
+                openssl_bin, "req", "-x509", "-newkey", "rsa:2048",
+                "-keyout", key_p, "-out", cert_p,
+                "-days", "7", "-nodes",
+                "-subj", "/CN=10.0.2.2",
+            ],
+            check=True, capture_output=True, text=True,
+        )
+        self.cert_path = cert_p
+        return cert_p, key_p
+
+    def start(self):
+        parent = self
+
+        class _Handler(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, fmt, *args):
+                pass
+
+            def _send_bytes(self, status: int, content_type: str, data: bytes, extra_headers: dict = None):
+                self.send_response(status)
+                self.send_header("Content-Type", content_type)
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Connection", "close")
+                for k, v in (extra_headers or {}).items():
+                    self.send_header(k, str(v))
+                self.end_headers()
+                if data:
+                    self.wfile.write(data)
+
+            def _handle_req(self, method: str):
+                parsed = urllib.parse.urlsplit(self.path)
+                path = parsed.path
+                q_raw = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
+                query = {k: (v[0] if len(v) == 1 else v) for k, v in q_raw.items()}
+                body_bytes = b""
+                cl = self.headers.get("Content-Length")
+                if cl:
+                    try:
+                        body_bytes = self.rfile.read(min(int(cl), 4 * 1024 * 1024))
+                    except Exception:
+                        body_bytes = b""
+
+                rec = {
+                    "ts": time.time(),
+                    "method": method,
+                    "path": path,
+                    "raw_path": self.path,
+                    "query": query,
+                    "body": body_bytes.decode("utf-8", errors="replace"),
+                    "remote": self.client_address[0] if self.client_address else "",
+                }
+                with parent._lock:
+                    parent.requests.append(rec)
+                    parent._cond.notify_all()
+
+                if path == "/ping":
+                    self._send_bytes(200, "text/plain; charset=utf-8", b"PONG\n")
+                    return
+
+                if path == "/bulk":
+                    try:
+                        sz = max(1, min(16 * 1024 * 1024, int(query.get("size", "65536"))))
+                    except ValueError:
+                        sz = 65536
+                    block = bytes(((i * 31 + 17) & 0xFF) for i in range(256))
+                    payload = (block * ((sz + 255) // 256))[:sz]
+                    crc = zlib.crc32(payload) & 0xFFFFFFFF
+                    self._send_bytes(
+                        200, "application/octet-stream", payload,
+                        {"X-CRC32": f"{crc:08X}", "X-Length": str(sz)},
+                    )
+                    return
+
+                if path == "/beacon":
+                    parsed_json = None
+                    if body_bytes:
+                        try:
+                            parsed_json = json.loads(body_bytes.decode("utf-8"))
+                        except Exception:
+                            parsed_json = None
+                    beacon = dict(rec)
+                    beacon["json"] = parsed_json
+                    with parent._lock:
+                        parent.beacons.append(beacon)
+                        cnt = len(parent.beacons)
+                        parent._cond.notify_all()
+                    resp = json.dumps({"ok": True, "count": cnt}).encode("utf-8")
+                    self._send_bytes(200, "application/json", resp)
+                    return
+
+                with parent._lock:
+                    custom = parent.routes.get(path)
+                if custom is not None:
+                    st, ctype, data, hdrs = custom
+                    self._send_bytes(st, ctype, data, hdrs)
+                    return
+
+                if parent.static_dir:
+                    rel = path.lstrip("/") or "index.html"
+                    cand = os.path.realpath(os.path.join(parent.static_dir, rel))
+                    root_real = os.path.realpath(parent.static_dir)
+                    if cand.startswith(root_real + os.sep) and os.path.isfile(cand):
+                        ext = os.path.splitext(cand)[1].lower()
+                        ctype = {
+                            ".html": "text/html; charset=utf-8",
+                            ".htm": "text/html; charset=utf-8",
+                            ".js": "application/javascript; charset=utf-8",
+                            ".css": "text/css; charset=utf-8",
+                            ".json": "application/json",
+                            ".svg": "image/svg+xml",
+                            ".png": "image/png",
+                            ".txt": "text/plain; charset=utf-8",
+                        }.get(ext, "application/octet-stream")
+                        with open(cand, "rb") as f:
+                            self._send_bytes(200, ctype, f.read())
+                        return
+
+                self._send_bytes(404, "text/plain", b"Not Found\n")
+
+            def do_GET(self):
+                self._handle_req("GET")
+
+            def do_POST(self):
+                self._handle_req("POST")
+
+            def do_OPTIONS(self):
+                self.send_response(204)
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+                self.send_header("Access-Control-Allow-Headers", "Content-Type")
+                self.send_header("Content-Length", "0")
+                self.send_header("Connection", "close")
+                self.end_headers()
+
+        class _ReusableThreadingHTTPServer(http.server.ThreadingHTTPServer):
+            allow_reuse_address = True
+            daemon_threads = True
+
+        self._httpd = _ReusableThreadingHTTPServer((self.host, self.requested_port), _Handler)
+        if self.use_tls:
+            cert_p, key_p = self._make_self_signed_cert()
+            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            ctx.load_cert_chain(certfile=cert_p, keyfile=key_p)
+            self._httpd.socket = ctx.wrap_socket(self._httpd.socket, server_side=True)
+        self.port = self._httpd.server_address[1]
+        self._thread = threading.Thread(target=self._httpd.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True)
+        self._thread.start()
+        return self
+
+    def guest_url(self, path: str = "/") -> str:
+        scheme = "https" if self.use_tls else "http"
+        if not path.startswith("/"):
+            path = "/" + path
+        return f"{scheme}://10.0.2.2:{self.port}{path}"
+
+    def wait_for_beacon(self, predicate=None, timeout: float = 30.0):
+        deadline = time.time() + timeout
+        with self._lock:
+            while True:
+                for b in self.beacons:
+                    if predicate is None or predicate(b):
+                        return b
+                rem = deadline - time.time()
+                if rem <= 0:
+                    return None
+                self._cond.wait(timeout=min(0.25, rem))
+
+    def wait_for_request(self, path_prefix: str, timeout: float = 30.0):
+        deadline = time.time() + timeout
+        with self._lock:
+            while True:
+                for r in self.requests:
+                    if r["path"].startswith(path_prefix):
+                        return r
+                rem = deadline - time.time()
+                if rem <= 0:
+                    return None
+                self._cond.wait(timeout=min(0.25, rem))
+
+    def stop(self):
+        if self._httpd is not None:
+            try:
+                self._httpd.shutdown()
+                self._httpd.server_close()
+            except Exception:
+                pass
+            self._httpd = None
+        if self._thread is not None:
+            self._thread.join(timeout=2.0)
+            self._thread = None
+        if self._tmpdir:
+            shutil.rmtree(self._tmpdir, ignore_errors=True)
+            self._tmpdir = None
+
+    def __enter__(self):
+        return self.start()
+
+    def __exit__(self, exc_type, exc, tb):
+        self.stop()
 
 
 def capture_screenshot(hmp: HmpClient, png_path: str, tmpdir: str, tag: str = "frame") -> tuple:
@@ -555,6 +911,39 @@ def _parse_pe32plus(path: str) -> dict:
                 toff += 8
             ioff += 20
 
+    delay_imports = {}
+    if len(dirs) > 13 and dirs[13][0]:
+        doff = rva_to_off(dirs[13][0])
+        while doff is not None and doff + 32 <= len(data):
+            attrs, name_rva, hmod_rva, iat_rva, int_rva, biat, uiat, ts = struct.unpack_from("<IIIIIIII", data, doff)
+            if name_rva == 0 and int_rva == 0 and iat_rva == 0:
+                break
+            if (attrs & 1) == 0:
+                if name_rva >= image_base:
+                    name_rva = int(name_rva - image_base)
+                if int_rva >= image_base:
+                    int_rva = int(int_rva - image_base)
+            dll_name = read_cstr(name_rva).upper()
+            if not dll_name:
+                break
+            toff = rva_to_off(int_rva)
+            syms = delay_imports.setdefault(dll_name, [])
+            while toff is not None and toff + 8 <= len(data):
+                val = struct.unpack_from("<Q", data, toff)[0]
+                if val == 0:
+                    break
+                if val & (1 << 63):
+                    syms.append(("ord", int(val & 0xFFFF)))
+                else:
+                    h_rva = int(val & 0xFFFFFFFF) if (attrs & 1) else int(val - image_base)
+                    hoff = rva_to_off(h_rva)
+                    if hoff is not None:
+                        end = data.find(b"\x00", hoff + 2)
+                        sname = data[hoff + 2:end].decode("ascii", errors="replace") if end >= 0 else ""
+                        syms.append(("name", sname))
+                toff += 8
+            doff += 32
+
     return {
         "path": path,
         "name": os.path.basename(path).upper(),
@@ -565,21 +954,64 @@ def _parse_pe32plus(path: str) -> dict:
         "exports_by_ord": exports_by_ord,
         "forwarders": forwarders,
         "imports": imports,
+        "delay_imports": delay_imports,
     }
 
 
-def audit_pe_closure(extra_dirs=None) -> bool:
+def _resolve_pe_dll_target(dll_name: str, bins: dict, sym_kind: str = None, sym_val=None):
+    """Resolve direct DLL name or Win10/11 ApiSet prefix against available PE bins."""
+    u = dll_name.upper()
+    if u in bins:
+        return bins[u]
+    candidates = []
+    if u.startswith("API-MS-WIN-MM-TIME-"):
+        candidates = ["WINMM.DLL"]
+    elif u.startswith("API-MS-WIN-POWER-"):
+        candidates = ["POWRPROF.DLL", "KERNEL32.DLL"]
+    elif u.startswith("API-MS-WIN-SHCORE-"):
+        candidates = ["SHCORE.DLL", "USER32.DLL", "SHELL32.DLL"]
+    elif u.startswith("API-MS-WIN-CORE-WINRT-"):
+        candidates = ["COMBASE.DLL", "OLE32.DLL", "KERNEL32.DLL"]
+    elif u.startswith("API-MS-WIN-SECURITY-"):
+        candidates = ["ADVAPI32.DLL", "KERNEL32.DLL", "NTDLL.DLL"]
+    elif u.startswith("API-MS-WIN-CRT-"):
+        candidates = ["UCRTBASE.DLL", "CRTDLL.DLL", "NTDLL.DLL"]
+    elif u.startswith("API-MS-WIN-NTUSER-"):
+        candidates = ["USER32.DLL"]
+    elif u.startswith("API-MS-WIN-CORE-") or u.startswith("EXT-MS-WIN-"):
+        candidates = ["KERNEL32.DLL", "NTDLL.DLL", "ADVAPI32.DLL", "USER32.DLL"]
+    for cname in candidates:
+        cand = bins.get(cname)
+        if cand is None:
+            continue
+        if sym_kind is None:
+            return cand
+        if sym_kind == "name" and sym_val in cand["exports_by_name"]:
+            return cand
+        if sym_kind == "ord" and sym_val in cand["exports_by_ord"]:
+            return cand
+    for cname in candidates:
+        if cname in bins:
+            return bins[cname]
+    return None
+
+
+def audit_pe_closure(extra_dirs=None, extra_pes=None, check_delayload: bool = False, workspace: str = None) -> bool:
     """Audit all ARM64 PE32+ Win32 binaries for zero base overlaps & zero missing imports/forwarders."""
+    ws = workspace or WORKSPACE
     search_dirs = [
-        os.path.join(WORKSPACE, "arm64_port/build/win32_runtime"),
-        os.path.join(WORKSPACE, "arm64_port/build/win32_gdi"),
-        os.path.join(WORKSPACE, "arm64_port/build/win32_user"),
+        os.path.join(ws, "arm64_port/build/win32_runtime"),
+        os.path.join(ws, "arm64_port/build/win32_gdi"),
+        os.path.join(ws, "arm64_port/build/win32_user"),
+        os.path.join(ws, "arm64_port/build/win32_net"),
+        os.path.join(ws, "arm64_port/build/win32_compat"),
     ]
     if extra_dirs:
         search_dirs.extend(extra_dirs)
 
     bins = {}
     errors = []
+    delay_warnings = []
     print("=== ARM64 PE32+ Closure & Base-Address Audit ===")
     for d in search_dirs:
         if not os.path.isdir(d):
@@ -596,7 +1028,21 @@ def audit_pe_closure(extra_dirs=None) -> bool:
                 continue
             bins[info["name"]] = info
 
-    # 1. Check DLL/DRV/CPL ImageBase overlaps
+    extra_pe_names = []
+    for ep in (extra_pes or []):
+        if not os.path.isfile(ep):
+            errors.append(f"extra PE not found: {ep}")
+            continue
+        info = _parse_pe32plus(ep)
+        if "error" in info:
+            errors.append(f"{os.path.basename(ep)}: {info['error']}")
+            continue
+        bins[info["name"]] = info
+        extra_pe_names.append(info["name"])
+        print(f"  [EXT] {info['name']:16s} base=0x{info['base']:08X}..0x{info['base']+info['size']:08X} "
+              f"({len(info['imports'])} eager DLLs, {len(info.get('delay_imports', {}))} delayload DLLs)")
+
+    # 1. Check DLL/DRV/CPL ImageBase overlaps (excluding external EXEs; include system DLLs)
     dlls = sorted([b for b in bins.values() if b["is_dll"]], key=lambda b: b["base"])
     for i in range(len(dlls)):
         a = dlls[i]
@@ -606,19 +1052,34 @@ def audit_pe_closure(extra_dirs=None) -> bool:
             if prev["base"] + prev["size"] > a["base"]:
                 errors.append(f"BASE OVERLAP: {prev['name']} (0x{prev['base']:08X}..0x{prev['base']+prev['size']:08X}) overlaps {a['name']} (0x{a['base']:08X})")
 
-    # 2. Check imports & forwarders across all binaries
+    # 2. Check imports, delay-load imports & forwarders across all binaries
     for name in sorted(bins):
         b = bins[name]
         for dll_imp, syms in sorted(b["imports"].items()):
-            target = bins.get(dll_imp)
-            if target is None:
+            base_target = _resolve_pe_dll_target(dll_imp, bins)
+            if base_target is None:
                 errors.append(f"{name}: missing imported DLL {dll_imp}")
                 continue
             for kind, sym in syms:
+                target = _resolve_pe_dll_target(dll_imp, bins, kind, sym) or base_target
                 if kind == "name" and sym not in target["exports_by_name"]:
                     errors.append(f"{name}: missing import {dll_imp}!{sym}")
                 elif kind == "ord" and sym not in target["exports_by_ord"]:
                     errors.append(f"{name}: missing ordinal import {dll_imp}!@{sym}")
+        for dll_imp, syms in sorted(b.get("delay_imports", {}).items()):
+            base_target = _resolve_pe_dll_target(dll_imp, bins)
+            if base_target is None:
+                msg = f"{name}: missing delayload DLL {dll_imp} ({len(syms)} syms)"
+                (errors if check_delayload else delay_warnings).append(msg)
+                continue
+            for kind, sym in syms:
+                target = _resolve_pe_dll_target(dll_imp, bins, kind, sym) or base_target
+                if kind == "name" and sym not in target["exports_by_name"]:
+                    msg = f"{name}: missing delayload {dll_imp}!{sym}"
+                    (errors if check_delayload else delay_warnings).append(msg)
+                elif kind == "ord" and sym not in target["exports_by_ord"]:
+                    msg = f"{name}: missing delayload ordinal {dll_imp}!@{sym}"
+                    (errors if check_delayload else delay_warnings).append(msg)
         for fwd in b["forwarders"]:
             if "." not in fwd:
                 continue
@@ -626,7 +1087,7 @@ def audit_pe_closure(extra_dirs=None) -> bool:
             fdll_u = fdll.upper()
             if not fdll_u.endswith((".DLL", ".DRV", ".EXE")):
                 fdll_u += ".DLL"
-            target = bins.get(fdll_u)
+            target = _resolve_pe_dll_target(fdll_u, bins)
             if target is None:
                 errors.append(f"{name}: missing forwarder DLL {fdll_u} (for {fwd})")
             elif fsym.startswith("#"):
@@ -636,6 +1097,12 @@ def audit_pe_closure(extra_dirs=None) -> bool:
                 errors.append(f"{name}: missing forwarder target {fwd}")
 
     print(f"  Audited {len(bins)} PE32+ binaries ({len(dlls)} DLLs/DRVs/CPLs, {len(bins)-len(dlls)} EXEs)")
+    if delay_warnings:
+        print(f"  [INFO] {len(delay_warnings)} unresolved optional delayload entries (pass --check-delayload to enforce):")
+        for wmsg in delay_warnings[:15]:
+            print(f"    [DELAY] {wmsg}")
+        if len(delay_warnings) > 15:
+            print(f"    ... and {len(delay_warnings) - 15} more delayload entries")
     if errors:
         for e in errors[:50]:
             print(f"  [FAIL] {e}")
@@ -739,7 +1206,7 @@ def read_fat32_file(img_path: str, rel_path: str):
     return None
 
 
-def run_vm_test(args) -> int:
+def run_vm_test(args, host_server: HostTestServer = None) -> int:
     img_path = UTM_IMG if args.utm else args.image
     if not os.path.exists(img_path):
         print(f"ERROR: Disk image not found: {img_path}", file=sys.stderr)
@@ -756,14 +1223,23 @@ def run_vm_test(args) -> int:
     hmp = None
     qmp = None
     serial_sock = None
+    owned_server = None
     try:
+        # Optional embedded host HTTP server (reachable from guest via SLIRP 10.0.2.2:<port>)
+        if host_server is None and (getattr(args, "http_port", None) is not None or getattr(args, "http_dir", None)):
+            hport = args.http_port if getattr(args, "http_port", None) is not None else 0
+            owned_server = HostTestServer(host="127.0.0.1", port=hport, static_dir=getattr(args, "http_dir", None))
+            owned_server.start()
+            host_server = owned_server
+            print(f"Started HostTestServer on 127.0.0.1:{host_server.port} (guest URL: {host_server.guest_url()})")
+
         # Always copy firmware & vars to temp directory so UTM's originals are never touched
         pflash0 = os.path.join(tmpdir, "edk2-aarch64-code.fd")
         pflash1 = os.path.join(tmpdir, "edk2-arm-vars.fd")
         shutil.copy2(EDK2_CODE, pflash0)
         shutil.copy2(EDK2_VARS, pflash1)
 
-        # Copy disk image to temp if --snapshot-copy is set (default True so we never mutate build img)
+        # Copy disk image to temp unless --writable-disk is set (never mutate build img)
         run_img = img_path
         if not args.writable_disk:
             run_img = os.path.join(tmpdir, "disk.img")
@@ -783,6 +1259,26 @@ def run_vm_test(args) -> int:
             "-m", str(args.mem),
             "-drive", f"if=pflash,format=raw,readonly=on,file={pflash0}",
             "-drive", f"if=pflash,format=qcow2,file={pflash1}",
+        ]
+
+        # Explicit networking (placed before virtio-ramfb to preserve PCI slot 00:01.0 layout)
+        net_mode = getattr(args, "net", "user")
+        if net_mode == "none":
+            cmd += ["-nic", "none"]
+        elif net_mode == "user":
+            netdev = "user,id=net0"
+            for hf in (getattr(args, "hostfwd", None) or []):
+                netdev += f",hostfwd={hf}"
+            cmd += ["-netdev", netdev, "-device", "virtio-net-pci,netdev=net0"]
+        elif net_mode == "vmnet-shared":
+            cmd += ["-netdev", "vmnet-shared,id=net0", "-device", "virtio-net-pci,netdev=net0"]
+
+        pcap_path = getattr(args, "pcap", None)
+        if pcap_path and net_mode != "none":
+            os.makedirs(os.path.dirname(os.path.abspath(pcap_path)), exist_ok=True)
+            cmd += ["-object", f"filter-dump,id=f0,netdev=net0,file={pcap_path}"]
+
+        cmd += [
             "-device", "virtio-ramfb",
             "-drive", f"file={run_img},if=none,id=hd0,format=raw",
             "-device", "virtio-blk-pci,drive=hd0",
@@ -806,8 +1302,28 @@ def run_vm_test(args) -> int:
         if args.pointer in ("mouse", "both"):
             cmd += ["-device", "virtio-mouse-pci"]
 
+        extra_disks = getattr(args, "extra_disk", None) or []
+        extra_disk_ro = getattr(args, "extra_disk_ro", False)
+        for didx, edisk in enumerate(extra_disks, start=1):
+            if not os.path.exists(edisk):
+                print(f"ERROR: Extra disk image not found: {edisk}", file=sys.stderr)
+                return 2
+            use_edisk = edisk
+            if not extra_disk_ro and not args.writable_disk:
+                use_edisk = os.path.join(tmpdir, f"extra_disk_{didx}.img")
+                shutil.copy2(edisk, use_edisk)
+            drv_opt = f"file={use_edisk},if=none,id=hd{didx},format=raw"
+            if extra_disk_ro:
+                drv_opt += ",readonly=on"
+            cmd += ["-drive", drv_opt, "-device", f"virtio-blk-pci,drive=hd{didx}"]
+
         print(f"Launching qrun ({'UTM image' if args.utm else 'build image'}): {img_path}")
-        print(f"  Devices: virtio-ramfb, virtio-keyboard-pci, pointer={args.pointer}, virtio-blk-pci")
+        print(
+            f"  Config : mem={args.mem}MB, smp={args.smp}, net={net_mode}"
+            + (f", pcap={pcap_path}" if pcap_path and net_mode != "none" else "")
+            + (f", extra_disks={len(extra_disks)}" if extra_disks else "")
+        )
+        print(f"  Devices: virtio-ramfb, virtio-keyboard-pci, pointer={args.pointer}, virtio-blk-pci, virtio-rng-pci")
 
         stderr_path = os.path.join(tmpdir, "qemu_stderr.log")
         stderr_f = open(stderr_path, "wb")
@@ -963,22 +1479,55 @@ def run_vm_test(args) -> int:
             elif total_diff["changed_pixels"] > 0:
                 print("  [PASS] Screen responded visibly to live input injection!")
 
-        # Multi-step JSON interactive scenario runner (--script)
+        # Multi-step JSON interactive scenario runner (--script or script_steps)
         script_ok = True
         exited_cleanly = False
-        if args.script:
-            with open(args.script, "r", encoding="utf-8") as sf:
-                steps = json.load(sf)
-            print(f"=== Running Multi-Step Interactive Script ({len(steps)} steps): {args.script} ===")
+        script_steps = getattr(args, "script_steps", None)
+        if args.script or script_steps is not None:
+            if script_steps is None:
+                with open(args.script, "r", encoding="utf-8") as sf:
+                    steps = json.load(sf)
+                script_label = args.script
+            else:
+                steps = list(script_steps)
+                script_label = "<inline>"
+            print(f"=== Running Multi-Step Interactive Script ({len(steps)} steps): {script_label} ===")
             frames = {}
+            last_frame_tag = None
             if before_ppm is not None:
                 frames["boot"] = before_ppm
+                last_frame_tag = "boot"
             scr_w = before_info["width"] if before_info else 1024
             scr_h = before_info["height"] if before_info else 768
             for idx, st in enumerate(steps):
                 op = st["op"]
                 if op == "wait":
                     pump_serial(float(st.get("seconds", 1.0)))
+                elif op == "wait_serial":
+                    pat_str = st["pattern"]
+                    pat_re = re.compile(pat_str.encode("utf-8"))
+                    w_to = float(st.get("timeout", 15.0))
+                    from_start = bool(st.get("from_start", False))
+                    start_off = 0 if from_start else len(serial_buf)
+                    w_t0 = time.time()
+                    w_end = w_t0 + w_to
+                    found_serial = False
+                    while time.time() < w_end:
+                        if pat_re.search(serial_buf[start_off:]):
+                            found_serial = True
+                            break
+                        if proc.poll() is not None:
+                            pump_serial(0.1)
+                            if pat_re.search(serial_buf[start_off:]):
+                                found_serial = True
+                            break
+                        pump_serial(0.15)
+                    if found_serial:
+                        print(f"  [step {idx}] wait_serial matched {pat_str!r} in {time.time() - w_t0:.2f}s")
+                    else:
+                        print(f"  [FAIL] step {idx} wait_serial timed out after {w_to}s waiting for {pat_str!r}")
+                        if st.get("required", True):
+                            script_ok = False
                 elif op == "move":
                     qmp.send_abs_mouse(int(st["x"]), int(st["y"]), scr_w, scr_h)
                     time.sleep(float(st.get("delay", 0.1)))
@@ -989,6 +1538,12 @@ def run_vm_test(args) -> int:
                 elif op == "move_rel":
                     qmp.send_rel_mouse(int(st.get("dx", 0)), int(st.get("dy", 0)))
                     time.sleep(float(st.get("delay", 0.05)))
+                elif op == "wheel":
+                    if "x" in st and "y" in st:
+                        qmp.send_abs_mouse(int(st["x"]), int(st["y"]), scr_w, scr_h)
+                        time.sleep(float(st.get("pre_delay", 0.08)))
+                    qmp.send_wheel(int(st.get("clicks", -3)), axis=st.get("axis", "vertical"))
+                    pump_serial(float(st.get("settle", 0.5)))
                 elif op == "mouse_down":
                     btn = st.get("button", "left")
                     if "x" in st and "y" in st:
@@ -1051,6 +1606,7 @@ def run_vm_test(args) -> int:
                     out_png = st["path"]
                     ppm_p, info = capture_screenshot(hmp, out_png, tmpdir, tag=tag)
                     frames[tag] = ppm_p
+                    last_frame_tag = tag
                     scr_w, scr_h = info["width"], info["height"]
                     msg = f"  [step {idx}] screenshot {tag}: {out_png} ({scr_w}x{scr_h}, {info['unique_colors_sampled']} colors)"
                     if "diff_from" in st and st["diff_from"] in frames:
@@ -1062,6 +1618,69 @@ def run_vm_test(args) -> int:
                             script_ok = False
                             continue
                     print(msg)
+                elif op == "assert_viewport":
+                    ftag = st.get("frame", last_frame_tag)
+                    if "path" in st:
+                        ftag = st.get("tag", f"vp_{idx}")
+                        ppm_p, info = capture_screenshot(hmp, st["path"], tmpdir, tag=ftag)
+                        frames[ftag] = ppm_p
+                        last_frame_tag = ftag
+                        scr_w, scr_h = info["width"], info["height"]
+                    elif ftag and ftag in frames:
+                        ppm_p = frames[ftag]
+                    else:
+                        ftag = f"vp_{idx}"
+                        ppm_p, info = capture_screenshot(hmp, os.path.join(tmpdir, f"{ftag}.png"), tmpdir, tag=ftag)
+                        frames[ftag] = ppm_p
+                        last_frame_tag = ftag
+                        scr_w, scr_h = info["width"], info["height"]
+                    vp_ok, vp_rep = assert_viewport_ppm(
+                        ppm_p,
+                        rect=st.get("rect"),
+                        min_colors=st.get("min_colors", 2),
+                        not_all_black=st.get("not_all_black", True),
+                        not_uniform=st.get("not_uniform", True),
+                        probes=st.get("probes"),
+                    )
+                    status_tag = "OK" if vp_ok else "FAIL"
+                    print(
+                        f"  [step {idx}] assert_viewport({ftag}) [{status_tag}]: "
+                        f"rect={vp_rep['rect']} colors={vp_rep['unique_colors']} "
+                        f"probes={len(vp_rep['probes'])}"
+                    )
+                    if not vp_ok:
+                        for fmsg in vp_rep["failures"]:
+                            print(f"    [FAIL] {fmsg}")
+                        if st.get("required", True):
+                            script_ok = False
+                elif op == "wait_beacon":
+                    if host_server is None:
+                        print(f"  [FAIL] step {idx} wait_beacon requires a running HostTestServer!")
+                        script_ok = False
+                    else:
+                        w_to = float(st.get("timeout", 30.0))
+                        expect_q = st.get("query", {})
+                        w_end = time.time() + w_to
+                        matched_b = None
+                        while time.time() < w_end:
+                            pump_serial(0.15)
+                            def _pred(b):
+                                q = b.get("query", {})
+                                for k, v in expect_q.items():
+                                    if str(q.get(k, "")) != str(v):
+                                        return False
+                                return True
+                            matched_b = host_server.wait_for_beacon(_pred, timeout=0.1)
+                            if matched_b is not None:
+                                break
+                            if proc.poll() is not None:
+                                break
+                        if matched_b is not None:
+                            print(f"  [step {idx}] wait_beacon matched: query={matched_b.get('query')}")
+                        else:
+                            print(f"  [FAIL] step {idx} wait_beacon timed out after {w_to}s (expected {expect_q})")
+                            if st.get("required", True):
+                                script_ok = False
                 elif op == "wait_exit":
                     w_to = float(st.get("timeout", 15.0))
                     w_end = time.time() + w_to
@@ -1142,6 +1761,8 @@ def run_vm_test(args) -> int:
             return 1
         return 0
     finally:
+        if owned_server is not None:
+            owned_server.stop()
         for obj in (serial_sock, hmp, qmp):
             if obj is not None:
                 try:
@@ -1157,22 +1778,33 @@ def run_vm_test(args) -> int:
         shutil.rmtree(tmpdir, ignore_errors=True)
 
 
-def main():
+def build_arg_parser():
     p = argparse.ArgumentParser(description="Windows NT 3.5 ARM64 UI & UTM Verification Harness")
+    p.add_argument("--workspace", default=None, help="Override workspace root directory")
     p.add_argument("--image", default=DEFAULT_IMG, help="Path to GPT+FAT32 disk image")
     p.add_argument("--utm", action="store_true", help="Boot packaged UTM bundle disk image")
     p.add_argument("--verify-utm", action="store_true", help="Audit UTM 5.0.9 config.plist and bundle containment")
     p.add_argument("--verify-utm-only", action="store_true", help="Only run UTM bundle audit (do not launch QEMU)")
     p.add_argument("--audit-pe", action="store_true", help="Audit all ARM64 PE32+ Win32 binaries for base overlaps & missing imports")
     p.add_argument("--audit-pe-only", action="store_true", help="Only run PE32+ closure & base-overlap audit")
+    p.add_argument("--extra-pe", action="append", help="Extra ARM64 PE32+ binary (e.g. d8.exe, content_shell.exe) to include in --audit-pe (repeatable)")
+    p.add_argument("--check-delayload", action="store_true", help="Also fail --audit-pe on unresolved delay-load imports")
     p.add_argument("--script", default=None, help="JSON multi-step interactive UI test script")
     p.add_argument("--check-disk-file", action="append", help="Verify relative path exists in FAT32 disk image after shutdown (repeatable)")
     p.add_argument("--pointer", choices=["tablet", "mouse", "both"], default="tablet",
                    help="VirtIO pointer device to attach")
     p.add_argument("--machine", default="virt,highmem=on",
                    help="QEMU -M machine string (default: virt,highmem=on matching UTM 5.0.9)")
-    p.add_argument("--mem", type=int, default=512, help="Guest RAM in MB (default 512)")
+    p.add_argument("--mem", type=int, default=512, help="Guest RAM in MB (default 512; supports 1024/2048/4096)")
     p.add_argument("--smp", type=int, default=1, help="vCPU count (default 1)")
+    p.add_argument("--net", choices=["user", "none", "vmnet-shared"], default="user",
+                   help="Network backend (default: user SLIRP with virtio-net-pci)")
+    p.add_argument("--hostfwd", action="append", help="QEMU user-net hostfwd rule, e.g. tcp::18080-:80 (repeatable)")
+    p.add_argument("--pcap", default=None, help="Capture guest network traffic to .pcap via QEMU filter-dump")
+    p.add_argument("--extra-disk", action="append", help="Attach secondary raw disk image via virtio-blk-pci (repeatable)")
+    p.add_argument("--extra-disk-ro", action="store_true", help="Attach --extra-disk read-only without copying")
+    p.add_argument("--http-port", type=int, default=None, help="Start embedded HostTestServer on 127.0.0.1:<port> (0=ephemeral)")
+    p.add_argument("--http-dir", default=None, help="Static directory to serve from embedded HostTestServer")
     p.add_argument("--wait-serial", default=None, help="Regex to wait for on serial console")
     p.add_argument("--timeout", type=float, default=20.0, help="Boot timeout in seconds")
     p.add_argument("--settle", type=float, default=1.5, help="Extra settle seconds after serial match")
@@ -1193,11 +1825,23 @@ def main():
     p.add_argument("--hmp-cmd", action="append", help="Extra HMP monitor command(s) to run before exit")
     p.add_argument("--allow-crash", action="store_true", help="Do not fail exit code on crash markers")
     p.add_argument("--verbose", action="store_true", help="Verbose HMP device diagnostics")
+    return p
+
+
+def main():
+    p = build_arg_parser()
     args = p.parse_args()
+    ws = args.workspace or WORKSPACE
+    if args.workspace and args.image == DEFAULT_IMG:
+        args.image = os.path.join(ws, "arm64_port/build/nt35-arm64.img")
 
     rc = 0
     if args.audit_pe or args.audit_pe_only:
-        if not audit_pe_closure():
+        if not audit_pe_closure(
+            extra_pes=args.extra_pe,
+            check_delayload=args.check_delayload,
+            workspace=ws,
+        ):
             rc = 1
         if args.audit_pe_only and not args.verify_utm_only:
             sys.exit(rc)

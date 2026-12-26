@@ -98,10 +98,11 @@ def preprocess_def(src_path, extra_defs=None):
     return r.stdout
 
 
-def clean_def_lines(raw_text, lib_name, extra_exports=None):
+def clean_def_lines(raw_text, lib_name, extra_exports=None, overrides=None):
     """Normalize a 1994 NT .def/.src file for llvm-lib / lld-link on ARM64."""
     out = [f"LIBRARY {lib_name}", "EXPORTS"]
     seen = set()
+    overrides = overrides or {}
     in_exports = False
     for raw_line in raw_text.replace("\x1a", "").splitlines():
         # Strip C++ // comments and ; comments
@@ -125,6 +126,9 @@ def clean_def_lines(raw_text, lib_name, extra_exports=None):
         if sym_key in seen:
             continue
         seen.add(sym_key)
+        if sym_key in overrides:
+            out.append(f"    {sym_key} = {overrides[sym_key]}")
+            continue
         norm_tokens = []
         for t in tokens:
             if t.upper() == "CONSTANT":
@@ -146,6 +150,106 @@ def clean_def_lines(raw_text, lib_name, extra_exports=None):
                 seen.add(sym_key)
                 out.append("    " + exp)
     return "\n".join(out) + "\n"
+
+
+KERNEL32_COMPAT_EXPORTS = [
+    "AcquireSRWLockExclusive", "AcquireSRWLockShared", "AddDllDirectory",
+    "AssignProcessToJobObject", "AttachConsole", "CallbackMayRunLong",
+    "CancelIo", "CancelIoEx", "CancelWaitableTimer", "CheckRemoteDebuggerPresent",
+    "CloseThreadpool", "CloseThreadpoolCleanupGroup", "CloseThreadpoolCleanupGroupMembers",
+    "CloseThreadpoolTimer", "CloseThreadpoolWait", "CloseThreadpoolWork",
+    "CompareObjectHandles", "CompareStringEx", "CompareStringOrdinal",
+    "ConvertFiberToThread", "ConvertThreadToFiber", "ConvertThreadToFiberEx",
+    "CreateEventExA", "CreateEventExW", "CreateFiber", "CreateFiberEx",
+    "CreateFile2", "CreateJobObjectA", "CreateJobObjectW",
+    "CreateMutexExA", "CreateMutexExW", "CreateSemaphoreExA", "CreateSemaphoreExW",
+    "CreateThreadpool", "CreateThreadpoolCleanupGroup", "CreateThreadpoolTimer",
+    "CreateThreadpoolWait", "CreateThreadpoolWork", "CreateToolhelp32Snapshot",
+    "CreateWaitableTimerA", "CreateWaitableTimerExA", "CreateWaitableTimerExW",
+    "CreateWaitableTimerW", "DecodePointer", "DecodeSystemPointer",
+    "DeleteFiber", "DeleteProcThreadAttributeList", "DiscardVirtualMemory",
+    "EncodePointer", "EncodeSystemPointer", "EnumSystemLocalesEx",
+    "FindFirstFileExA", "FindFirstFileExW", "FlsAlloc", "FlsFree",
+    "FlsGetValue", "FlsSetValue", "GetActiveProcessorCount",
+    "GetActiveProcessorGroupCount", "GetComputerNameExW", "GetConsoleWindow",
+    "GetCurrencyFormatEx", "GetCurrentFiber", "GetCurrentProcessorNumber",
+    "GetCurrentProcessorNumberEx", "GetCurrentThreadStackLimits", "GetDateFormatEx",
+    "GetDiskFreeSpaceExA", "GetDiskFreeSpaceExW", "GetDynamicTimeZoneInformation",
+    "GetFiberData", "GetFileAttributesExA", "GetFileAttributesExW",
+    "GetFileInformationByHandleEx", "GetFileSizeEx", "GetFinalPathNameByHandleA",
+    "GetFinalPathNameByHandleW", "GetGeoInfoW", "GetLocaleInfoEx",
+    "GetLogicalProcessorInformation", "GetLogicalProcessorInformationEx",
+    "GetLongPathNameA", "GetLongPathNameW", "GetMaximumProcessorCount",
+    "GetMaximumProcessorGroupCount", "GetModuleHandleExA", "GetModuleHandleExW",
+    "GetNamedPipeClientProcessId", "GetNamedPipeServerProcessId", "GetNativeSystemInfo",
+    "GetNumaHighestNodeNumber", "GetNumberFormatEx", "GetPackagePathByFullName",
+    "GetPackagesByPackageFamily", "GetProcessHandleCount", "GetProcessId",
+    "GetProcessIdOfThread", "GetProcessInformation", "GetProcessMitigationPolicy",
+    "GetProductInfo", "GetQueuedCompletionStatusEx", "GetSystemDefaultLocaleName",
+    "GetSystemPowerStatus", "GetSystemTimeAsFileTime", "GetSystemTimePreciseAsFileTime",
+    "GetSystemTimes", "GetThreadDescription", "GetThreadGroupAffinity",
+    "GetThreadId", "GetThreadInformation", "GetThreadPreferredUILanguages",
+    "GetThreadPriorityBoost", "GetTickCount64", "GetTimeFormatEx",
+    "GetUserDefaultLocaleName", "GetUserDefaultUILanguage", "GetUserGeoID",
+    "GetVolumeInformationByHandleW", "GetVolumePathNameW", "GlobalMemoryStatusEx",
+    "HeapQueryInformation", "HeapSetInformation", "InitOnceBeginInitialize",
+    "InitOnceComplete", "InitOnceExecuteOnce", "InitOnceInitialize",
+    "InitializeConditionVariable", "InitializeCriticalSectionAndSpinCount",
+    "InitializeCriticalSectionEx", "InitializeProcThreadAttributeList",
+    "InitializeSListHead", "InitializeSRWLock", "InterlockedFlushSList",
+    "InterlockedPopEntrySList", "InterlockedPushEntrySList", "IsDebuggerPresent",
+    "IsProcessInJob", "IsProcessorFeaturePresent", "IsThreadAFiber",
+    "IsThreadpoolTimerSet", "IsWow64Process", "K32EnumProcessModules",
+    "K32GetModuleFileNameExA", "K32GetModuleFileNameExW", "K32GetModuleInformation",
+    "K32GetPerformanceInfo", "K32GetProcessMemoryInfo", "K32QueryWorkingSetEx",
+    "LCIDToLocaleName", "LCMapStringEx", "LocaleNameToLCID", "OpenThread",
+    "PowerClearRequest", "PowerCreateRequest", "PowerSetRequest",
+    "PrefetchVirtualMemory", "Process32FirstW", "Process32NextW",
+    "ProcessIdToSessionId", "QueryDepthSList", "QueryFullProcessImageNameA",
+    "QueryFullProcessImageNameW", "QueryInformationJobObject", "QueryInterruptTime",
+    "QueryInterruptTimePrecise", "QueryUnbiasedInterruptTime",
+    "QueryUnbiasedInterruptTimePrecise", "QueueUserAPC", "QueueUserWorkItem",
+    "ReadDirectoryChangesW", "RegisterWaitForSingleObject",
+    "ReleaseSRWLockExclusive", "ReleaseSRWLockShared", "RemoveDllDirectory",
+    "ReplaceFileA", "ReplaceFileW", "ResolveLocaleName",
+    "SetCriticalSectionSpinCount", "SetDefaultDllDirectories", "SetDllDirectoryA",
+    "SetDllDirectoryW", "SetFileCompletionNotificationModes",
+    "SetFileInformationByHandle", "SetFilePointerEx", "SetInformationJobObject",
+    "SetProcessInformation", "SetProcessMitigationPolicy", "SetThreadDescription",
+    "SetThreadErrorMode", "SetThreadGroupAffinity", "SetThreadInformation",
+    "SetThreadPriorityBoost", "SetThreadStackGuarantee",
+    "SetThreadpoolThreadMaximum", "SetThreadpoolThreadMinimum", "SetThreadpoolTimer",
+    "SetThreadpoolWait", "SetWaitableTimer", "SetWaitableTimerEx",
+    "SignalObjectAndWait", "SleepConditionVariableCS", "SleepConditionVariableSRW",
+    "SubmitThreadpoolWork", "SwitchToFiber", "TerminateJobObject",
+    "TryAcquireSRWLockExclusive", "TryAcquireSRWLockShared", "TryEnterCriticalSection",
+    "TrySubmitThreadpoolCallback", "TzSpecificLocalTimeToSystemTime",
+    "UnregisterWait", "UnregisterWaitEx", "UpdateProcThreadAttribute",
+    "VerSetConditionMask", "VerifyVersionInfoA", "VerifyVersionInfoW",
+    "VirtualAlloc2", "VirtualAllocEx", "VirtualFreeEx",
+    "WTSGetActiveConsoleSessionId", "WaitForThreadpoolTimerCallbacks",
+    "WaitForThreadpoolWaitCallbacks", "WaitForThreadpoolWorkCallbacks",
+    "WaitOnAddress", "WakeAllConditionVariable", "WakeByAddressAll",
+    "WakeByAddressSingle", "WakeConditionVariable",
+    "WerRegisterRuntimeExceptionModule",
+]
+
+ADVAPI32_COMPAT_EXPORTS = [
+    "AddConditionalAce", "AddMandatoryAce", "BuildExplicitAccessWithNameW",
+    "BuildSecurityDescriptorW", "BuildTrusteeWithSidW", "CheckTokenMembership",
+    "ConvertSidToStringSidA", "ConvertSidToStringSidW",
+    "ConvertStringSecurityDescriptorToSecurityDescriptorW", "ConvertStringSidToSidW",
+    "CreateProcessAsUserW", "CreateRestrictedToken", "CryptAcquireContextA",
+    "CryptAcquireContextW", "CryptGenRandom", "CryptReleaseContext",
+    "DuplicateTokenEx", "EventEnabled", "EventRegister", "EventSetInformation",
+    "EventUnregister", "EventWrite", "EventWriteTransfer",
+    "GetNamedSecurityInfoW", "GetSecurityInfo", "GetTraceEnableFlags",
+    "GetTraceEnableLevel", "GetTraceLoggerHandle", "ImpersonateAnonymousToken",
+    "RegDeleteKeyExA", "RegDeleteKeyExW", "RegDisablePredefinedCache",
+    "RegGetValueA", "RegGetValueW", "RegisterTraceGuidsW", "SetEntriesInAclW",
+    "SetNamedSecurityInfoW", "SetSecurityInfo", "SystemFunction036",
+    "TraceEvent", "UnregisterTraceGuids",
+]
 
 
 def generate_import_libs():
@@ -174,14 +278,41 @@ def generate_import_libs():
     ] + syscalls
     ntdll_def_txt = clean_def_lines(ntdll_pp, "NTDLL.DLL", arm64_ntdll_extra)
 
-    # 2. KERNEL32.def (KERNEL32.SRC + ARM64 forwarders)
+    # 2. KERNEL32.def (KERNEL32.SRC + ARM64 forwarders + Win32 Modern Compat Layer)
+    ntdll_sym_set = {ln.strip().split()[0].split("=")[0] for ln in ntdll_def_txt.splitlines() if ln.startswith("    ")}
     k32_pp = preprocess_def(os.path.join(ROOT, "PRIVATE/WINDOWS/BASE/CLIENT/KERNEL32.SRC"))
+    k32_overrides = {
+        "CreateThread": "K32CompatCreateThread",
+        "CreateRemoteThread": "K32CompatCreateRemoteThread",
+        "TlsAlloc": "K32CompatTlsAlloc",
+        "TlsFree": "K32CompatTlsFree",
+        "TlsGetValue": "K32CompatTlsGetValue",
+        "TlsSetValue": "K32CompatTlsSetValue",
+        "GetVersionExW": "K32CompatGetVersionExW",
+        "GetVersionExA": "K32CompatGetVersionExA",
+        "LockFileEx": "K32CompatLockFileEx",
+        "UnlockFileEx": "K32CompatUnlockFileEx",
+    }
     k32_extra = [
         "RtlCaptureContext = NTDLL.RtlCaptureContext",
         "RtlLookupFunctionEntry = NTDLL.RtlLookupFunctionEntry",
         "RtlVirtualUnwind = NTDLL.RtlVirtualUnwind",
-    ]
-    k32_def_txt = clean_def_lines(k32_pp, "KERNEL32.DLL", k32_extra)
+        "RtlCaptureStackBackTrace = NTDLL.RtlCaptureStackBackTrace",
+        "RtlPcToFileHeader = NTDLL.RtlPcToFileHeader",
+        "RtlUnwind = NTDLL.RtlUnwind",
+        ("AddVectoredExceptionHandler = NTDLL.RtlAddVectoredExceptionHandler"
+         if "RtlAddVectoredExceptionHandler" in ntdll_sym_set
+         else "AddVectoredExceptionHandler = K32CompatAddVectoredExceptionHandler"),
+        ("RemoveVectoredExceptionHandler = NTDLL.RtlRemoveVectoredExceptionHandler"
+         if "RtlRemoveVectoredExceptionHandler" in ntdll_sym_set
+         else "RemoveVectoredExceptionHandler = K32CompatRemoveVectoredExceptionHandler"),
+        ("RtlUnwindEx = NTDLL.RtlUnwindEx"
+         if "RtlUnwindEx" in ntdll_sym_set
+         else "RtlUnwindEx = K32CompatRtlUnwindEx"),
+        "PostQueuedCompletionStatus",
+        "SwitchToThread",
+    ] + KERNEL32_COMPAT_EXPORTS
+    k32_def_txt = clean_def_lines(k32_pp, "KERNEL32.DLL", k32_extra, overrides=k32_overrides)
 
     # 3. CSRSRV.def
     with open(os.path.join(ROOT, "PRIVATE/CSR/SERVER/CSRSRV.DEF"), errors="ignore") as f:
@@ -193,7 +324,7 @@ def generate_import_libs():
 
     # 5. ADVAPI32.def
     adv_pp = preprocess_def(os.path.join(ROOT, "PRIVATE/WINDOWS/BASE/ADVAPI/ADVAPI32.DEF"))
-    adv_def_txt = clean_def_lines(adv_pp, "ADVAPI32.DLL")
+    adv_def_txt = clean_def_lines(adv_pp, "ADVAPI32.DLL", ADVAPI32_COMPAT_EXPORTS)
 
     # 6. CRTDLL.def
     with open(os.path.join(ROOT, "PRIVATE/CRTLIB/LIB/CRTDLL.DEF"), errors="ignore") as f:
@@ -211,9 +342,9 @@ def generate_import_libs():
     with open(os.path.join(ROOT, "PRIVATE/WINDOWS/SHELL/COMDLG/COMDLG32.DEF"), errors="ignore") as f:
         comdlg_def_txt = clean_def_lines(f.read(), "COMDLG32.DLL")
 
-    # 10. COMCTL32.def (authentic NT 3.5 PRIVATE/WINDOWS/SHELL/MSCTLS/COMCTL32.DEF)
+    # 10. COMCTL32.def (authentic NT 3.5 PRIVATE/WINDOWS/SHELL/MSCTLS/COMCTL32.DEF + InitCommonControlsEx)
     with open(os.path.join(ROOT, "PRIVATE/WINDOWS/SHELL/MSCTLS/COMCTL32.DEF"), errors="ignore") as f:
-        comctl_def_txt = clean_def_lines(f.read(), "COMCTL32.DLL")
+        comctl_def_txt = clean_def_lines(f.read(), "COMCTL32.DLL", ["InitCommonControlsEx"])
 
     # 11. VERSION.def (authentic PRIVATE/WINDOWS/SHELL/VERSION/VERSION.DEF)
     with open(os.path.join(ROOT, "PRIVATE/WINDOWS/SHELL/VERSION/VERSION.DEF"), errors="ignore") as f:
@@ -530,9 +661,19 @@ def build_kernel32():
     jobs.append((arch_c, arch_o, arch_extra, False))
     objs.append(arch_o)
 
+    compat_c = os.path.join(PORT, "user/kernel32_compat.c")
+    compat_o = os.path.join(OBJ, "kernel32/kernel32_compat.obj")
+    jobs.append((compat_c, compat_o, arch_extra, False))
+    objs.append(compat_o)
+
+    fiber_s = os.path.join(PORT, "user/kernel32_fiber_asm.S")
+    fiber_o = os.path.join(OBJ, "kernel32/kernel32_fiber_asm.obj")
+    jobs.append((fiber_s, fiber_o, [], True))
+    objs.append(fiber_o)
+
     assert compile_jobs(jobs), "KERNEL32 compile failed"
 
-    # Compile authentic NT 3.5 WINERROR.MC + BASE.RC (system RT_MESSAGETABLE + WINNLS.RC + version info)
+    # Compile authentic NT 3.5 WINERROR.MC + kernel32_version.rc (RT_MESSAGETABLE + WINNLS.RC + Win10 10.0.19045.0 VS_VERSIONINFO)
     k32_mc_dir = os.path.join(OBJ, "kernel32/mc")
     compile_mc(
         os.path.join(ROOT, "PRIVATE/WINDOWS/NLSMSG/WINERROR.MC"),
@@ -541,19 +682,38 @@ def build_kernel32():
     k32_res = os.path.join(OBJ, "kernel32/base.res")
     k32_base_dir = os.path.join(ROOT, "PRIVATE/WINDOWS/BASE/CLIENT")
     assert compile_rc(
-        os.path.join(k32_base_dir, "BASE.RC"), k32_res,
-        [k32_mc_dir, k32_base_dir, os.path.join(ROOT, "PRIVATE/WINDOWS/WINNLS"),
+        os.path.join(PORT, "user/kernel32_version.rc"), k32_res,
+        [k32_mc_dir, k32_base_dir, os.path.join(PORT, "user"),
+         os.path.join(ROOT, "PRIVATE/WINDOWS/WINNLS"),
          os.path.join(ROOT, "PUBLIC/SDK/INC"), os.path.join(ROOT, "PRIVATE/INC")],
         cwd=k32_mc_dir,
-    ), "KERNEL32 BASE.RC failed"
+    ), "KERNEL32 kernel32_version.rc failed"
+
+    # Dynamically bind PostQueuedCompletionStatus/SwitchToThread to native ERROR.C if present (abi-dev),
+    # otherwise alias to K32Compat* so KERNEL32 links cleanly both pre-merge and post-merge.
+    base_defined = get_defined_symbols([o for o in objs if o not in (compat_o, fiber_o)])
+    k32_def = os.path.join(DEFS_DIR, "kernel32.def")
+    k32_link_def = os.path.join(DEFS_DIR, "kernel32_link.def")
+    with open(k32_def) as f:
+        k32_lines = f.read().splitlines()
+    resolved_lines = []
+    for ln in k32_lines:
+        s = ln.strip()
+        if s == "PostQueuedCompletionStatus" and "PostQueuedCompletionStatus" not in base_defined:
+            resolved_lines.append("    PostQueuedCompletionStatus = K32CompatPostQueuedCompletionStatus")
+        elif s == "SwitchToThread" and "SwitchToThread" not in base_defined:
+            resolved_lines.append("    SwitchToThread = K32CompatSwitchToThread")
+        else:
+            resolved_lines.append(ln)
+    with open(k32_link_def, "w") as f:
+        f.write("\n".join(resolved_lines) + "\n")
 
     k32_dll = os.path.join(OUT, "KERNEL32.DLL")
-    k32_def = os.path.join(DEFS_DIR, "kernel32.def")
     assert run([
         LLD, "/machine:arm64", "/subsystem:console", "/dll", "/nodefaultlib",
         "/release", "/errorlimit:0", "/base:0x77E00000", "/fixed:no",
         "/entry:BaseDllInitialize",
-        f"/def:{k32_def}", f"/out:{k32_dll}",
+        f"/def:{k32_link_def}", f"/out:{k32_dll}",
     ] + objs + baselib_objs + [k32_res, os.path.join(OUT, "ntdll.lib")], "link KERNEL32.DLL"), "KERNEL32 link failed"
     print(f"Built {k32_dll} ({os.path.getsize(k32_dll)} bytes)")
 
@@ -628,6 +788,7 @@ def build_advapi32():
 
     jobs = [
         (os.path.join(PORT, "user/advapi32_arm64.c"), os.path.join(OBJ, "advapi32/advapi32_arm64.obj"), c99_extra, False),
+        (os.path.join(PORT, "user/advapi32_compat.c"), os.path.join(OBJ, "advapi32/advapi32_compat.obj"), c99_extra, False),
         (os.path.join(ROOT, "PRIVATE/WINDOWS/BASE/ADVAPI/SECURITY.C"), os.path.join(OBJ, "advapi32/security.obj"), adv_extra, False),
         (os.path.join(ROOT, "PRIVATE/WINDOWS/BASE/ADVAPI/ISUNI.C"), os.path.join(OBJ, "advapi32/isuni.obj"), adv_extra, False),
     ]
@@ -913,7 +1074,7 @@ def compile_rc(rc_path, res_path, inc_dirs, extra_defs=None, cwd=None):
     ]:
         if d not in inc_dirs:
             cmd += ["/I", d]
-    cmd += ["/fo", res_path, rc_path]
+    cmd += ["/fo", res_path, "--", rc_path]
     return run(cmd, f"llvm-rc {os.path.basename(res_path)}", cwd=cwd)
 
 
@@ -1078,6 +1239,8 @@ static const unsigned short _lz_ctype[257] = {
     0x02,0x02,0x02,0x02,0x02,0x02,0x02,0x02,0x02,0x02,0x02,0x10,0x10,0x10,0x10,0x20
 };
 const unsigned short *_pctype = &_lz_ctype[1];
+extern void InitCommonControls(void);
+int InitCommonControlsEx(const void *picce) { (void)picce; InitCommonControls(); return 1; }
 """)
     flt_o = os.path.join(OBJ, "comctl32/fltused.obj")
     jobs.append((flt_c, flt_o, ["-std=gnu99"], False))
@@ -1181,45 +1344,25 @@ def build_winmm():
     print("\n--- Building ARM64 WINMM.DLL ---")
     def_path = os.path.join(DEFS_DIR, "winmm.def")
     exps = parse_def_exports(def_path)
-    real_syms = {
-        "timeGetTime", "timeGetSystemTime", "timeBeginPeriod", "timeEndPeriod",
-        "mmsystemGetVersion", "PlaySoundA", "PlaySoundW", "sndPlaySoundA", "sndPlaySoundW",
-    }
+    compat_c = os.path.join(PORT, "user/winmm_compat.c")
+    compat_o = os.path.join(OBJ, "winmm/winmm_compat.obj")
+    compat_extra = ["-std=gnu99"] + COMMON_DEFS + WIN32_INC
+    assert compile_jobs([(compat_c, compat_o, compat_extra, False)]), "winmm_compat compile failed"
+    real_syms = get_defined_symbols([compat_o])
+
     funcs = {rhs for _, rhs, is_data, is_fwd in exps if not is_data and not is_fwd and rhs not in real_syms}
-    datas = {rhs for _, rhs, is_data, is_fwd in exps if is_data and not is_fwd}
+    datas = {rhs for _, rhs, is_data, is_fwd in exps if is_data and not is_fwd and rhs not in real_syms}
     stub_c = os.path.join(OBJ, "winmm/winmm_stubs.c")
     generate_stubs_c(stub_c, funcs, datas, ret_expr="0", include_set_err=False)
-    with open(stub_c, "a") as f:
-        f.write("""
-extern unsigned long __declspec(dllimport) GetTickCount(void);
-int _fltused = 0;
-int DllMain(void *h, unsigned long r, void *p) { (void)h; (void)r; (void)p; return 1; }
-unsigned long timeGetTime(void) { return GetTickCount(); }
-unsigned long timeGetSystemTime(void *pmmt, unsigned int cbmmt) {
-    if (pmmt && cbmmt >= 8) {
-        unsigned int *u = (unsigned int *)pmmt;
-        u[0] = 1; /* TIME_MS */
-        u[1] = (unsigned int)GetTickCount();
-    }
-    return 0;
-}
-unsigned long timeBeginPeriod(unsigned int u) { (void)u; return 0; }
-unsigned long timeEndPeriod(unsigned int u) { (void)u; return 0; }
-unsigned int mmsystemGetVersion(void) { return 0x0332; }
-int PlaySoundA(const char *s, void *h, unsigned long f) { (void)s; (void)h; (void)f; return 1; }
-int PlaySoundW(const unsigned short *s, void *h, unsigned long f) { (void)s; (void)h; (void)f; return 1; }
-int sndPlaySoundA(const char *s, unsigned int f) { (void)s; (void)f; return 1; }
-int sndPlaySoundW(const unsigned short *s, unsigned int f) { (void)s; (void)f; return 1; }
-""")
     stub_o = os.path.join(OBJ, "winmm/winmm_stubs.obj")
-    assert compile_jobs([(stub_c, stub_o, ["-std=gnu99"], False)]), "winmm compile failed"
+    assert compile_jobs([(stub_c, stub_o, ["-std=gnu99"], False)]), "winmm stubs compile failed"
     dll_out = os.path.join(OUT, "WINMM.DLL")
     assert run([
         LLD, "/machine:arm64", "/subsystem:console", "/dll", "/nodefaultlib",
         "/release", "/errorlimit:0", "/base:0x77300000", "/fixed:no",
         "/entry:DllMain",
         f"/def:{def_path}", f"/out:{dll_out}",
-        stub_o, os.path.join(OUT, "kernel32.lib"), os.path.join(OUT, "ntdll.lib"),
+        compat_o, stub_o, os.path.join(OUT, "kernel32.lib"), os.path.join(OUT, "ntdll.lib"),
     ], "link WINMM.DLL"), "WINMM link failed"
     print(f"Built {dll_out} ({os.path.getsize(dll_out)} bytes, {len(real_syms)} real + {len(funcs)} stubs)")
 

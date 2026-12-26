@@ -941,6 +941,19 @@ BOOL UnqueueMouseEvent(PMOUSEEVENT pme)
     return TRUE;
 }
 
+#ifndef MOUSE_WHEEL
+#define MOUSE_WHEEL     0x0400
+#endif
+#ifndef MOUSE_HWHEEL
+#define MOUSE_HWHEEL    0x0800
+#endif
+#ifndef WM_MOUSEWHEEL
+#define WM_MOUSEWHEEL   0x020A
+#endif
+#ifndef WM_MOUSEHWHEEL
+#define WM_MOUSEHWHEEL  0x020E
+#endif
+
 VOID DoButtonEvent(PMOUSEEVENT pme)
 {
     ULONG dwButtonMask;
@@ -948,7 +961,37 @@ VOID DoButtonEvent(PMOUSEEVENT pme)
 
     CheckCritIn();
 
-    for( dwButtonState = pme->Buttons, dwButtonMask = 1;
+    /*
+     * NT4+/Win10 mouse wheel & horizontal wheel dispatch (ARM64 Chromium port).
+     * Low 16 bits of pme->Buttons carry MOUSE_WHEEL / MOUSE_HWHEEL flags and
+     * high 16 bits carry the signed SHORT wheel delta (multiples of 120).
+     */
+    if (pme->Buttons & (MOUSE_WHEEL | MOUSE_HWHEEL)) {
+        UINT msgWheel = (pme->Buttons & MOUSE_HWHEEL) ? WM_MOUSEHWHEEL : WM_MOUSEWHEEL;
+        SHORT sDelta = (SHORT)((pme->Buttons >> 16) & 0xFFFF);
+        WORD fsKeyState = 0;
+        PWND pwndTarget = NULL;
+
+        if (_GetAsyncKeyState(VK_LBUTTON) & 0x8000) fsKeyState |= MK_LBUTTON;
+        if (_GetAsyncKeyState(VK_RBUTTON) & 0x8000) fsKeyState |= MK_RBUTTON;
+        if (_GetAsyncKeyState(VK_SHIFT)   & 0x8000) fsKeyState |= MK_SHIFT;
+        if (_GetAsyncKeyState(VK_CONTROL) & 0x8000) fsKeyState |= MK_CONTROL;
+        if (_GetAsyncKeyState(VK_MBUTTON) & 0x8000) fsKeyState |= MK_MBUTTON;
+
+        if (gspdeskRitInput != NULL && gspdeskRitInput->spwnd != NULL) {
+            pwndTarget = SpeedHitTest(gspdeskRitInput->spwnd, pme->ptPointer);
+        }
+        if (pwndTarget == NULL && gpqForeground != NULL) {
+            pwndTarget = gpqForeground->spwndFocus ? gpqForeground->spwndFocus : gpqForeground->spwndActive;
+        }
+        if (pwndTarget != NULL) {
+            WPARAM wp = (WPARAM)MAKELONG(fsKeyState, (WORD)sDelta);
+            LPARAM lp = (LPARAM)MAKELONG((SHORT)pme->ptPointer.x, (SHORT)pme->ptPointer.y);
+            _PostMessage(pwndTarget, msgWheel, wp, lp);
+        }
+    }
+
+    for( dwButtonState = (pme->Buttons & 0x03FF), dwButtonMask = 1;
             dwButtonState != 0;
             dwButtonState >>= 2, dwButtonMask <<= 1) {
 

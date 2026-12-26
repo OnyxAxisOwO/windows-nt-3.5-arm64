@@ -1928,7 +1928,7 @@ DWORD dwOffset)
     // Create a file mapping object for the DIB.
 
         dwOffset = 0;
-        hSection = hSectionGDI = CreateFileMapping((HANDLE)0xFFFFFFFF,NULL,
+        hSection = hSectionGDI = CreateFileMapping(INVALID_HANDLE_VALUE,NULL,
                           PAGE_READWRITE|SEC_COMMIT,0,cjBits,NULL);
         if (hSection == (HANDLE)NULL)
             return(0);

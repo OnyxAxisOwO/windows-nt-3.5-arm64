@@ -121,6 +121,21 @@ typedef struct _VIRTIO_INPUT_ABSINFO {
 
 #define REL_X                         0x00U
 #define REL_Y                         0x01U
+#define REL_HWHEEL                    0x06U
+#define REL_WHEEL                     0x08U
+#define REL_WHEEL_HI_RES              0x0BU
+#define REL_HWHEEL_HI_RES             0x0CU
+
+/* NT4+ MOUSE_INPUT_DATA.Buttons wheel flags (low 16b flags, high 16b signed delta) */
+#ifndef MOUSE_WHEEL
+#define MOUSE_WHEEL                   0x0400U
+#endif
+#ifndef MOUSE_HWHEEL
+#define MOUSE_HWHEEL                  0x0800U
+#endif
+#ifndef WHEEL_DELTA_NT
+#define WHEEL_DELTA_NT                120
+#endif
 
 #define ABS_X                         0x00U
 #define ABS_Y                         0x01U

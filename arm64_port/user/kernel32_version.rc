@@ -1,0 +1,40 @@
+/*
+ * ARM64 KERNEL32.DLL Resources (Windows NT 3.5 ARM64 Port + Win10 VS_VERSIONINFO).
+ * Keeps authentic NT 3.5 WINERROR.MC message table and WINNLS.RC while reporting
+ * Windows 10.0.19045.0 in VS_VERSION_INFO so Chromium base/win/windows_version.cc
+ * FileVersionInfo check succeeds cleanly.
+ */
+#include <windows.h>
+
+#include "winerror.rc"
+
+1 VERSIONINFO
+FILEVERSION    10,0,19045,0
+PRODUCTVERSION 10,0,19045,0
+FILEFLAGSMASK  0x3fL
+FILEFLAGS      0x0L
+FILEOS         0x40004L
+FILETYPE       0x2L
+FILESUBTYPE    0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName",      "Microsoft Corporation"
+            VALUE "FileDescription",  "Windows NT BASE API Client DLL"
+            VALUE "FileVersion",      "10.0.19045.0 (WinBuild.160101.0800)"
+            VALUE "InternalName",     "kernel32"
+            VALUE "LegalCopyright",   "Copyright (C) Microsoft Corporation"
+            VALUE "OriginalFilename", "kernel32.dll"
+            VALUE "ProductName",      "Microsoft Windows Operating System"
+            VALUE "ProductVersion",   "10.0.19045.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 0x04B0
+    END
+END
+
+#include "winnls.rc"

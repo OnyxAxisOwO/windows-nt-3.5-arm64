@@ -257,12 +257,12 @@ FLONG fl)
 
 // Figure out what this guy is asking for
 
-    ULONG cColors;
-    FLONG iPalMode;
-    FLONG iPalType;
-    FLONG flRed;
-    FLONG flGre;
-    FLONG flBlu;
+    ULONG cColors = 0;
+    FLONG iPalMode = 0;
+    FLONG iPalType = 0;
+    FLONG flRed = 0;
+    FLONG flGre = 0;
+    FLONG flBlu = 0;
 
     if (uiCompression == BI_RGB)
     {
@@ -806,12 +806,12 @@ BOOL bTransformCoordinates )
 
 // Figure out what this guy is blting from.
 
-    ULONG cColorsMax;
-    FLONG iPalMode;
-    FLONG iPalType;
-    FLONG flRed;
-    FLONG flGre;
-    FLONG flBlu;
+    ULONG cColorsMax = 0;
+    FLONG iPalMode = 0;
+    FLONG iPalType = 0;
+    FLONG flRed = 0;
+    FLONG flGre = 0;
+    FLONG flBlu = 0;
 
     if (uiCompression == BI_BITFIELDS)
     {
@@ -2418,12 +2418,12 @@ UINT  cjMaxBits
 
 // Figure out what this guy is blting from.
 
-    ULONG cColorsMax;
-    FLONG iPalMode;
-    FLONG iPalType;
-    FLONG flRed;
-    FLONG flGre;
-    FLONG flBlu;
+    ULONG cColorsMax = 0;
+    FLONG iPalMode = 0;
+    FLONG iPalType = 0;
+    FLONG flRed = 0;
+    FLONG flGre = 0;
+    FLONG flBlu = 0;
     BOOL bRLE = FALSE;
 
     if (uiCompression == BI_BITFIELDS)

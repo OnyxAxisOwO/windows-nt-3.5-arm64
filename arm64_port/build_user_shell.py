@@ -171,8 +171,58 @@ def generate_user_stubs():
     print(f"Generated 6 USER listmung files in {os.path.relpath(GEN, WS_ROOT)}")
 
 
-def clean_def(src_path, dst_path, dll_name, keep_private=False):
+USER32_COMPAT_EXPORTS = [
+    "AddClipboardFormatListener", "AdjustWindowRectExForDpi",
+    "AllowSetForegroundWindow", "AreDpiAwarenessContextsEqual",
+    "ChangeWindowMessageFilter", "ChangeWindowMessageFilterEx",
+    "CloseTouchInputHandle", "DefRawInputProc", "DisplayConfigGetDeviceInfo",
+    "EnableNonClientDpiScaling", "EnumDisplayMonitors",
+    "EnumDisplaySettingsA", "EnumDisplaySettingsExA", "EnumDisplaySettingsExW",
+    "EnumDisplaySettingsW", "FlashWindowEx", "GetAncestor",
+    "GetAutoRotationState", "GetAwarenessFromDpiAwarenessContext",
+    "GetClassLongPtrA", "GetClassLongPtrW", "GetClipboardSequenceNumber",
+    "GetDisplayConfigBufferSizes", "GetDpiForSystem", "GetDpiForWindow",
+    "GetGUIThreadInfo", "GetGuiResources", "GetLastInputInfo",
+    "GetLayeredWindowAttributes", "GetMenuInfo", "GetMonitorInfoA",
+    "GetMonitorInfoW", "GetPointerDevices", "GetPointerInfo",
+    "GetPointerPenInfo", "GetPointerType", "GetRawInputData",
+    "GetRawInputDeviceInfoW", "GetRawInputDeviceList",
+    "GetSystemMetricsForDpi", "GetThreadDpiAwarenessContext",
+    "GetTouchInputInfo", "GetWindowDisplayAffinity",
+    "GetWindowDpiAwarenessContext", "GetWindowLongPtrA", "GetWindowLongPtrW",
+    "GetWindowRgn", "GetWindowRgnBox", "IsProcessDPIAware", "IsWindowArranged",
+    "MapVirtualKeyExW", "MonitorFromPoint", "MonitorFromRect",
+    "MonitorFromWindow", "MsgWaitForMultipleObjectsEx", "NotifyWinEvent",
+    "PrintWindow", "QueryDisplayConfig", "RealGetWindowClassA",
+    "RealGetWindowClassW", "RegisterDeviceNotificationW",
+    "RegisterPowerSettingNotification", "RegisterRawInputDevices",
+    "RegisterSuspendResumeNotification", "RegisterTouchWindow",
+    "RemoveClipboardFormatListener", "SendInput", "SetClassLongPtrA",
+    "SetClassLongPtrW", "SetLayeredWindowAttributes", "SetMenuInfo",
+    "SetProcessDPIAware", "SetProcessDpiAwarenessContext", "SetWinEventHook",
+    "SetWindowDisplayAffinity", "SetWindowLongPtrA", "SetWindowLongPtrW",
+    "SetWindowRgn", "SystemParametersInfoForDpi", "ToUnicodeEx",
+    "TrackMouseEvent", "UnhookWinEvent", "UnregisterDeviceNotification",
+    "UnregisterPowerSettingNotification", "UnregisterSuspendResumeNotification",
+    "UnregisterTouchWindow", "UpdateLayeredWindow",
+]
+
+SHELL32_COMPAT_EXPORTS = [
+    "ExtractIconExW", "ILFree", "SHChangeNotify",
+    "SHCreateItemFromParsingName", "SHFileOperationW", "SHGetDesktopFolder",
+    "SHGetFileInfoW", "SHGetFolderPathA", "SHGetFolderPathW",
+    "SHGetKnownFolderPath", "SHGetPathFromIDListA", "SHGetPathFromIDListW",
+    "SHGetSpecialFolderLocation", "SHGetSpecialFolderPathA",
+    "SHGetSpecialFolderPathW", "SHGetStockIconInfo",
+    "SetCurrentProcessExplicitAppUserModelID", "ShellExecuteExW",
+]
+
+
+def clean_def(src_path, dst_path, dll_name, keep_private=False, extra_exports=None, overrides=None):
     lines = []
+    seen = set()
+    overrides = overrides or {}
+    in_exports = False
     with open(src_path, "r", errors="ignore") as f:
         for raw in f:
             line = raw.replace("\x1a", "").rstrip("\r\n")
@@ -187,10 +237,26 @@ def clean_def(src_path, dst_path, dll_name, keep_private=False):
                 continue
             if u == "EXPORTS":
                 lines.append("EXPORTS")
+                in_exports = True
                 continue
             if keep_private:
                 s = re.sub(r"\bPRIVATE\b", "", s).strip()
+            if in_exports:
+                sym_key = s.split()[0].split("=")[0]
+                seen.add(sym_key)
+                if sym_key in overrides:
+                    lines.append(f"    {sym_key} = {overrides[sym_key]}")
+                    continue
             lines.append("    " + s)
+    if extra_exports:
+        for exp in extra_exports:
+            exp = exp.strip()
+            if not exp:
+                continue
+            sym_key = exp.split()[0].split("=")[0]
+            if sym_key not in seen:
+                seen.add(sym_key)
+                lines.append("    " + exp)
     os.makedirs(os.path.dirname(dst_path), exist_ok=True)
     with open(dst_path, "w") as f:
         f.write("\n".join(lines) + "\n")
@@ -199,17 +265,18 @@ def clean_def(src_path, dst_path, dll_name, keep_private=False):
 def build_import_libs():
     os.makedirs(DEFS, exist_ok=True)
     os.makedirs(OUT, exist_ok=True)
+    u32_overrides = {"MapVirtualKeyExA": "U32CompatMapVirtualKeyExA"}
     specs = [
-        ("winsrv",  f"{NT_ROOT}/PRIVATE/WINDOWS/WINSRV/DAYTONA/WINSRV.DEF",  "WINSRV.DLL",  True),
-        ("user32",  f"{NT_ROOT}/PRIVATE/WINDOWS/USER/CLIENT/USER32.DEF",     "USER32.DLL",  False),
-        ("user32p", f"{NT_ROOT}/PRIVATE/WINDOWS/USER/CLIENT/USER32.DEF",     "USER32.DLL",  True),
-        ("shell32", f"{NT_ROOT}/PRIVATE/WINDOWS/SHELL/LIBRARY/SHELL32.DEF",  "SHELL32.DLL", True),
-        ("kbdus",   f"{NT_ROOT}/PRIVATE/WINDOWS/USER/KBDLYOUT/US/KBDUS.DEF", "KBDUS.DLL",   True),
+        ("winsrv",  f"{NT_ROOT}/PRIVATE/WINDOWS/WINSRV/DAYTONA/WINSRV.DEF",  "WINSRV.DLL",  True,  None, None),
+        ("user32",  f"{NT_ROOT}/PRIVATE/WINDOWS/USER/CLIENT/USER32.DEF",     "USER32.DLL",  False, USER32_COMPAT_EXPORTS, u32_overrides),
+        ("user32p", f"{NT_ROOT}/PRIVATE/WINDOWS/USER/CLIENT/USER32.DEF",     "USER32.DLL",  True,  USER32_COMPAT_EXPORTS, u32_overrides),
+        ("shell32", f"{NT_ROOT}/PRIVATE/WINDOWS/SHELL/LIBRARY/SHELL32.DEF",  "SHELL32.DLL", True,  SHELL32_COMPAT_EXPORTS, None),
+        ("kbdus",   f"{NT_ROOT}/PRIVATE/WINDOWS/USER/KBDLYOUT/US/KBDUS.DEF", "KBDUS.DLL",   True,  None, None),
     ]
     ok = True
-    for name, src, dll, kp in specs:
+    for name, src, dll, kp, extra, ov in specs:
         dp = os.path.join(DEFS, f"{name}.def")
-        clean_def(src, dp, dll, keep_private=kp)
+        clean_def(src, dp, dll, keep_private=kp, extra_exports=extra, overrides=ov)
         lp = os.path.join(OUT, f"{name}.lib")
         if not run([LLVMLIB, "/machine:arm64", f"/def:{dp}", f"/out:{lp}"], f"llvm-lib {name}.lib"):
             ok = False
@@ -282,7 +349,7 @@ def compile_rc(rc_path, res_path, inc_dirs, extra_defs=None, cwd=None):
         cmd += extra_defs
     for d in inc_dirs:
         cmd += ["/I", d]
-    cmd += ["/fo", res_path, rc_path]
+    cmd += ["/fo", res_path, "--", rc_path]
     return run(cmd, f"llvm-rc {os.path.basename(res_path)}", cwd=cwd)
 
 
@@ -454,6 +521,12 @@ def build_user32(compile_only=False):
         obj = os.path.join(OBJS, "user32", bn + ".obj")
         jobs.append((src, obj, extra))
         objs.append(obj)
+
+    u32_compat_c = os.path.join(PORT, "user/user32_compat.c")
+    u32_compat_o = os.path.join(OBJS, "user32/user32_compat.obj")
+    u32_compat_extra = ["-std=gnu99", f"-I{cli_dir}", f"-I{u_inc}", "-D_USER32_=1", "-DUNICODE=1", "-D_UNICODE=1"] + COMMON_DEFS + COMMON_INC
+    jobs.append((u32_compat_c, u32_compat_o, u32_compat_extra))
+    objs.append(u32_compat_o)
 
     if not compile_jobs(jobs, "USER32"):
         return False
@@ -629,6 +702,10 @@ def build_shell32(compile_only=False):
         "-DUNICODE=1", "-D_UNICODE=1",
     ] + COMMON_DEFS + COMMON_INC
     jobs = [(s, os.path.join(OBJS, "shell32", os.path.basename(s).lower() + ".obj"), extra) for s in srcs]
+    sh_compat_c = os.path.join(PORT, "user/shell32_compat.c")
+    sh_compat_o = os.path.join(OBJS, "shell32/shell32_compat.obj")
+    sh_compat_extra = ["-std=gnu99", f"-I{sh_dir}", "-DUNICODE=1", "-D_UNICODE=1"] + COMMON_DEFS + COMMON_INC
+    jobs.append((sh_compat_c, sh_compat_o, sh_compat_extra))
     objs = [j[1] for j in jobs]
     if not compile_jobs(jobs, "SHELL32"):
         return False

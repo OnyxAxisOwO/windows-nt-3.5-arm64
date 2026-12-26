@@ -467,6 +467,7 @@ EXPORTS
     RtlRestoreContext
     RtlGetVersion
     RtlVerifyVersionInfo
+    RtlGetLastNtStatus
 #endif
 
 #ifdef _CAIRO_

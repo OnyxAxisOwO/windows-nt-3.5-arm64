@@ -507,23 +507,30 @@ def collect_chromium_files(chromium_dir: str, exe_name: str) -> list:
     if not os.path.isfile(exe_path):
         raise FileNotFoundError(f"Missing Chromium executable: {exe_path}")
 
-    recommended = ["icudtl.dat", "content_shell.pak", "v8_context_snapshot.bin"]
+    recommended = ["icudtl.dat", "content_shell.pak"]
     for req in recommended:
         if not os.path.isfile(os.path.join(chromium_dir, req)):
             print(f"  [WARN] Optional/expected Chromium asset not found in {chromium_dir}: {req}")
+    if not any(os.path.isfile(os.path.join(chromium_dir, s)) for s in ("snapshot_blob.bin", "v8_context_snapshot.bin")):
+        print(f"  [WARN] Optional/expected V8 snapshot not found in {chromium_dir}: snapshot_blob.bin / v8_context_snapshot.bin")
 
     staged = []
     allow_ext = (".exe", ".dll", ".dat", ".pak", ".bin", ".json", ".crt", ".pem")
     for root, dirs, files in os.walk(chromium_dir):
         # Skip huge debug/obj subdirectories if pointing directly at an out/ build dir
         rel_root = os.path.relpath(root, chromium_dir)
+        in_asset_subdir = False
         if rel_root != ".":
             top = rel_root.split(os.sep)[0].lower()
             if top not in ("locales", "resources"):
                 dirs[:] = []
                 continue
+            in_asset_subdir = True
         for fn in sorted(files):
-            if fn.lower().endswith(allow_ext) and not fn.lower().endswith(".pdb"):
+            low = fn.lower()
+            if low.endswith(".pdb") or low == ".ds_store":
+                continue
+            if in_asset_subdir or low.endswith(allow_ext):
                 full = os.path.join(root, fn)
                 rel = fn if rel_root == "." else os.path.join(rel_root, fn).replace("\\", "/")
                 staged.append((f"CHROMIUM/{rel}", full))

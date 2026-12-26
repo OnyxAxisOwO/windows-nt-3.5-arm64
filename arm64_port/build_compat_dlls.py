@@ -3,7 +3,7 @@
 Standalone Chromium Win32 Compatibility DLL Suite Builder for Windows NT 3.5 ARM64.
 Outputs ARM64 PE32+ DLLs and .lib import libraries to arm64_port/build/win32_compat/.
 
-All base addresses strictly reside in 0x75280000..0x7677FFFF:
+All base addresses strictly reside in 0x75240000..0x7677FFFF:
   - ZERO overlap with NT 3.5 system DLLs (0x5F000000..0x603FFFFF, 0x77000000..0x77FFFFFF)
   - ZERO overlap with net-dev DLLs (0x76780000..0x76CFFFFF)
 Covers every eager and delayload compat/ApiSet DLL in Chromium Win_Arm64 content_shell.exe!
@@ -176,7 +176,9 @@ def main():
         "SafeArrayGetElement @25",
         "SafeArrayPutElement @26",
         "OleAutStub77 @77",
+        "LoadTypeLib @161",
         "OleAutStub162 @162",
+        "VarUI4FromStr @277",
         "OleAutStub314 @314",
         "SafeArrayCreateVector @411",
     ], [k32, nt], True))
@@ -746,6 +748,11 @@ LPCWSTR WINAPI WindowsGetStringRawBuffer(PVOID str, UINT *len) {
         "WindowsCreateString", "WindowsCreateStringReference",
         "WindowsDeleteString", "WindowsGetStringRawBuffer",
     ], [k32], False))
+
+    # 50. FONTSUB.DLL (0x75240000) — font subsetting (delayload; non-zero return = error)
+    jobs.append(("FONTSUB.DLL", "0x75240000", make_stub_c({
+        "CreateFontPackage": "1",
+    }), ["CreateFontPackage"], [k32], False))
 
     print(f"=== Building {len(jobs)} Chromium Win32 Compat DLLs in {OUT} ===")
     failed = 0

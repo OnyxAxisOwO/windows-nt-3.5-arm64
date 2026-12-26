@@ -168,5 +168,15 @@ LONG WINAPI SafeArrayPutElement(OA_SAFEARRAY *psa, LONG *rgIndices, void *pv) {
 }
 
 LONG WINAPI OleAutStub77(void)  { return (LONG)0x80004001L; }
+LONG WINAPI LoadTypeLib(const WCHAR *szFile, void **pptlib) {
+    (void)szFile;
+    if (pptlib) *pptlib = NULL;
+    return (LONG)0x80004001L; /* E_NOTIMPL */
+}
 LONG WINAPI OleAutStub162(void) { return 1; /* VARCMP_EQ */ }
+LONG WINAPI VarUI4FromStr(const WCHAR *strIn, DWORD lcid, ULONG dwFlags, ULONG *pulOut) {
+    (void)strIn; (void)lcid; (void)dwFlags;
+    if (pulOut) *pulOut = 0;
+    return (LONG)0x80004001L; /* E_NOTIMPL */
+}
 LONG WINAPI OleAutStub314(void) { return (LONG)0x80004001L; }

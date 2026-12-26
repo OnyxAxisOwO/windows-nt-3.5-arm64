@@ -236,3 +236,7 @@ LONG WINAPI SetCurrentProcessExplicitAppUserModelID(PCWSTR AppID) {
     (void)AppID;
     return 0; /* S_OK */
 }
+
+BOOL WINAPI IsUserAnAdmin(void) {
+    return TRUE;
+}

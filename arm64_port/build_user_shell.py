@@ -215,6 +215,7 @@ SHELL32_COMPAT_EXPORTS = [
     "SHGetSpecialFolderLocation", "SHGetSpecialFolderPathA",
     "SHGetSpecialFolderPathW", "SHGetStockIconInfo",
     "SetCurrentProcessExplicitAppUserModelID", "ShellExecuteExW",
+    "IsUserAnAdmin @680",
 ]
 
 

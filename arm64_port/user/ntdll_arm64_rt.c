@@ -1496,6 +1496,11 @@ NTSTATUS NTAPI RtlVerifyVersionInfo(
     return STATUS_SUCCESS;
 }
 
+NTSTATUS NTAPI RtlGetLastNtStatus(VOID) {
+    PTEB Teb = NtCurrentTeb();
+    return Teb ? Teb->LastStatusValue : STATUS_SUCCESS;
+}
+
 VOID RtlpGetStackLimits(OUT PULONG_PTR LowLimit, OUT PULONG_PTR HighLimit) {
     PTEB Teb = NtCurrentTeb();
     if (LowLimit)  *LowLimit  = Teb ? (ULONG_PTR)Teb->NtTib.StackLimit : 0;

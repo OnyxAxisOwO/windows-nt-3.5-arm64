@@ -1798,6 +1798,10 @@ HWND SetParent(
     HWND hwndChild,
     HWND hwndNewParent)
 {
+    if (hwndNewParent == (HWND)(LONG_PTR)-3 /* HWND_MESSAGE */) {
+        hwndNewParent = NULL;
+    }
+
     BEGINSEND(SETPARENT)
 
         MSGDATA()->hwndChild = hwndChild;

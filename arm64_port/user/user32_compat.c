@@ -114,39 +114,19 @@ static LONG_PTR u32_userdata_get(HWND hWnd, BOOL *found) {
 }
 
 LONG_PTR WINAPI GetWindowLongPtrW(HWND hWnd, int nIndex) {
-    if (nIndex == GWLP_USERDATA) {
-        BOOL found = FALSE;
-        LONG_PTR v = u32_userdata_get(hWnd, &found);
-        if (found) return v;
-    }
-    return (LONG_PTR)(ULONG_PTR)(ULONG)GetWindowLongW(hWnd, nIndex);
+    return GetWindowLongW(hWnd, nIndex);
 }
 
 LONG_PTR WINAPI GetWindowLongPtrA(HWND hWnd, int nIndex) {
-    if (nIndex == GWLP_USERDATA) {
-        BOOL found = FALSE;
-        LONG_PTR v = u32_userdata_get(hWnd, &found);
-        if (found) return v;
-    }
-    return (LONG_PTR)(ULONG_PTR)(ULONG)GetWindowLongA(hWnd, nIndex);
+    return GetWindowLongA(hWnd, nIndex);
 }
 
 LONG_PTR WINAPI SetWindowLongPtrW(HWND hWnd, int nIndex, LONG_PTR dwNewLong) {
-    if (nIndex == GWLP_USERDATA) {
-        LONG_PTR old = u32_userdata_set(hWnd, dwNewLong);
-        SetWindowLongW(hWnd, nIndex, (LONG)dwNewLong);
-        return old;
-    }
-    return (LONG_PTR)(ULONG_PTR)(ULONG)SetWindowLongW(hWnd, nIndex, (LONG)dwNewLong);
+    return SetWindowLongW(hWnd, nIndex, dwNewLong);
 }
 
 LONG_PTR WINAPI SetWindowLongPtrA(HWND hWnd, int nIndex, LONG_PTR dwNewLong) {
-    if (nIndex == GWLP_USERDATA) {
-        LONG_PTR old = u32_userdata_set(hWnd, dwNewLong);
-        SetWindowLongA(hWnd, nIndex, (LONG)dwNewLong);
-        return old;
-    }
-    return (LONG_PTR)(ULONG_PTR)(ULONG)SetWindowLongA(hWnd, nIndex, (LONG)dwNewLong);
+    return SetWindowLongA(hWnd, nIndex, dwNewLong);
 }
 
 ULONG_PTR WINAPI GetClassLongPtrW(HWND hWnd, int nIndex) {

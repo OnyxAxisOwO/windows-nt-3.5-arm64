@@ -58,6 +58,11 @@ HWND WINAPI CreateWindowEx(
     dwExStyle &= ~(WS_EX_MDICHILD | WS_EX_ANSICREATOR);
 #endif
 
+    if (hWndParent == (HWND)(LONG_PTR)-3 /* HWND_MESSAGE */) {
+        hWndParent = NULL;
+        dwStyle &= ~(WS_VISIBLE | WS_CHILD);
+    }
+
     return CsCreateWindowEx(dwExStyle, lpClassName, lpWindowName,
                 dwStyle, X, Y, nWidth, nHeight, hWndParent, hMenu,
                 hModule, lpParam, IS_ANSI, NULL);

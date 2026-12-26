@@ -450,6 +450,11 @@ Return Value:
     NTSTATUS Status;
     LONG BasePriority;
 
+    if (nPriority == 0x00010000 /* THREAD_MODE_BACKGROUND_BEGIN */ ||
+        nPriority == 0x00020000 /* THREAD_MODE_BACKGROUND_END */) {
+        return TRUE;
+    }
+
     BasePriority = (LONG)nPriority;
     Status = NtSetInformationThread(
                 hThread,

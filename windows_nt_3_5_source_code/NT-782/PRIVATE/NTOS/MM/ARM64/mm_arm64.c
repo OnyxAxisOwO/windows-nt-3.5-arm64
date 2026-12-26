@@ -1334,6 +1334,7 @@ MmInitSystem (
         oti.GenericMapping.GenericAll = SECTION_ALL_ACCESS;
         oti.DeleteProcedure = MmArm64DeleteSection;
         oti.UseDefaultObject = TRUE;
+        oti.SecurityRequired = TRUE;
         RtlInitUnicodeString(&type_name, L"Section");
 
         NTSTATUS st = ObCreateObjectType(&type_name, &oti, NULL, &MmSectionObjectType);
